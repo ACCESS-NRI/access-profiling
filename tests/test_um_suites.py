@@ -144,13 +144,21 @@ class TestSearches:
             }
         }
 
+    @pytest.mark.parametrize(
+        "allocations",
+        [
+            None,
+            RootAllocation(),
+            RootAllocation(subcomponents={"UM rs01": WholeRangeAllocation(), "UM rs02": WholeRangeAllocation()}),
+        ],
+        ids=["no strategy", "no nest named", "whole ranges"],
+    )
     @pytest.mark.parametrize(("total_cores", "count"), [(48, 16), (576, 49)])
-    def test_ram3_runs_each_nest_on_the_whole_budget(self, total_cores, count):
-        """Each nest is offered every process grid of the budget, so the two choose theirs independently."""
+    def test_ram3_runs_each_nest_on_the_whole_budget(self, allocations, total_cores, count):
+        """Each nest is offered every process grid of the budget, so the two choose theirs independently.
 
-        allocations = RootAllocation(
-            subcomponents={"UM rs01": WholeRangeAllocation(), "UM rs02": WholeRangeAllocation()}
-        )
+        A nest that no strategy names takes the whole budget, which the search of the Cylc Rose suites page relies on.
+        """
 
         layouts = list(iter_layouts(RAM3.parallel_component, total_cores, allocations=allocations))
 
