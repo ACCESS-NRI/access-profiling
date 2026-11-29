@@ -39,10 +39,11 @@ class TestRepr:
         assert repr(tmax) == "<ProfilingMetric 'maximum time' [second]>"
 
     def test_a_key_a_dataset_does_not_hold_names_the_metrics_it_does(self):
-        """What xarray suggests for a string is then the metric to use, not an address in memory."""
+        """What xarray suggests for a string is then the metric to use, not an address in memory.
+
+        Only the repr is matched, not xarray's wording around it, which is xarray's to change.
+        """
         ds = xr.Dataset({tmax: ("region", [1.0])}, coords={"region": ["Total"]})
 
-        with pytest.raises(
-            KeyError, match=re.escape("Did you mean one of (<ProfilingMetric 'maximum time' [second]>,)")
-        ):
+        with pytest.raises(KeyError, match=re.escape("<ProfilingMetric 'maximum time' [second]>")):
             ds["maximum time"]

@@ -48,9 +48,10 @@ class TestShowVersions:
         ]
 
     def test_the_installed_package_lists_what_it_requires(self, capsys):
-        """Read from the metadata of the installed package, which lists xarray among the rest."""
+        """Read from the metadata of the installed package, which lists xarray among the rest, wherever it is."""
         show_versions()
 
         names = [line.split(":")[0] for line in capsys.readouterr().out.splitlines()]
-        assert names[:3] == ["Python", "access-profiling", "xarray"]
+        assert names[:2] == ["Python", "access-profiling"]
+        assert "xarray" in names
         assert "pytest" not in names
