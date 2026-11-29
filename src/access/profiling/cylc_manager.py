@@ -251,8 +251,10 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
     of it is any one suite's.
 
     Args:
-        work_dir (Path | str): Working directory where profiling experiments will be generated and run.
-        archive_dir (Path | str): Directory where completed experiments will be archived.
+        work_dir (Path | str): Working directory where profiling experiments will be generated and run. A `~`
+            is expanded to the home directory.
+        archive_dir (Path | str): Directory where completed experiments will be archived. A `~` is expanded
+            to the home directory.
         application (RoseSuiteConfiguration): The suite being profiled.
         control (ControlSource | None): Where the control suite comes from, which every generated experiment is a
             copy of. Nothing here clones or checks it out: it is expected at the path of an
@@ -603,7 +605,8 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
             rose (str): The rose to add as an experiment.
             run_path (Path | str | None): Path to the Cylc run directory of the suite, where its results are, or will be
                 once it runs: it does not have to exist yet. Without it, nothing the suite records can be read, so
-                the suite stays NEW, a run of it is never seen to finish, and its logs cannot be parsed.
+                the suite stays NEW, a run of it is never seen to finish, and its logs cannot be parsed. A `~` is
+                expanded to the home directory.
             labels (dict | None): The study's own keys and values for this experiment, as JSON values. None (the
                 default) gives it none.
 
@@ -613,7 +616,7 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
                 is added when it is raised.
         """
         self._refuse_added_name(rose)
-        run_path = Path(run_path) if run_path is not None else None
+        run_path = Path(run_path).expanduser() if run_path is not None else None
         experiment_path = self.work_dir / rose
         if not experiment_path.is_dir():
             raise ValueError(f"Experiment path '{experiment_path}' does not exist or is not a directory.")

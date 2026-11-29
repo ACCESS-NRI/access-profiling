@@ -3,6 +3,7 @@
 
 import json
 import logging
+import os
 import re
 import shutil
 import tarfile
@@ -23,10 +24,10 @@ from access.profiling.manager import (
     ProfilingExperimentStatus,
     ProfilingLog,
     ProfilingManager,
-    _package_version,
 )
 from access.profiling.metrics import count, tavg
 from access.profiling.results import Region
+from access.profiling.versions import _installed_version
 
 
 class MockProfilingManager(ProfilingManager[MockApplication]):
@@ -591,6 +592,19 @@ class TestDirectoriesGivenAsStrings:
         found = MockProfilingManager(paths=[], work_dir=str(tmp_path / "work"))
         assert found.experiments["added"].path == tmp_path / "work" / "added"
 
+    @mock.patch.dict("os.environ")
+    def test_a_tilde_is_the_home_directory(self, tmp_path):
+        """Not a directory named `~` under wherever the notebook happens to run."""
+        os.environ["HOME"] = str(tmp_path)
+        (tmp_path / "work" / "added").mkdir(parents=True)
+        manager = MockProfilingManager(paths=[], work_dir="~/work", archive_dir="~/archive")
+
+        manager.add_experiment_from_directory("added", "~/work/added")
+
+        assert manager.work_dir == tmp_path / "work"
+        assert manager.archive_dir == tmp_path / "archive"
+        assert manager.experiments["added"].path == tmp_path / "work" / "added"
+
 
 def test_forget_experiment(caplog, tmp_path):
     """Test the forget_experiment method of ProfilingManager."""
@@ -692,10 +706,10 @@ def test_parse_profiling_data_optional_log_failures_are_skipped_and_logged(singl
 
     failed = [record for record in caplog.records if "Failed to parse optional profiling log" in record.message]
     not_found = [record for record in caplog.records if "not found. Skipping." in record.message]
-    other_format = [record for record in caplog.records if "is not in the format of its parser" in record.message]
+    other_format = [record for record in caplog.records if "could not be read by its parser" in record.message]
     assert (len(failed), len(not_found), len(other_format)) == (2, 2, 1), (
         "The FileNotFoundError branch should catch exactly the missing-log errors, including subclasses, and the "
-        "ValueError branch a log in another format; every other exception type, including other OSErrors, should "
+        "ValueError branch a log its parser cannot read; every other exception type, including other OSErrors, should "
         "fall through to the general branch."
     )
     assert {record.levelname for record in failed} == {"WARNING"}, (
@@ -713,7 +727,7 @@ def test_parse_profiling_data_optional_log_failures_are_skipped_and_logged(singl
         "Failed to parse optional profiling log '/fake/denied_log.out' with exception:\n    denied\nSkipping."
     ), "The warning should report the log path and the exception message, each on its own line."
     assert other_format[0].message == (
-        "Optional profiling log '/fake/bad_log.out' is not in the format of its parser: boom Skipping."
+        "Optional profiling log '/fake/bad_log.out' could not be read by its parser (boom). Skipping."
     )
     assert [record.message for record in caplog.records].count(" Done.") == 1, (
         "' Done.' should only be logged for the log which was parsed successfully."
@@ -1403,7 +1417,7 @@ class TestStudyFile:
         assert datetime.fromisoformat(entry.pop("when")).utcoffset().total_seconds() == 0, "in UTC"
         assert entry == {
             "call": "add_experiment_from_directory",
-            "access_profiling_version": _package_version(),
+            "access_profiling_version": _installed_version("access-profiling"),
             "manager": "MockProfilingManager",
             "application": {"class": "MockApplication", "name": "mock"},
             # An added experiment was not made from this manager's control, so nothing is said of one.
@@ -1420,9 +1434,12 @@ class TestStudyFile:
 
         assert len(manager._read_study()["history"]) == 1
 
-    def test_the_version_is_unknown_where_the_package_is_not_installed(self):
-        with mock.patch("access.profiling.manager.version", side_effect=PackageNotFoundError):
-            assert _package_version() == "unknown"
+    def test_the_version_is_unknown_where_the_package_is_not_installed(self, tmp_path):
+        with mock.patch("access.profiling.versions.version", side_effect=PackageNotFoundError):
+            manager = added(tmp_path)
+
+        (entry,) = manager._read_study()["history"]
+        assert entry["access_profiling_version"] == "unknown"
 
     def test_archiving_copies_it_beside_the_archives(self, tmp_path):
         manager = added(tmp_path)

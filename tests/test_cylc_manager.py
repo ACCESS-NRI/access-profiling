@@ -373,6 +373,17 @@ class TestAddRoseExperiment:
         assert manager.experiments[self.ROSE].run_path == run_path
         assert manager.experiments[self.ROSE].status == ProfilingExperimentStatus.DONE
 
+    def test_a_tilde_in_the_run_directory_is_the_home_directory(self, manager, tmp_path):
+        """As the run directory is described, `~/cylc-run/<suite>`. Read as a relative path, the suite stays NEW."""
+        run_path = tmp_path / "cylc-run" / self.ROSE
+        TestParseStatus._suite_db(run_path, [0])
+
+        with mock.patch.dict("os.environ", {"HOME": str(tmp_path)}):
+            manager.add_rose_experiment(self.ROSE, run_path=f"~/cylc-run/{self.ROSE}")
+
+        assert manager.experiments[self.ROSE].run_path == run_path
+        assert manager.experiments[self.ROSE].status == ProfilingExperimentStatus.DONE
+
     def test_without_a_run_directory(self, manager):
         manager.add_rose_experiment(self.ROSE)
 
