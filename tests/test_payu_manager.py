@@ -1670,6 +1670,13 @@ class TestCloneControl:
         assert clone_control("/fake/work", control, "mock-payu-model") == Path("/fake/work/ctrl-clone")
         assert mock_experiment_generator.call_args[0][0]["test_path"] == "/fake/work"
 
+    @mock.patch.dict("os.environ", {"HOME": "/fake/home"})
+    @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
+    def test_a_tilde_is_the_home_directory(self, mock_experiment_generator):
+        control = GitControlSource("https://example.com/repo", "release-1.0", directory="ctrl-clone")
+
+        assert clone_control("~/work", control, "mock-payu-model") == Path("/fake/home/work/ctrl-clone")
+
     @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
     def test_it_needs_the_control_to_state_a_start_point(self, mock_experiment_generator):
         from access.profiling.control import ExistingDirectoryControlSource
@@ -1721,6 +1728,14 @@ class TestLaboratory:
 
         assert strings.lab_dir == lab_dir
         assert strings.laboratory == paths.laboratory
+
+    def test_a_tilde_is_the_home_directory(self, tmp_path):
+        """Not a directory named `~` under wherever the notebook happens to run, where Payu would then run."""
+        with mock.patch.dict("os.environ", {"HOME": str(tmp_path)}):
+            manager = PayuManager(tmp_path / "work", tmp_path / "archive", MockPayuConfiguration(), lab_dir="~/lab")
+
+        assert manager.lab_dir == tmp_path / "lab"
+        assert manager.laboratory is not None and manager.laboratory.parent == tmp_path / "lab"
 
     def test_another_working_directory_gives_another_laboratory(self, tmp_path):
         """Two studies sharing a lab_dir do not share a laboratory."""

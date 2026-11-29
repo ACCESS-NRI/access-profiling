@@ -19,12 +19,12 @@ _DISTRIBUTION = "access-profiling"
 _REQUIREMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
-def _installed_version(distribution: str) -> str:
-    """Returns the installed version of a distribution, or "not installed"."""
+def _installed_version(distribution: str) -> str | None:
+    """Returns the installed version of a distribution, or None where it is not installed."""
     try:
         return version(distribution)
     except PackageNotFoundError:
-        return "not installed"
+        return None
 
 
 def show_versions() -> None:
@@ -43,7 +43,8 @@ def show_versions() -> None:
     show_versions()
     ```
     """
-    lines = [f"Python: {platform.python_version()}", f"{_DISTRIBUTION}: {_installed_version(_DISTRIBUTION)}"]
+    installed = _installed_version(_DISTRIBUTION) or "not installed"
+    lines = [f"Python: {platform.python_version()}", f"{_DISTRIBUTION}: {installed}"]
     try:
         requirements = requires(_DISTRIBUTION) or []
     except PackageNotFoundError:
@@ -53,5 +54,5 @@ def show_versions() -> None:
             continue
         match = _REQUIREMENT_NAME.match(requirement)
         assert match is not None, f"a requirement starts with the name of a distribution: {requirement!r}"
-        lines.append(f"{match.group(0)}: {_installed_version(match.group(0))}")
+        lines.append(f"{match.group(0)}: {_installed_version(match.group(0)) or 'not installed'}")
     print("\n".join(lines))
