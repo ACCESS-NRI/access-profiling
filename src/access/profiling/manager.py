@@ -31,7 +31,6 @@ import textwrap
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Hashable, Iterable, Sequence
 from datetime import UTC, datetime
-from importlib.metadata import PackageNotFoundError, version
 from numbers import Real
 from pathlib import Path
 from typing import Generic, TypeVar
@@ -61,6 +60,7 @@ from access.profiling.experiment import (
 from access.profiling.metrics import ProfilingMetric
 from access.profiling.plotting_utils import RegionGroup, plot_bar_metrics, plot_line_metrics
 from access.profiling.scaling import plot_component_scaling, plot_scaling_metrics
+from access.profiling.versions import _DISTRIBUTION, _installed_version
 
 logger = logging.getLogger(__name__)
 
@@ -135,14 +135,6 @@ def _write_whole(path: Path, text: str) -> None:
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
-
-
-def _package_version() -> str:
-    """Returns the version of this package, or "unknown" where it is run without being installed."""
-    try:
-        return version("access-profiling")
-    except PackageNotFoundError:
-        return "unknown"
 
 
 def _merge_changes(layout_changes: dict, stated: dict, above: tuple[str, ...] = ()) -> dict:
@@ -254,8 +246,10 @@ class ProfilingManager(ABC, Generic[AppT]):
     and the application reads what its own input files say.
 
     Args:
-        work_dir (Path | str): Working directory where profiling experiments will be generated and run.
-        archive_dir (Path | str): Directory where completed experiments will be archived.
+        work_dir (Path | str): Working directory where profiling experiments will be generated and run. A `~`
+            is expanded to the home directory.
+        archive_dir (Path | str): Directory where completed experiments will be archived. A `~` is expanded
+            to the home directory.
         application (AppT): The application being profiled, which says how it is parallelised, what it
             writes and how a layout is realised in its own input files.
         control (ControlSource | None): Where the control every experiment perturbs comes from.
@@ -291,8 +285,8 @@ class ProfilingManager(ABC, Generic[AppT]):
         control: ControlSource | None = None,
     ):
         super().__init__()
-        self.work_dir = Path(work_dir)
-        self.archive_dir = Path(archive_dir)
+        self.work_dir = Path(work_dir).expanduser()
+        self.archive_dir = Path(archive_dir).expanduser()
         self._application = application
         self._control = control
         self.experiments = {}
@@ -485,7 +479,7 @@ class ProfilingManager(ABC, Generic[AppT]):
             {
                 "when": datetime.now(UTC).isoformat(timespec="seconds"),
                 "call": call,
-                "access_profiling_version": _package_version(),
+                "access_profiling_version": _installed_version(_DISTRIBUTION) or "unknown",
                 "manager": type(self).__name__,
                 "application": {"class": type(self.application).__name__, "name": self.application.name},
                 "control": self.control.provenance() if generated and self.control is not None else None,
@@ -1210,7 +1204,8 @@ class ProfilingManager(ABC, Generic[AppT]):
         Args:
             name (str): Name of the experiment: the name of a single directory, other than one of the form
                 `exp-<digits>`, which is what generated experiments are named.
-            path (Path | str): Path to the experiment directory, absolute or relative to the working directory.
+            path (Path | str): Path to the experiment directory, absolute or relative to the working directory. A
+                `~` is expanded to the home directory.
             labels (dict | None): The study's own keys and values for this experiment, as JSON values. None (the
                 default) gives it none.
 
@@ -1220,7 +1215,7 @@ class ProfilingManager(ABC, Generic[AppT]):
                 directory, or if the labels are not JSON values. Nothing is added when it is raised.
         """
         self._refuse_added_name(name)
-        path = Path(path)
+        path = Path(path).expanduser()
         if not path.is_absolute():
             path = self.work_dir / path
         if not path.is_dir():
@@ -1340,11 +1335,13 @@ class ProfilingManager(ABC, Generic[AppT]):
         except FileNotFoundError:
             logger.info(f"Optional profiling log '{log.filepath}' not found. Skipping.")
         except ValueError as e:
-            # A parser raises ValueError on a log not in its format, which an optional log often is: a Rose suite hands
-            # every parser the log of every task, and a run may be configured not to write the timers its log holds.
-            logger.info(f"Optional profiling log '{log.filepath}' is not in the format of its parser: {e} Skipping.")
+            # A parser raises ValueError on a log it cannot read. An optional log is often one in another format: a
+            # Rose suite hands every parser the log of every task, and a run may be configured not to write the timers
+            # its log holds. It can also be one in the parser's format that it can only partly read, which the
+            # ValueError does not tell apart, so the message names what the parser said rather than a cause.
+            logger.info(f"Optional profiling log '{log.filepath}' could not be read by its parser ({e}). Skipping.")
         except Exception as e:
-            # A warning, unlike a log that is not there or not in the parser's format: the parser failed in a way it
+            # A warning, unlike a log that is not there or that its parser cannot read: the parser failed in a way it
             # does not mean to, which is one to look into before the log is missed from a plot.
             logger.warning(
                 f"Failed to parse optional profiling log '{log.filepath}' with exception:\n    {e}\nSkipping."
