@@ -149,7 +149,7 @@ def clone_control(work_dir: Path | str, control: ControlSource, model_type: str)
     no clone: its files are read from `control.path`.
 
     Args:
-        work_dir (Path | str): The working directory of the study.
+        work_dir (Path | str): The working directory of the study. A `~` is expanded to the home directory.
         control (ControlSource): Where the control comes from. Must state a start point.
         model_type (str): The model type identifier, as Payu defines it: the `model_type` of the configuration
             the control is to be read into, which the generator checks against Payu's list of models.
@@ -160,7 +160,7 @@ def clone_control(work_dir: Path | str, control: ControlSource, model_type: str)
     Raises:
         ValueError: If the control states no start point.
     """
-    work_dir = Path(work_dir)
+    work_dir = Path(work_dir).expanduser()
     ExperimentGenerator(_generator_config(model_type, control, work_dir, control.directory, {}, {})).run()
     return work_dir / control.directory
 
@@ -193,15 +193,18 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
     behind - and none of it is any one application's.
 
     Args:
-        work_dir (Path | str): Working directory where profiling experiments will be generated and run.
-        archive_dir (Path | str): Directory where completed experiments will be archived.
+        work_dir (Path | str): Working directory where profiling experiments will be generated and run. A `~`
+            is expanded to the home directory.
+        archive_dir (Path | str): Directory where completed experiments will be archived. A `~` is expanded
+            to the home directory.
         application (PayuConfiguration): The application being profiled.
         control (ControlSource | None): Where the control every experiment perturbs comes from.
             None (the default) is enough to read and plot experiments that already exist.
         lab_dir (Path | str | None): Directory, on the scratch file system, to put the study's Payu laboratory in:
             Payu runs the study's experiments in `<lab_dir>/<model type>-<8 hex digits>`, and keeps their outputs
-            there. One directory can hold the laboratories of any number of studies. None (the default) is enough
-            to read, plot, archive and delete experiments that already exist, but not to generate any.
+            there. One directory can hold the laboratories of any number of studies. A `~` is expanded to the home
+            directory. None (the default) is enough to read, plot, archive and delete experiments that already
+            exist, but not to generate any.
     """
 
     _nruns: int = 1  # Number of repetitions for the Payu experiments.
@@ -217,7 +220,7 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         lab_dir: Path | str | None = None,
     ):
         super().__init__(work_dir, archive_dir, application, control)
-        self.lab_dir = Path(lab_dir) if lab_dir is not None else None
+        self.lab_dir = Path(lab_dir).expanduser() if lab_dir is not None else None
 
     @property
     def laboratory(self) -> Path | None:
@@ -357,9 +360,8 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
                 "study's own is made under it. Pass this manager a lab_dir on the scratch file system."
             )
         _refuse_payu_lab_path()
-        # The base class refuses a manager with no control before planning, so there is one to check here.
-        if self.control is not None:
-            _refuse_no_start_point(self.control)
+        assert self.control is not None, "the base class refuses a manager with no control before planning"
+        _refuse_no_start_point(self.control)
         if control_options is not None and "laboratory" in control_options.get("config.yaml", {}):
             raise ValueError(
                 "The control options name a Payu laboratory, but each study runs in a laboratory of its own, under "
