@@ -34,14 +34,21 @@ classDiagram
         work_dir
         archive_dir
         experiments
-        data
         generate_scaling_experiments()
         generate_experiments()
         add_experiment_from_directory()
         update_statuses()
         parse_profiling_data()
+    }
+
+    class ProfilingResults {
+        application
+        experiments
+        data
         select_best_experiments()
         select_best_run()
+        aggregate_runs()
+        table()
         plot_scaling_data()
         plot_bar_chart()
     }
@@ -76,13 +83,16 @@ classDiagram
     ProfilingManager --> Application : application
     ProfilingManager --> ControlSource : control
     ProfilingManager --> "*" ProfilingExperiment : experiments
+    ProfilingManager ..> ProfilingResults : parse_profiling_data()
+    ProfilingResults --> "*" ParsedExperiment : experiments
     ProfilingExperiment --> ProfilingExperimentStatus : status
     Application --> "*" LogSpec : logs
     LogSpec --> ProfilingParser : parser
 ```
 
 A manager is generic in the type of application that its workflow engine runs. A control source only says where
-the control is, and does not depend on the workflow engine.
+the control is, and does not depend on the workflow engine. Parsing returns the results, which hold the data of
+each experiment and make the selections, tables and plots. They need no manager to be read, and never change.
 
 ### The implementations for the ACCESS models
 
@@ -164,13 +174,13 @@ To extend the package, you implement one of these abstract classes:
 | [`PayuComponent`][access.profiling.payu_configuration.PayuComponent] | For one code of a Payu model: `domain`, `local_constraints` and `config_changes`, and the `name`, `token` and `logs` attributes | [Adding an application](adding-an-application.md) |
 | [`RoseComponent`][access.profiling.rose_configuration.RoseComponent] | For one code of a Rose suite: `suite_variables`, `leaf`, `variable_changes`, `read_layout` and `occupied_cpus`, and the `name` and `token` attributes | [Cylc Rose suites](../access/cylc-rose-suites.md#other-suites) |
 
-To support a new workflow engine, you write a new subclass of `ProfilingManager`. Most of the work is already
-done by the base class: choosing which experiments to create, selecting the best ones and plotting them are the
-same for every workflow engine. The subclass only has to deal with what is specific to its engine. This is where
-the logs are, how many CPUs a job used, what the status of a run is, and how experiments are created, run and
-deleted. The layout of an experiment that was given none is read from the files of the experiment directory by
-default. An engine that keeps a copy of the configuration a run used overrides `_parse_layout`, so that the layout
-and the CPU count come from the same file, as `CylcRoseManager` does.
+To support a new workflow engine, you write a new subclass of `ProfilingManager`. Most of the work is already done
+elsewhere: the base class chooses which experiments to create and parses their logs, and the results that parsing
+returns select the best experiments and plot them, the same way for every workflow engine. The subclass only has to deal
+with what is specific to its engine. This is where the logs are, how many CPUs a job used, what the status of a run is,
+and how experiments are created, run and deleted. The layout of an experiment that was given none is read from the files
+of the experiment directory by default. An engine that keeps a copy of the configuration a run used overrides
+`_parse_layout`, so that the layout and the CPU count come from the same file, as `CylcRoseManager` does.
 
 ## Generating a study
 
