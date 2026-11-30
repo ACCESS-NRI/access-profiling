@@ -855,6 +855,41 @@ class TestRecord:
         assert experiment.ncpus == 48
         assert experiment.status == ProfilingExperimentStatus.NEW
 
+    def test_a_label_written_before_its_key_was_reserved_is_read_under_another(self, tmp_path, caplog):
+        """So that a study made before `run` named a coordinate can still be opened, its label read."""
+        record = ProfilingExperiment(tmp_path / "expt", labels={"a": 1}).record(tmp_path)
+        record["labels"] = {"run": 1, "a": 1}
+
+        with caplog.at_level(logging.WARNING):
+            experiment = ProfilingExperiment.from_record(record, tmp_path / "expt")
+
+        assert experiment.labels == {"run (label)": 1, "a": 1}
+        assert f"The record of the experiment at '{tmp_path / 'expt'}' has a label 'run'" in caplog.text
+        assert "which is now the label split_runs gives each run" in caplog.text
+
+    def test_a_label_of_a_coordinate_is_said_to_be_one(self, tmp_path, caplog):
+        record = ProfilingExperiment(tmp_path / "expt").record(tmp_path)
+        record["labels"] = {"ncpus": 4}
+
+        with caplog.at_level(logging.WARNING):
+            experiment = ProfilingExperiment.from_record(record, tmp_path / "expt")
+
+        assert experiment.labels == {"ncpus (label)": 4}
+        assert "which is now a coordinate every experiment has" in caplog.text
+
+    @pytest.mark.parametrize(
+        "labels", [{"run": 3, "run (label)": "mine"}, {"run (label)": "mine", "run": 3}], ids=["first", "last"]
+    )
+    def test_a_label_and_the_key_it_would_be_read_under(self, tmp_path, labels):
+        """Rather than one replacing the other, whichever comes first in the record."""
+        record = ProfilingExperiment(tmp_path / "expt").record(tmp_path)
+        record["labels"] = labels
+
+        with pytest.raises(
+            ValueError, match="has a label 'run', whose key is now reserved, and a label 'run \\(label\\)'"
+        ):
+            ProfilingExperiment.from_record(record, tmp_path / "expt")
+
     def test_one_added_as_complete_comes_back_done(self, tmp_path):
         """No engine record says so, which is why the record does."""
         record = ProfilingExperiment(tmp_path / "expt", complete=True).record(tmp_path)
@@ -1128,3 +1163,16 @@ class TestComponentCores:
     def test_a_layout_without_the_component(self):
         with pytest.raises(ValueError, match="The layout holds no component 'atm'. It holds \\['model', 'ocn'\\]"):
             component_cores("atm").value(layout_with(ocn=240))
+
+
+class TestReservedLabels:
+    """A label may not be named as a coordinate every experiment has, or as the label of a run."""
+
+    @pytest.mark.parametrize("key", ["experiment", "ncpus", "run"])
+    def test_a_choice_refuses_one(self, key):
+        with pytest.raises(ValueError, match=f"The labels of a configuration choice \\['{key}'\\] are named as"):
+            ConfigurationChoice(labels={key: 1})
+
+    def test_an_experiment_refuses_one(self):
+        with pytest.raises(ValueError, match="The labels of an experiment \\['ncpus'\\] are named as"):
+            ProfilingExperiment(path=Path("/fake/exp"), labels={"ncpus": 4})

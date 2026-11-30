@@ -64,10 +64,11 @@ src/access/profiling/
                         tarball)
   manager.py            ProfilingManager[AppT]: generation, records and the study file, statuses, parsing
   results.py            ProfilingResults (what parsing returns: selection, reductions, tables and plotting),
-                        ParsedExperiment (the data, labels, layout and CPUs of one experiment)
+                        ParsedExperiment (the data, labels, layout and CPUs of one experiment), Region (one region
+                        of one log, under a label)
   parser.py             ProfilingParser (the ABC), flatten_hierarchical, aggregate_pe_data
   metrics.py            ProfilingMetric and the predefined metrics (tmin, tmax, tavg, count, ...)
-  plotting_utils.py     RegionGroup, plot_bar_metrics, plot_line_metrics
+  plotting_utils.py     plot_bar_metrics, plot_line_metrics
   scaling.py            parallel_speedup, parallel_efficiency, plot_scaling_metrics, plot_component_scaling
   versions.py           show_versions: the versions of Python, the package and what it requires
   py.typed              Says the package is typed (PEP 561); declared as package data in pyproject.toml
@@ -152,44 +153,61 @@ blocks, one page per concept. A new module needs a block on the right page and a
 ### Runs
 
 - **A `run` dimension appears only where it is needed.** `parse_profiling_data` gives a log one only when more than
-  one run produced it, and selection, tables and plotting refuse it, naming the experiments, until `select_best_run`
-  or `aggregate_runs` has returned results without it (`_selected_experiments`).
+  one run produced it, and tables, plots and `select_best_experiments` refuse it, naming the experiments, until
+  `select_best_run`, `aggregate_runs` or `split_runs` has returned results without it (`_names`). `select_experiments`
+  keeps it, so that the runs of some experiments can be reduced or split.
 - **Nothing changes a `ProfilingResults`.** Its mappings are read-only and its experiments' labels are copied whole; a
-  reduction returns new results (`_with_data`), with datasets of their own, and `parse_profiling_data` returns new ones
-  at every call. A notebook's cells then give the same answer whichever ran first, so don't add a method that changes
-  the results it is called on.
+  selection returns new results holding some of its experiments (`_only`), a reduction new results with deep copies of
+  their datasets (`_with_data`), and `parse_profiling_data` new ones at every call. A notebook's cells then give the
+  same answer whichever ran first, so don't add a method that changes the results it is called on.
 - **Parsing reads what tells the experiments apart, once.** While an experiment's directory is open,
   `parse_profiling_data` reads its CPUs and, where it was given none, its layout, and keeps both on the experiment. One
   that cannot be read, whatever the reader raises (a Rose or a YAML parser raises errors of its own), is kept as
   `ncpus_error` or `layout_error`, as archiving keeps going past it, and raised with the experiment's name by the reader
   that needs it, so one unreadable count stops no other analysis.
 - **`select_best_run` keeps a run that took place; `aggregate_runs` does not.** The first picks one run by one metric
-  and keeps it in every log; the second reduces each region and metric on its own, so its minimum can mix runs.
-  They answer different questions, so don't substitute one for the other.
+  and keeps it in every log, leaving out a log only one run wrote, which may be of another run; the second reduces
+  each region and metric on its own, so its minimum can mix runs.
+  They answer different questions, so don't substitute one for the other. `split_runs` answers a third, by making
+  each run an experiment of its own, labelled `"run"`, so that runs are compared by a coordinate like any other. A
+  log only one run produced has no `run` dimension and belongs to no run, so it is left out.
 
 ### Coordinates
 
 - **A table or a plot is arranged by coordinates, never by names.** A coordinate is the key of a label, as a plain
-  string, or an `ExperimentCoordinate`, which reads a quantity from the layout the experiment runs.
+  string, an `ExperimentCoordinate`, which reads a quantity from the layout the experiment runs, or one of the
+  `BUILT_IN_COORDINATES`, `"experiment"` (the name) and `"ncpus"`. No label may be named as those, nor as `"run"`,
+  which `split_runs` gives (`RESERVED_LABELS` in `experiment.py`, refused where labels are given).
   `_coordinate_value` is the one place that reads either, and the one place that can name the experiment in an
   error, since a coordinate is handed a layout and nothing else.
-- **`gather` puts a coordinate together one value at a time**, with `xr.Variable.concat` over 0-d variables. This
-  keeps a value that is a sequence, such as a process grid, as one value, and keeps values of different kinds as
-  they are. One array made from the list would spread the first and turn the second into strings.
-- **`plot_metric` takes numbers along x, and anything hashable as a series.** A boolean is not a number there, and
-  the series are keyed by the text of their values, so that `1`, `True` and `1.0` are three lines, and two values
+- **`gather` puts a coordinate together one value at a time**, with `xr.Variable.concat` over 0-d variables. This keeps
+  a value that is a sequence, such as a process grid, as one value, and keeps values of different kinds as they are. One
+  array made from the list would spread the first and turn the second into strings. A boolean beside a number is kept as
+  an object, since numpy would make it a number, and a table would show `True` as `1`.
+- **The values of a coordinate are compared by `_value_key`, everywhere**: as Python compares them, so that `900` and
+  `900.0` are one value, but for a boolean, which is never equal to a number. A selection, a ranking, a line and a bar
+  compare them so. A table is made by pandas, which would put `True` and `1` in one row, so it refuses a boolean beside
+  a number equal to it.
+- **`plot_metric` takes numbers along x, and anything hashable as a series.** A boolean is not a number there. Each
+  value of the series is one line, shown under whichever of its values comes first, and two values that differ but are
   shown alike are refused. Where several experiments share a point, it keeps the fastest of them, region by region,
   passing over NaN, and reports them at INFO, as `plot_component_scaling_data` does. It has linear axes and no ideal
   line, since x need not be a number of cores.
-- **`table` pivots what `gather` collects, and never picks between experiments.** Its rows are sorted, as
-  `plot_metric` sorts x, and its columns keep the order of the group and of the experiments, as `plot_metric` orders
-  its series. Two experiments in one cell raise, naming them, rather than one being kept, and so do two regions of
-  the group with one label. The column of values is keyed by the metric, which no coordinate's name can equal. A
-  table holds numbers, not quantities, so it names the units of the metric in `attrs["units"]`.
-- **Experiments are picked out and named by coordinates too.** `select_experiments` returns, of the experiments
-  of the results, those with one value of a coordinate. An experiment without the label is not one of them, but a
-  label that none of them has is refused. `plot_bar_chart(label=...)` names each experiment's bars
-  `<name> <value>`, as `plot_metric` names its series, and refuses two experiments with the same value, whose bars
+- **`table` pivots what `gather` collects, and never picks between experiments.** Its rows are sorted, as `plot_metric`
+  sorts x, and its columns keep the order of the regions and of the experiments, as `plot_metric` orders its series. Two
+  experiments in one cell raise, naming them, rather than one being kept, and so do two regions with one label. The
+  column of values is keyed by the metric, which no coordinate's name can equal. A table holds numbers, not quantities,
+  so it names the units of the metric in `attrs["units"]`.
+- **A reader is given `Region`s, one or several, never names.** A region is one region of one log, under a label
+  that is its name unless it is given one, and the regions of one reader must have labels of their own
+  (`_region_list`). Regions of several logs are read together, keeping the metrics every one of their logs has
+  (`_region_data`), and a reader of one metric names the log that lacks it. The metric is `tmax` unless one is given.
+- **Experiments are picked out and named by coordinates too.** `select_experiments` returns results holding, of the
+  experiments of the results, those with one of some values of a coordinate, in the order of the results, and
+  `select_best_experiments` the best of each value of `per`, ranked by one `Region`. No reader takes a list of names,
+  and a name the results do not hold is refused, saying why where it was not parsed. An experiment without the label is
+  not one of them, but a label that none of them has is refused. `plot_bar_chart(label=...)` names each experiment's
+  bars `<name> <value>`, as `plot_metric` names its series, and refuses two experiments with the same value, whose bars
   would otherwise replace one another.
 
 ### Experiments
@@ -205,7 +223,9 @@ blocks, one page per concept. A new module needs a block on the right page and a
   `layout`, `changes`, `labels` and `ncpus`. What is true of the whole study goes in the study file instead
   (`STUDY_FILENAME`): the highest number given, and one history entry per call that created, added or deleted
   experiments. Don't add to the record what is the same for every experiment of a call. Labels are JSON values:
-  `ProfilingExperiment` refuses those a record would not give back as they were, NaN included.
+  `ProfilingExperiment` refuses those a record would not give back as they were, NaN included. A label of a key
+  reserved since its record was written (`RESERVED_LABELS`) is read under `"<key> (label)"`, with a warning
+  (`from_record`), so that an older study still opens.
 - **The records, the study file and the archives are written whole**: to a temporary file beside the target, which
   then replaces it (`_write_whole`, and `ProfilingExperiment.archive` for a tarball). A record cut short stops the
   study being opened, and an archive cut short still has its record readable, being its first member.

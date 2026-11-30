@@ -4,7 +4,6 @@
 import copy
 import logging
 import math
-import re
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -14,9 +13,8 @@ import xarray as xr
 from conftest import MockApplication, layout_with
 
 from access.profiling.experiment import ExperimentCoordinate, component_cores
-from access.profiling.metrics import count, tavg
-from access.profiling.plotting_utils import RegionGroup
-from access.profiling.results import ParsedExperiment, ProfilingResults
+from access.profiling.metrics import count, tavg, tmax
+from access.profiling.results import ParsedExperiment, ProfilingResults, Region
 
 
 class ParsedStudy:
@@ -111,17 +109,11 @@ def test_scaling_data(mock_plot, scaling_data):
 
     # Test plotting scaling data for non-existing component
     with pytest.raises(ValueError):
-        study.plot_scaling_data(
-            [RegionGroup("non_existing_component", ["Region 1"])],
-            metric=tavg,
-        )
+        study.plot_scaling_data([Region("non_existing_component", "Region 1")], metric=tavg)
 
     # Test plotting scaling data
-    study.plot_scaling_data(
-        [RegionGroup("component", ["Region 1"], relabel={"Region 1": "Total"})],
-        metric=tavg,
-        experiments=["1cpu", "4cpu"],
-        xlabel="Number of CPUs",
+    study.select_experiments("experiment", "1cpu", "4cpu").plot_scaling_data(
+        [Region("component", "Region 1", label="Total")], metric=tavg, xlabel="Number of CPUs"
     )
     assert mock_plot.call_count == 1
     assert mock_plot.call_args.kwargs["xlabel"] == "Number of CPUs"
@@ -132,8 +124,7 @@ def test_scaling_data(mock_plot, scaling_data):
     assert isinstance(component_data, xr.Dataset)
     assert set(component_data.coords["ncpus"].values) == {1, 4}  # Only 1cpu and 4cpu experiments included
     assert set(component_data.coords["region"].values) == {"Total"}  # Region selection and relabelling
-    assert set(component_data.data_vars.keys()) == {count, tavg}
-    assert component_data[count].sel(region="Total").values.tolist() == [1, 1]
+    assert set(component_data.data_vars.keys()) == {tavg}  # Only the metric plotted
     assert component_data[tavg].sel(region="Total").values.tolist() == [600365.0, 300182.5]
     assert mock_plot.call_args.args[1] == tavg
 
@@ -145,10 +136,8 @@ def test_scaling_data_missing_region_raises_value_error(scaling_data):
     study = ParsedStudy(paths, ncpus, datasets)
 
     with pytest.raises(ValueError, match="not found in") as exc_info:
-        study.plot_scaling_data(
-            [RegionGroup("component", ["Missing Region"])],
-            metric=tavg,
-            experiments=["1cpu"],
+        study.select_experiments("experiment", "1cpu").plot_scaling_data(
+            [Region("component", "Missing Region")], metric=tavg
         )
 
     message = str(exc_info.value)
@@ -157,36 +146,14 @@ def test_scaling_data_missing_region_raises_value_error(scaling_data):
     assert "experiment '1cpu'" in message
 
 
-def test_scaling_data_no_selected_experiments_raises_value_error(scaling_data):
-    """Test plot_scaling_data raises when no experiments are selected."""
+def test_scaling_data_of_a_selection_matching_no_experiment(scaling_data):
+    """A selection that matches none of the experiments leaves the plot nothing to show, which it says."""
 
     paths, ncpus, datasets = scaling_data
     study = ParsedStudy(paths, ncpus, datasets)
 
-    with pytest.raises(ValueError, match="No experiments selected"):
-        study.plot_scaling_data(
-            [RegionGroup("component", ["Region 1"])],
-            metric=tavg,
-            experiments=[],
-        )
-
-
-def test_scaling_data_missing_experiment_data_raises_value_error(scaling_data):
-    """Test plot_scaling_data raises when selected experiments have no parsed data."""
-
-    paths, ncpus, datasets = scaling_data
-    study = ParsedStudy(paths, ncpus, datasets)
-
-    with pytest.raises(ValueError, match=r"No parsed profiling data found for experiment\(s\)") as exc_info:
-        study.plot_scaling_data(
-            [RegionGroup("component", ["Region 1"])],
-            metric=tavg,
-            experiments=["missing_exp"],
-        )
-
-    message = str(exc_info.value)
-    assert "missing_exp" in message
-    assert "Available experiments" in message
+    with pytest.raises(ValueError, match="These results hold no experiments.*a selection keeps those of them"):
+        study.select_experiments("ncpus", 9999).plot_scaling_data([Region("component", "Region 1")], metric=tavg)
 
 
 @mock.patch("access.profiling.results.plot_bar_metrics")
@@ -201,16 +168,11 @@ def test_bar_chart_data(mock_plot, scaling_data):
 
     # Test plotting bar chart for non-existing component
     with pytest.raises(ValueError):
-        study.plot_bar_chart(
-            [RegionGroup("non_existing_component", ["Region 1"])],
-            metric=tavg,
-        )
+        study.plot_bar_chart([Region("non_existing_component", "Region 1")], metric=tavg)
 
     # Test plotting bar chart with region selection, relabelling, and experiment filtering
-    study.plot_bar_chart(
-        [RegionGroup("component", ["Region 1", "Region 2"], relabel={"Region 1": "Total"})],
-        metric=tavg,
-        experiments=["1cpu", "4cpu"],
+    study.select_experiments("experiment", "1cpu", "4cpu").plot_bar_chart(
+        [Region("component", "Region 1", label="Total"), Region("component", "Region 2")], metric=tavg
     )
     assert mock_plot.call_count == 1
 
@@ -223,7 +185,7 @@ def test_bar_chart_data(mock_plot, scaling_data):
 
     # Verify region labels
     region_labels = mock_plot.call_args.args[1]
-    assert region_labels == ["Total", "component: Region 2"]
+    assert region_labels == ["Total", "Region 2"]
 
     # Verify metric
     assert mock_plot.call_args.args[2] == tavg
@@ -233,11 +195,8 @@ def test_bar_chart_data(mock_plot, scaling_data):
 
     # Test experiment relabelling
     mock_plot.reset_mock()
-    study.plot_bar_chart(
-        [RegionGroup("component", ["Region 1"])],
-        metric=tavg,
-        experiment_relabel_map={"1cpu": "1 CPU", "4cpu": "4 CPUs"},
-        experiments=["1cpu", "4cpu"],
+    study.select_experiments("experiment", "1cpu", "4cpu").plot_bar_chart(
+        [Region("component", "Region 1")], metric=tavg, experiment_relabel_map={"1cpu": "1 CPU", "4cpu": "4 CPUs"}
     )
     bar_data = mock_plot.call_args.args[0]
     assert set(bar_data.keys()) == {"1 CPU", "4 CPUs"}
@@ -251,11 +210,7 @@ def test_bar_chart_all_experiments(mock_plot, scaling_data):
     paths, ncpus, datasets = scaling_data
     study = ParsedStudy(paths, ncpus, datasets)
 
-    study.plot_bar_chart(
-        [RegionGroup("component", ["Region 1"])],
-        metric=tavg,
-        show=False,
-    )
+    study.plot_bar_chart([Region("component", "Region 1")], metric=tavg, show=False)
     bar_data = mock_plot.call_args.args[0]
     assert set(bar_data.keys()) == {"1cpu", "4cpu", "2cpu"}
     assert mock_plot.call_args.kwargs["show"] is False
@@ -285,8 +240,11 @@ def test_select_best_experiments(layout_scaling_data):
     paths, ncpus, datasets = layout_scaling_data
     study = ParsedStudy(paths, ncpus, datasets)
 
-    # Only one experiment per CPU count, ordered by increasing number of CPUs
-    assert study.select_best_experiments("component", "Region 1", tavg) == ["1cpu", "2cpu_fast"]
+    # Only one experiment per CPU count, in the order the results hold them
+    best = study.select_best_experiments(Region("component", "Region 1"), metric=tavg)
+
+    assert list(best.experiments) == ["1cpu", "2cpu_fast"]
+    assert best.experiments["2cpu_fast"].ncpus == 2, "an experiment kept keeps what the results said of it"
 
 
 def test_select_best_experiments_subset(layout_scaling_data):
@@ -296,17 +254,23 @@ def test_select_best_experiments_subset(layout_scaling_data):
     study = ParsedStudy(paths, ncpus, datasets)
 
     # The faster 2 CPU experiment is not a candidate, so the slower one survives
-    selected = study.select_best_experiments("component", "Region 1", tavg, experiments=["2cpu_slow", "1cpu"])
-    assert selected == ["1cpu", "2cpu_slow"]
+    selected = study.select_experiments("experiment", "2cpu_slow", "1cpu").select_best_experiments(
+        Region("component", "Region 1"), metric=tavg
+    )
+    assert list(selected.experiments) == ["2cpu_slow", "1cpu"]
 
 
 def test_select_best_experiments_unique_ncpus(scaling_data):
-    """Test select_best_experiments is a no-op, apart from sorting, when all CPU counts are distinct."""
+    """Test select_best_experiments keeps every experiment, in their order, when all CPU counts are distinct."""
 
     paths, ncpus, datasets = scaling_data
     study = ParsedStudy(paths, ncpus, datasets)
 
-    assert study.select_best_experiments("component", "Region 1", tavg) == ["1cpu", "2cpu", "4cpu"]
+    assert list(study.select_best_experiments(Region("component", "Region 1"), metric=tavg).experiments) == [
+        "1cpu",
+        "4cpu",
+        "2cpu",
+    ]
 
 
 def test_select_best_experiments_tie_keeps_first(caplog):
@@ -317,12 +281,13 @@ def test_select_best_experiments_tie_keeps_first(caplog):
     study = ParsedStudy(paths, ncpus=[2, 2], datasets=datasets)
 
     with caplog.at_level(logging.WARNING):
-        selected = study.select_best_experiments("component", "Region 1", tavg)
+        selected = study.select_best_experiments(Region("component", "Region 1"), metric=tavg)
 
-    assert selected == ["2cpu_a"]
+    assert list(selected.experiments) == ["2cpu_a"]
     assert len(caplog.records) == 1
     assert caplog.records[0].levelname == "WARNING"
     assert "2cpu_a" in caplog.records[0].message and "2cpu_b" in caplog.records[0].message
+    assert "at 'ncpus' 2" in caplog.records[0].message, "the message says what the two share"
 
 
 def test_select_best_experiments_keeps_the_incumbent_when_a_later_experiment_is_slower(caplog):
@@ -338,9 +303,9 @@ def test_select_best_experiments_keeps_the_incumbent_when_a_later_experiment_is_
     study = ParsedStudy(paths, ncpus=[2, 2], datasets=datasets)
 
     with caplog.at_level(logging.WARNING):
-        selected = study.select_best_experiments("component", "Region 1", tavg)
+        selected = study.select_best_experiments(Region("component", "Region 1"), metric=tavg)
 
-    assert selected == ["2cpu_fast"]
+    assert list(selected.experiments) == ["2cpu_fast"]
     assert caplog.records == [], "A slower layout is not a tie, so nothing should be reported about it."
 
 
@@ -350,18 +315,22 @@ def test_select_best_experiments_ranks_a_nan_after_every_number():
     paths = [Path("4cpu_nan"), Path("4cpu_fast")]
     datasets = [make_component_dataset([math.nan, 4.0]), make_component_dataset([1.0, 4.0])]
 
-    assert ParsedStudy(paths, ncpus=[4, 4], datasets=datasets).select_best_experiments(
-        "component", "Region 1", tavg
-    ) == ["4cpu_fast"]
+    best = ParsedStudy(paths, ncpus=[4, 4], datasets=datasets).select_best_experiments(
+        Region("component", "Region 1"), metric=tavg
+    )
+
+    assert list(best.experiments) == ["4cpu_fast"]
 
 
 def test_select_best_experiments_keeps_the_first_where_every_value_is_a_nan():
     paths = [Path("4cpu_a"), Path("4cpu_b")]
     datasets = [make_component_dataset([math.nan, 4.0]), make_component_dataset([math.nan, 4.0])]
 
-    assert ParsedStudy(paths, ncpus=[4, 4], datasets=datasets).select_best_experiments(
-        "component", "Region 1", tavg
-    ) == ["4cpu_a"]
+    best = ParsedStudy(paths, ncpus=[4, 4], datasets=datasets).select_best_experiments(
+        Region("component", "Region 1"), metric=tavg
+    )
+
+    assert list(best.experiments) == ["4cpu_a"]
 
 
 @mock.patch("access.profiling.results.plot_scaling_metrics")
@@ -371,15 +340,12 @@ def test_scaling_data_with_best_experiments(mock_plot, layout_scaling_data):
     paths, ncpus, datasets = layout_scaling_data
     study = ParsedStudy(paths, ncpus, datasets)
 
-    study.plot_scaling_data(
-        [RegionGroup("component", ["Region 1"])],
-        metric=tavg,
-        experiments=study.select_best_experiments("component", "Region 1", tavg),
-    )
+    best = study.select_best_experiments(Region("component", "Region 1"), metric=tavg)
+    best.plot_scaling_data(Region("component", "Region 1"), metric=tavg)
 
     component_data = mock_plot.call_args.args[0][0]
     assert component_data.coords["ncpus"].values.tolist() == [1, 2]  # No duplicated CPU counts
-    assert component_data[tavg].sel(region="component: Region 1").values.tolist() == [
+    assert component_data[tavg].sel(region="Region 1").values.tolist() == [
         800.0,
         300.0,
     ]  # Fastest 2 CPU layout
@@ -392,10 +358,7 @@ def test_scaling_data_duplicate_ncpus_raises_value_error(layout_scaling_data):
     study = ParsedStudy(paths, ncpus, datasets)
 
     with pytest.raises(ValueError, match="same number of CPUs") as exc_info:
-        study.plot_scaling_data(
-            [RegionGroup("component", ["Region 1"])],
-            metric=tavg,
-        )
+        study.plot_scaling_data([Region("component", "Region 1")], metric=tavg)
 
     message = str(exc_info.value)
     assert "[2]" in message
@@ -437,7 +400,7 @@ class TestSelectBestRun:
     """One run of each experiment, the same in every log, chosen by one region."""
 
     def test_the_fastest_run_is_kept_in_every_log(self, run_data):
-        best = run_data.select_best_run("component", "Region 1", tavg)
+        best = run_data.select_best_run(Region("component", "Region 1"), metric=tavg)
 
         # Run 7 is the fastest on the ranking region, and is selected in both logs
         for ds in best.data["exp1"].values():
@@ -450,7 +413,7 @@ class TestSelectBestRun:
     def test_other_regions_are_not_chosen_on_their_own(self, run_data):
         """The chosen run is a whole-experiment choice, not the best value of every region."""
 
-        best = run_data.select_best_run("component", "Region 1", tavg)
+        best = run_data.select_best_run(Region("component", "Region 1"), metric=tavg)
 
         # Run 0 is faster on "Region 2" (1.0 s), but run 7 won on the ranking region so its value is kept
         assert best.data["exp1"]["component"][tavg].sel(region="Region 2").pint.dequantify().item() == 9.0
@@ -458,7 +421,7 @@ class TestSelectBestRun:
     def test_the_results_it_is_called_on_keep_every_run(self, run_data):
         """A notebook can keep the runs and their best side by side, whichever cell ran first."""
 
-        run_data.select_best_run("component", "Region 1", tavg)
+        run_data.select_best_run(Region("component", "Region 1"), metric=tavg)
 
         assert run_data.data["exp1"]["component"].sizes["run"] == 3
 
@@ -467,7 +430,7 @@ class TestSelectBestRun:
         study.experiments["exp1"].labels = {"blocks": 4}
         study.experiments["exp1"].layout = layout_with(component=4)
 
-        best = study.select_best_run("component", "Region 1", tavg)
+        best = study.select_best_run(Region("component", "Region 1"), metric=tavg)
 
         assert best.experiments["exp1"].labels == {"blocks": 4}
         assert best.experiments["exp1"].layout == layout_with(component=4)
@@ -477,13 +440,25 @@ class TestSelectBestRun:
         paths, ncpus, datasets = layout_scaling_data
         results = ParsedStudy(paths, ncpus, datasets).results()
 
-        best = results.select_best_run("component", "Region 1", tavg)
+        best = results.select_best_run(Region("component", "Region 1"), metric=tavg)
 
         xr.testing.assert_identical(best.data["1cpu"]["component"], results.data["1cpu"]["component"])
 
     def test_a_log_an_experiment_does_not_have(self, run_data):
         with pytest.raises(ValueError, match="No profiling data found for 'absent' in experiment 'exp1'. Its logs are"):
-            run_data.select_best_run("absent", "Region 1", tavg)
+            run_data.select_best_run(Region("absent", "Region 1"), metric=tavg)
+
+    def test_a_log_only_one_run_wrote_is_left_out(self):
+        """It may be of another run than the one chosen, as split_runs leaves it out."""
+        study = ParsedStudy([Path("exp1")], ncpus=[4])
+        study.data["exp1"] = {
+            "component": runs_of([[4.0, 1.0], [2.0, 1.0]]),
+            "once": make_component_dataset([1.0, 1.0])["component"],
+        }
+
+        best = study.select_best_run(Region("component", "Region 1"), metric=tavg)
+
+        assert list(best.data["exp1"]) == ["component"]
 
     def test_an_experiment_that_ran_once_needs_no_region(self):
         """It has no run to choose, so a region that only the experiments that ran several times have is enough."""
@@ -491,7 +466,7 @@ class TestSelectBestRun:
         once = {"component": make_component_dataset([3.0, 4.0])["component"].sel(region=["Region 2"])}
         results = ParsedStudy([Path("twice"), Path("once")], ncpus=[4, 8], datasets=[twice, once]).results()
 
-        best = results.select_best_run("component", "Region 1", tavg)
+        best = results.select_best_run(Region("component", "Region 1"), metric=tavg)
 
         xr.testing.assert_identical(best.data["once"]["component"], results.data["once"]["component"])
         assert "run" not in best.data["twice"]["component"].dims
@@ -503,16 +478,16 @@ class TestSelectBestRun:
 
         with pytest.raises(ValueError, match="No profiling data found for 'component' in experiment 'once'"):
             ParsedStudy([Path("twice"), Path("once")], ncpus=[4, 8], datasets=[twice, once]).select_best_run(
-                "component", "Region 1", tavg
+                Region("component", "Region 1"), metric=tavg
             )
 
     def test_a_region_the_log_does_not_have(self, run_data):
         with pytest.raises(ValueError, match="Regions \\['absent'\\] not found .* Available regions"):
-            run_data.select_best_run("component", "absent", tavg)
+            run_data.select_best_run(Region("component", "absent"), metric=tavg)
 
     def test_results_holding_no_experiments(self):
         with pytest.raises(ValueError, match="These results hold no experiments"):
-            ParsedStudy([]).select_best_run("component", "Region 1", tavg)
+            ParsedStudy([]).select_best_run(Region("component", "Region 1"), metric=tavg)
 
 
 class TestAggregateRuns:
@@ -565,7 +540,7 @@ class TestAReductionHasDatasetsOfItsOwn:
         "reduce",
         [
             lambda results: results.aggregate_runs("min"),
-            lambda results: results.select_best_run("runs", "Region 1", tavg),
+            lambda results: results.select_best_run(Region("runs", "Region 1"), metric=tavg),
         ],
         ids=["aggregate_runs", "select_best_run"],
     )
@@ -579,19 +554,20 @@ class TestAReductionHasDatasetsOfItsOwn:
         results = ParsedStudy([Path("exp1"), Path("exp2")], ncpus=[4, 8], datasets=[several, once]).results()
 
         reduced = reduce(results)
-        for name, log in [("exp1", "once"), ("exp2", "runs")]:
-            reduced.data[name][log]["per_call"] = reduced.data[name][log][tavg]
+        for logs in reduced.data.values():
+            for ds in logs.values():
+                ds["per_call"] = ds[tavg]
 
-        assert "per_call" not in results.data["exp1"]["once"]
-        assert "per_call" not in results.data["exp2"]["runs"]
+        assert not any("per_call" in ds for logs in results.data.values() for ds in logs.values())
 
     @pytest.mark.parametrize(
         "reduce",
         [
             lambda results: results.aggregate_runs("min"),
-            lambda results: results.select_best_run("runs", "Region 1", tavg),
+            lambda results: results.select_best_run(Region("runs", "Region 1"), metric=tavg),
+            lambda results: results.split_runs(),
         ],
-        ids=["aggregate_runs", "select_best_run"],
+        ids=["aggregate_runs", "select_best_run", "split_runs"],
     )
     def test_a_value_changed_in_place_in_one_is_not_changed_in_the_other(self, reduce):
         """A shallow copy, or the selection of a run, would share its values with the results it was made from."""
@@ -618,18 +594,18 @@ class TestRunsAreRefusedUntilReduced:
 
     @mock.patch("access.profiling.results.plot_bar_metrics")
     def test_once_reduced_the_plots_work_unchanged(self, mock_plot, run_data):
-        best = run_data.select_best_run("component", "Region 1", tavg)
-        best.plot_bar_chart([RegionGroup("component", ["Region 1"])], metric=tavg, show=False)
+        best = run_data.select_best_run(Region("component", "Region 1"), metric=tavg)
+        best.plot_bar_chart([Region("component", "Region 1")], metric=tavg, show=False)
 
         assert mock_plot.call_args.args[0] == {"exp1": pytest.approx([200.0])}
 
     @pytest.mark.parametrize(
         "read",
         [
-            lambda results: results.select_best_experiments("component", "Region 1", tavg),
-            lambda results: results.plot_scaling_data([RegionGroup("component", ["Region 1"])], metric=tavg),
-            lambda results: results.plot_bar_chart([RegionGroup("component", ["Region 1"])], metric=tavg),
-            lambda results: results.gather(RegionGroup("component", ["Region 1"])),
+            lambda results: results.select_best_experiments(Region("component", "Region 1"), metric=tavg),
+            lambda results: results.plot_scaling_data([Region("component", "Region 1")], metric=tavg),
+            lambda results: results.plot_bar_chart([Region("component", "Region 1")], metric=tavg),
+            lambda results: results.gather(Region("component", "Region 1")),
         ],
         ids=["select_best_experiments", "plot_scaling_data", "plot_bar_chart", "gather"],
     )
@@ -644,7 +620,7 @@ def test_bar_chart_of_a_metric_with_more_than_one_value_for_each_region(block_st
     add_per_pe_log(block_study)
 
     with pytest.raises(ValueError, match="has the dimensions \\['pe'\\] .* more values than a chart has bars"):
-        block_study.plot_bar_chart([RegionGroup("per_pe", ["Region 1"])], tavg, show=False)
+        block_study.plot_bar_chart([Region("per_pe", "Region 1")], metric=tavg, show=False)
 
 
 @pytest.fixture()
@@ -678,27 +654,29 @@ class TestPlotComponentScalingData:
         """Not the whole job's: each experiment occupied twice as many CPUs."""
 
         study, cores = component_scaling_data
-        study.plot_component_scaling_data([RegionGroup("component", ["Region 1"])], tavg)
+        study.plot_component_scaling_data([Region("component", "Region 1")], metric=tavg)
 
         assert self._plotted(mock_plot) == [sorted(cores)]
 
     @mock.patch("access.profiling.results.plot_component_scaling")
     def test_every_region_asked_for_is_plotted(self, mock_plot, component_scaling_data):
         study, _ = component_scaling_data
-        study.plot_component_scaling_data([RegionGroup("component", ["Region 1", "Region 2"])], tavg)
+        study.plot_component_scaling_data(
+            [Region("component", "Region 1"), Region("component", "Region 2")], metric=tavg
+        )
 
         (stat,) = mock_plot.call_args.args[0]
-        assert list(stat["region"].values) == ["component: Region 1", "component: Region 2"]
+        assert list(stat["region"].values) == ["Region 1", "Region 2"]
 
     @mock.patch("access.profiling.results.plot_component_scaling")
-    def test_a_region_is_labelled_with_the_log_it_came_from(self, mock_plot, component_scaling_data):
-        """Region names are only unique within one log, so two components may each have a "Total"."""
+    def test_a_region_is_labelled_with_its_label_alone(self, mock_plot, component_scaling_data):
+        """Not with its log as well: two regions of one name are told apart by labels of their own."""
 
         study, _ = component_scaling_data
-        study.plot_component_scaling_data([RegionGroup("component", ["Region 1"])], tavg)
+        study.plot_component_scaling_data([Region("component", "Region 1")], metric=tavg)
 
         (stat,) = mock_plot.call_args.args[0]
-        assert list(stat["region"].values) == ["component: Region 1"]
+        assert list(stat["region"].values) == ["Region 1"]
 
     @mock.patch("access.profiling.results.plot_component_scaling")
     def test_a_relabelled_region_stands_on_its_own_name(self, mock_plot, component_scaling_data):
@@ -706,12 +684,11 @@ class TestPlotComponentScalingData:
 
         study, _ = component_scaling_data
         study.plot_component_scaling_data(
-            [RegionGroup("component", ["Region 1", "Region 2"], relabel={"Region 1": "Dynamics"})],
-            tavg,
+            [Region("component", "Region 1", label="Dynamics"), Region("component", "Region 2")], metric=tavg
         )
 
         (stat,) = mock_plot.call_args.args[0]
-        assert list(stat["region"].values) == ["Dynamics", "component: Region 2"], "one named, one not"
+        assert list(stat["region"].values) == ["Dynamics", "Region 2"], "one named, one not"
 
     @mock.patch("access.profiling.results.plot_component_scaling")
     def test_one_log_holding_several_components(self, mock_plot, component_scaling_data):
@@ -720,10 +697,10 @@ class TestPlotComponentScalingData:
         study, _ = component_scaling_data
         study.plot_component_scaling_data(
             [
-                RegionGroup("component", ["Region 1"], component="component"),
-                RegionGroup("component", ["Region 2"], component="other"),
+                Region("component", "Region 1", component="component"),
+                Region("component", "Region 2", component="other"),
             ],
-            tavg,
+            metric=tavg,
         )
 
         groups = mock_plot.call_args.args[0]
@@ -741,15 +718,15 @@ class TestPlotComponentScalingData:
 
         study.plot_component_scaling_data(
             [
-                RegionGroup("component", ["Region 1"], component="component"),
-                RegionGroup("another_log", ["Region 2"], component="component"),
+                Region("component", "Region 1", component="component"),
+                Region("another_log", "Region 2", component="component"),
             ],
-            tavg,
+            metric=tavg,
         )
 
-        groups = mock_plot.call_args.args[0]
-        assert len(groups) == 2
-        assert all(list(stat["ncpus"].values) == sorted(cores) for stat in groups), "one component, one axis"
+        (stat,) = mock_plot.call_args.args[0]
+        assert list(stat["region"].values) == ["Region 1", "Region 2"], "one component, one set of curves"
+        assert list(stat["ncpus"].values) == sorted(cores), "one component, one axis"
 
     @mock.patch("access.profiling.results.plot_component_scaling")
     def test_a_group_naming_no_component_falls_back(self, mock_plot, component_scaling_data):
@@ -761,7 +738,8 @@ class TestPlotComponentScalingData:
             study.data[exp_name]["a_log"] = study.data[exp_name]["component"]
 
         study.plot_component_scaling_data(
-            [RegionGroup("a_log", ["Region 1"]), RegionGroup("component", ["Region 1"])], tavg
+            [Region("a_log", "Region 1", label="a_log"), Region("component", "Region 1", label="component")],
+            metric=tavg,
         )
 
         groups = mock_plot.call_args.args[0]
@@ -774,7 +752,7 @@ class TestPlotComponentScalingData:
 
         study, _ = component_scaling_data
         study.plot_component_scaling_data(
-            [RegionGroup("component", ["Region 1"])], tavg, xlabel="Ocean cores", ylabel="Ocean walltime"
+            [Region("component", "Region 1")], metric=tavg, xlabel="Ocean cores", ylabel="Ocean walltime"
         )
 
         assert mock_plot.call_args.kwargs["xlabel"] == "Ocean cores"
@@ -783,7 +761,7 @@ class TestPlotComponentScalingData:
     @mock.patch("access.profiling.results.plot_component_scaling")
     def test_no_axis_labels_are_given_by_default(self, mock_plot, component_scaling_data):
         study, _ = component_scaling_data
-        study.plot_component_scaling_data([RegionGroup("component", ["Region 1"])], tavg)
+        study.plot_component_scaling_data([Region("component", "Region 1")], metric=tavg)
 
         assert mock_plot.call_args.kwargs["xlabel"] is None
         assert mock_plot.call_args.kwargs["ylabel"] is None
@@ -793,13 +771,13 @@ class TestPlotComponentScalingData:
         study.experiments["small"].layout = None
 
         with pytest.raises(ValueError, match="layout of experiment 'small' could not be read"):
-            study.plot_component_scaling_data([RegionGroup("component", ["Region 1"])], tavg)
+            study.plot_component_scaling_data([Region("component", "Region 1")], metric=tavg)
 
     def test_a_layout_naming_no_such_component(self, component_scaling_data):
         study, _ = component_scaling_data
 
         with pytest.raises(ValueError, match="holds no component 'absent'"):
-            study.plot_component_scaling_data([RegionGroup("component", ["Region 1"], component="absent")], tavg)
+            study.plot_component_scaling_data([Region("component", "Region 1", component="absent")], metric=tavg)
 
     @mock.patch("access.profiling.results.plot_component_scaling")
     def test_two_experiments_giving_the_component_the_same_cores(self, mock_plot, component_scaling_data):
@@ -808,7 +786,7 @@ class TestPlotComponentScalingData:
         study, _ = component_scaling_data
         study.experiments["large"].layout = layout_with(component=60, other=240)
 
-        study.plot_component_scaling_data([RegionGroup("component", ["Region 1"])], tavg)
+        study.plot_component_scaling_data([Region("component", "Region 1")], metric=tavg)
 
         (stat,) = mock_plot.call_args.args[0]
         assert list(stat["ncpus"].values) == [60, 120], "the two at 60 cores become one point"
@@ -823,7 +801,9 @@ class TestPlotComponentScalingData:
         # 'large' is the faster of the two on Region 1 and the slower on Region 2.
         study.data["large"] = make_component_dataset([25.0, 99.0])
 
-        study.plot_component_scaling_data([RegionGroup("component", ["Region 1", "Region 2"])], tavg)
+        study.plot_component_scaling_data(
+            [Region("component", "Region 1"), Region("component", "Region 2")], metric=tavg
+        )
 
         (stat,) = mock_plot.call_args.args[0]
         at_sixty = stat[tavg].sel(ncpus=60).pint.dequantify().values.tolist()
@@ -836,7 +816,7 @@ class TestPlotComponentScalingData:
         study.experiments["large"].layout = layout_with(component=60, other=240)
 
         with caplog.at_level(logging.INFO):
-            study.plot_component_scaling_data([RegionGroup("component", ["Region 1"])], tavg, show=False)
+            study.plot_component_scaling_data([Region("component", "Region 1")], metric=tavg, show=False)
 
         assert "['large', 'small']" in caplog.text
         assert "60 cores" in caplog.text
@@ -846,45 +826,45 @@ class TestPlotComponentScalingData:
         study, _ = component_scaling_data
         study.experiments["large"].layout = layout_with(component=60, other=240)
 
-        study.plot_component_scaling_data(
-            [RegionGroup("component", ["Region 1"])], tavg, experiments=["small", "medium"]
+        study.select_experiments("experiment", "small", "medium").plot_component_scaling_data(
+            [Region("component", "Region 1")], metric=tavg
         )
         assert self._plotted(mock_plot) == [[60, 120]]
 
-    def test_no_experiments_selected(self, component_scaling_data):
+    def test_a_selection_matching_no_experiment(self, component_scaling_data):
         study, _ = component_scaling_data
-        with pytest.raises(ValueError, match="No experiments selected"):
-            study.plot_component_scaling_data([RegionGroup("component", ["Region 1"])], tavg, experiments=[])
-
-    def test_an_experiment_with_no_parsed_data(self, component_scaling_data):
-        study, _ = component_scaling_data
-        with pytest.raises(ValueError, match="No parsed profiling data"):
-            study.plot_component_scaling_data([RegionGroup("component", ["Region 1"])], tavg, experiments=["nothing"])
+        with pytest.raises(ValueError, match="These results hold no experiments"):
+            study.select_experiments("ncpus", 9999).plot_component_scaling_data(
+                [Region("component", "Region 1")], metric=tavg
+            )
 
     def test_a_log_with_no_parsed_data(self, component_scaling_data):
         study, _ = component_scaling_data
         with pytest.raises(ValueError, match="No profiling data found for 'absent'"):
-            study.plot_component_scaling_data([RegionGroup("absent", ["Region 1"])], tavg)
+            study.plot_component_scaling_data([Region("absent", "Region 1")], metric=tavg)
 
     def test_a_region_that_is_not_there(self, component_scaling_data):
         study, _ = component_scaling_data
         with pytest.raises(ValueError, match="Regions \\['Region 3'\\] not found"):
-            study.plot_component_scaling_data([RegionGroup("component", ["Region 3"])], tavg)
+            study.plot_component_scaling_data([Region("component", "Region 3")], metric=tavg)
 
     def test_data_still_holding_several_runs(self, component_scaling_data):
         study, _ = component_scaling_data
         study.data["small"]["component"] = study.data["small"]["component"].expand_dims({"run": [1]})
 
         with pytest.raises(ValueError, match="'run' dimension"):
-            study.plot_component_scaling_data([RegionGroup("component", ["Region 1"])], tavg)
+            study.plot_component_scaling_data([Region("component", "Region 1")], metric=tavg)
 
 
 class TestOneListDrivesEveryPlot:
     """The point of the type: a study is described once and handed to all four plotting methods."""
 
     @staticmethod
-    def _groups() -> list[RegionGroup]:
-        return [RegionGroup("component", ["Region 1", "Region 2"], component="component", relabel={"Region 1": "Dyn"})]
+    def _groups():
+        return [
+            Region("component", "Region 1", label="Dyn", component="component"),
+            Region("component", "Region 2", component="component"),
+        ]
 
     @mock.patch("access.profiling.results.plot_line_metrics")
     @mock.patch("access.profiling.results.plot_bar_metrics")
@@ -901,12 +881,12 @@ class TestOneListDrivesEveryPlot:
             study.experiments[path.name].layout = layout_with(component=n)
         groups = self._groups()
 
-        study.plot_scaling_data(groups, tavg)
-        study.plot_component_scaling_data(groups, tavg)
-        study.plot_bar_chart(groups, tavg)
-        study.plot_metric(groups, tavg, component_cores("component"))
+        study.plot_scaling_data(groups, metric=tavg)
+        study.plot_component_scaling_data(groups, metric=tavg)
+        study.plot_bar_chart(groups, metric=tavg)
+        study.plot_metric(groups, component_cores("component"), metric=tavg)
 
-        expected = ["Dyn", "component: Region 2"]
+        expected = ["Dyn", "Region 2"]
         assert list(mock_scaling.call_args.args[0][0]["region"].values) == expected
         assert list(mock_component.call_args.args[0][0]["region"].values) == expected
         assert mock_bar.call_args.args[1] == expected
@@ -919,12 +899,12 @@ class TestOneListDrivesEveryPlot:
         paths, ncpus, datasets = scaling_data
         study = ParsedStudy(paths, ncpus, datasets)
 
-        study.plot_scaling_data([RegionGroup("component", ["Region 1"], component="no such component")], tavg)
+        study.plot_scaling_data([Region("component", "Region 1", component="no such component")], metric=tavg)
 
         assert list(mock_plot.call_args.args[0][0]["ncpus"].values) == sorted(ncpus)
 
 
-BLOCK_STUDY_GROUP = RegionGroup("component", ["Region 1", "Region 2"], relabel={"Region 1": "Dynamics"})
+BLOCK_STUDY_GROUP = [Region("component", "Region 1", label="Dynamics"), Region("component", "Region 2")]
 
 
 @pytest.fixture()
@@ -975,7 +955,7 @@ class TestGather:
     def test_the_regions_carry_the_labels_of_the_group(self, block_study):
         gathered = block_study.gather(BLOCK_STUDY_GROUP)
 
-        assert list(gathered["region"].values) == ["Dynamics", "component: Region 2"]
+        assert list(gathered["region"].values) == ["Dynamics", "Region 2"]
 
     def test_the_metrics_keep_their_values_and_their_units(self, block_study):
         gathered = block_study.gather(BLOCK_STUDY_GROUP)
@@ -1006,20 +986,32 @@ class TestGather:
         wide = gathered.where((gathered["component cores"] == 120) & (gathered["blocks"] == 8), drop=True)
         assert list(wide["experiment"].values) == ["exp-0003"]
 
-    def test_only_the_experiments_asked_for_in_the_order_they_are_given(self, block_study):
-        gathered = block_study.gather(BLOCK_STUDY_GROUP, ["blocks"], experiments=["exp-0004", "exp-0001"])
+    def test_only_the_experiments_selected_in_the_order_of_the_results(self, block_study):
+        gathered = block_study.select_experiments("experiment", "exp-0004", "exp-0001").gather(
+            BLOCK_STUDY_GROUP, ["blocks"]
+        )
 
-        assert list(gathered["experiment"].values) == ["exp-0004", "exp-0001"]
-        assert gathered["blocks"].values.tolist() == [8, 4]
-        assert gathered[tavg].sel(region="Dynamics").pint.dequantify().values.tolist() == [80.0, 50.0]
+        assert list(gathered["experiment"].values) == ["exp-0001", "exp-0004"]
+        assert gathered["blocks"].values.tolist() == [4, 8]
+        assert gathered[tavg].sel(region="Dynamics").pint.dequantify().values.tolist() == [50.0, 80.0]
 
     def test_a_name_given_twice_is_gathered_once(self, block_study):
-        """As two selections put together give it: an experiment is one entry along the dimension."""
+        """An experiment is one entry along the dimension, however often a selection names it."""
 
-        gathered = block_study.gather(BLOCK_STUDY_GROUP, ["blocks"], experiments=["exp-0003", "exp-0001", "exp-0003"])
+        gathered = block_study.select_experiments("experiment", "exp-0003", "exp-0001", "exp-0003").gather(
+            BLOCK_STUDY_GROUP, ["blocks"]
+        )
 
-        assert list(gathered["experiment"].values) == ["exp-0003", "exp-0001"]
-        assert gathered["blocks"].values.tolist() == [8, 4]
+        assert list(gathered["experiment"].values) == ["exp-0001", "exp-0003"]
+        assert gathered["blocks"].values.tolist() == [4, 8]
+
+    def test_the_coordinates_every_experiment_has(self, block_study):
+        """Its name, which the dataset has anyway, and the CPUs its job occupied."""
+
+        gathered = block_study.gather(BLOCK_STUDY_GROUP, ["experiment", "ncpus"])
+
+        assert gathered["ncpus"].values.tolist() == [240, 120, 240, 120]
+        assert list(gathered["experiment"].values) == ["exp-0001", "exp-0002", "exp-0003", "exp-0004"]
 
     def test_a_value_that_is_a_sequence_stays_one_value(self, block_study):
         """A process grid is one value of an experiment, not a row of a table of its own."""
@@ -1038,8 +1030,16 @@ class TestGather:
 
         assert gathered["blocks"].values.tolist() == ["5-8", 4, 8, 8]
 
+    def test_a_boolean_beside_numbers_stays_a_boolean(self, block_study):
+        """numpy would make it a number, and a table would then show True as 1."""
+
+        block_study.experiments["exp-0001"].labels = {"blocks": True}
+        gathered = block_study.gather(BLOCK_STUDY_GROUP, ["blocks"])
+
+        assert [type(value) for value in gathered["blocks"].values.tolist()] == [bool, int, int, int]
+
     def test_the_component_of_the_group_is_ignored(self, block_study):
-        group = RegionGroup("component", ["Region 1"], component="no such component")
+        group = Region("component", "Region 1", component="no such component")
 
         assert dict(block_study.gather(group).sizes) == {"experiment": 4, "region": 1}
 
@@ -1052,11 +1052,13 @@ class TestGather:
                 data_vars={tavg: per_pe}, coords={"region": ["Region 1"], "pe": list(range(n_pes))}
             )
 
-        gathered = block_study.gather(RegionGroup("per_pe", ["Region 1"]), experiments=["exp-0001", "exp-0002"])
+        gathered = block_study.select_experiments("experiment", "exp-0001", "exp-0002").gather(
+            Region("per_pe", "Region 1")
+        )
 
         assert dict(gathered.sizes) == {"experiment": 2, "region": 1, "pe": 3}
         missing = gathered[tavg].pint.dequantify().isnull()
-        assert missing.sel(region="per_pe: Region 1").values.tolist() == [[False, False, False], [False, False, True]]
+        assert missing.sel(region="Region 1").values.tolist() == [[False, False, False], [False, False, True]]
 
     def test_an_experiment_without_the_label(self, block_study):
         block_study.experiments["exp-0002"].labels = {"distribution": "roundrobin"}
@@ -1102,13 +1104,13 @@ class TestGather:
         with pytest.raises(ValueError, match=f"The coordinates \\['{name}'\\] are each named more than once"):
             block_study.gather(BLOCK_STUDY_GROUP, [ExperimentCoordinate(name, lambda layout: layout.n_cores)])
 
-    def test_no_experiments_selected(self, block_study):
-        with pytest.raises(ValueError, match="No experiments selected"):
-            block_study.gather(BLOCK_STUDY_GROUP, experiments=[])
+    def test_a_selection_matching_no_experiment(self, block_study):
+        with pytest.raises(ValueError, match="These results hold no experiments"):
+            block_study.select_experiments("ncpus", 9999).gather(BLOCK_STUDY_GROUP)
 
     def test_a_region_that_is_not_there(self, block_study):
         with pytest.raises(ValueError, match="Regions \\['Region 3'\\] not found"):
-            block_study.gather(RegionGroup("component", ["Region 3"]))
+            block_study.gather(Region("component", "Region 3"))
 
     def test_data_still_holding_several_runs(self, block_study):
         """The message names the experiment, and the methods that reduce its runs."""
@@ -1124,7 +1126,9 @@ class TestGatherAfterAReduction:
     """The runs of an experiment are reduced by the results, which a table or a dataset is then gathered from."""
 
     def test_each_region_is_reduced_on_its_own(self, run_data):
-        gathered = run_data.aggregate_runs("max").gather(RegionGroup("component", ["Region 1", "Region 2"]))
+        gathered = run_data.aggregate_runs("max").gather(
+            [Region("component", "Region 1"), Region("component", "Region 2")]
+        )
 
         assert "run" not in gathered.dims
         # The slowest run differs between the regions: run 3 for the first, run 7 for the second.
@@ -1141,18 +1145,18 @@ class TestTable:
     value of another."""
 
     # The regions of BLOCK_STUDY_GROUP the other way round, so that their labels are not in sorted order.
-    REVERSED_GROUP = RegionGroup("component", ["Region 2", "Region 1"], relabel={"Region 1": "Dynamics"})
+    REVERSED_GROUP = [Region("component", "Region 2"), Region("component", "Region 1", label="Dynamics")]
 
     def test_the_rows_are_sorted_and_the_columns_follow_the_regions(self, block_study):
-        table = block_study.table(self.REVERSED_GROUP, tavg, component_cores("component"), "blocks")
+        table = block_study.table(self.REVERSED_GROUP, component_cores("component"), "blocks", metric=tavg)
 
         # The experiments give 120 cores first, but the rows are sorted, as plot_metric sorts its x-axis.
         assert table.index.tolist() == [60, 120]
         assert table.index.name == "component cores"
         # The regions are in the order of the group, which is not the order of their labels.
         assert table.columns.tolist() == [
-            ("component: Region 2", 4),
-            ("component: Region 2", 8),
+            ("Region 2", 4),
+            ("Region 2", 8),
             ("Dynamics", 4),
             ("Dynamics", 8),
         ]
@@ -1165,33 +1169,29 @@ class TestTable:
         for name, label in (("exp-0001", "9-16"), ("exp-0002", "9-16"), ("exp-0003", "17"), ("exp-0004", "17")):
             block_study.experiments[name].labels = {"blocks": label}
 
-        table = block_study.table(BLOCK_STUDY_GROUP, tavg, component_cores("component"), "blocks")
+        table = block_study.table(BLOCK_STUDY_GROUP, component_cores("component"), "blocks", metric=tavg)
 
         assert table["Dynamics"].columns.tolist() == ["9-16", "17"]
 
     def test_without_a_second_coordinate_the_columns_are_the_regions(self, block_study):
-        table = block_study.table(
-            self.REVERSED_GROUP, tavg, component_cores("component"), experiments=["exp-0001", "exp-0002"]
+        table = block_study.select_experiments("experiment", "exp-0001", "exp-0002").table(
+            self.REVERSED_GROUP, component_cores("component"), metric=tavg
         )
 
-        assert table.columns.tolist() == ["component: Region 2", "Dynamics"]
+        assert table.columns.tolist() == ["Region 2", "Dynamics"]
         assert table.columns.name == "region"
         assert table.values.tolist() == [[10.0, 100.0], [9.0, 50.0]]
 
     def test_the_values_are_in_the_units_of_the_metric(self, block_study):
         """A table holds numbers, not quantities, so it says what the numbers are in."""
 
-        table = block_study.table(BLOCK_STUDY_GROUP, tavg, component_cores("component"), "blocks")
+        table = block_study.table(BLOCK_STUDY_GROUP, component_cores("component"), "blocks", metric=tavg)
 
         assert table.attrs["units"] == str(tavg.units)
 
     def test_a_pair_of_values_no_experiment_has_is_left_empty(self, block_study):
-        table = block_study.table(
-            BLOCK_STUDY_GROUP,
-            tavg,
-            component_cores("component"),
-            "blocks",
-            experiments=["exp-0001", "exp-0002", "exp-0003"],
+        table = block_study.select_experiments("experiment", "exp-0001", "exp-0002", "exp-0003").table(
+            BLOCK_STUDY_GROUP, component_cores("component"), "blocks", metric=tavg
         )
 
         assert math.isnan(table.loc[60, ("Dynamics", 8)])
@@ -1201,7 +1201,7 @@ class TestTable:
         study = ParsedStudy([Path("exp1")], ncpus=[4], datasets=[{"component": runs_of([[4.0, 1.0], [6.0, 1.0]])}])
         study.experiments["exp1"].labels = {"blocks": 4}
 
-        table = study.aggregate_runs("max").table(RegionGroup("component", ["Region 1"]), tavg, "blocks")
+        table = study.aggregate_runs("max").table(Region("component", "Region 1"), "blocks", metric=tavg)
 
         assert table.values.tolist() == [[6.0]]
 
@@ -1211,7 +1211,7 @@ class TestTable:
         with pytest.raises(
             ValueError, match="The experiments \\['exp-0001', 'exp-0002'\\] and \\['exp-0003', 'exp-0004'\\] share"
         ):
-            block_study.table(BLOCK_STUDY_GROUP, tavg, "blocks")
+            block_study.table(BLOCK_STUDY_GROUP, "blocks", metric=tavg)
 
     def test_experiments_sharing_a_null_value(self, block_study):
         """A null label is a value like any other, which pandas leaves out of its groups by default."""
@@ -1220,15 +1220,15 @@ class TestTable:
             block_study.experiments[name].labels = {"blocks": None}
 
         with pytest.raises(ValueError, match="The experiments \\['exp-0001', 'exp-0003'\\] share their values"):
-            block_study.table(BLOCK_STUDY_GROUP, tavg, "blocks")
+            block_study.table(BLOCK_STUDY_GROUP, "blocks", metric=tavg)
 
     def test_two_regions_labelled_alike(self, block_study):
-        """The plots draw them as two lines, but a table would give them one column, and blame the experiments."""
+        """A table would give them one column, and blame the experiments."""
 
-        group = RegionGroup("component", ["Region 1", "Region 2"], relabel={"Region 1": "X", "Region 2": "X"})
+        group = [Region("component", "Region 1", label="X"), Region("component", "Region 2", label="X")]
 
-        with pytest.raises(ValueError, match="The group gives the same label to several of its regions: \\['X'\\]"):
-            block_study.table(group, tavg, "blocks", component_cores("component"))
+        with pytest.raises(ValueError, match="Several regions are labelled \\['X'\\], so a table or a plot"):
+            block_study.table(group, "blocks", component_cores("component"), metric=tavg)
 
     def test_a_coordinate_named_value(self, block_study):
         """The name a table would give its column of values, were that column not keyed by the metric."""
@@ -1236,7 +1236,7 @@ class TestTable:
         for experiment in block_study.experiments.values():
             experiment.labels = {"value": experiment.labels["blocks"]}
 
-        table = block_study.table(BLOCK_STUDY_GROUP, tavg, "value", component_cores("component"))
+        table = block_study.table(BLOCK_STUDY_GROUP, "value", component_cores("component"), metric=tavg)
 
         assert table.index.name == "value"
         assert table["Dynamics"].values.tolist() == [[50.0, 100.0], [40.0, 80.0]]
@@ -1249,37 +1249,103 @@ class TestTable:
             )
 
         with pytest.raises(ValueError, match="has the dimensions \\['pe'\\] besides the experiments and the regions"):
-            block_study.table(
-                RegionGroup("per_pe", ["Region 1"]),
-                tavg,
-                component_cores("component"),
-                experiments=["exp-0001", "exp-0002"],
+            block_study.select_experiments("experiment", "exp-0001", "exp-0002").table(
+                Region("per_pe", "Region 1"), component_cores("component"), metric=tavg
             )
+
+    def test_values_python_finds_equal_are_one_column(self, block_study):
+        """A label read back as 4.0 is the 4 another call wrote, so the two share a column."""
+        block_study.experiments["exp-0002"].labels = {"blocks": 4.0}
+
+        table = block_study.table(BLOCK_STUDY_GROUP, component_cores("component"), "blocks", metric=tavg)
+
+        assert table.columns.tolist() == [("Dynamics", 4), ("Dynamics", 8), ("Region 2", 4), ("Region 2", 8)]
+        assert table["Dynamics"].values.tolist() == [[100.0, 80.0], [50.0, 40.0]]
+
+    def test_a_boolean_beside_a_number_equal_to_it_is_refused(self, block_study):
+        """pandas, which makes the table, would put True and 1 in one row, though they are not one setting."""
+        block_study.experiments["exp-0001"].labels = {"blocks": True}
+        block_study.experiments["exp-0003"].labels = {"blocks": 1}
+
+        with pytest.raises(ValueError, match="The values True and 1 of 'blocks' are a boolean and a number"):
+            block_study.table(BLOCK_STUDY_GROUP, "blocks", metric=tavg)
 
 
 class TestSelectExperiments:
-    """The experiments with one value of a coordinate, picked out by it rather than by their names."""
+    """The experiments with one of some values of a coordinate, picked out by it rather than by their names."""
 
     def test_by_a_label(self, block_study):
-        assert block_study.select_experiments("blocks", 8) == ["exp-0003", "exp-0004"]
+        assert list(block_study.select_experiments("blocks", 8).experiments) == ["exp-0003", "exp-0004"]
 
     def test_by_a_quantity_of_the_layout(self, block_study):
-        assert block_study.select_experiments(component_cores("component"), 60) == ["exp-0002", "exp-0004"]
+        selected = block_study.select_experiments(component_cores("component"), 60)
 
-    def test_among_the_experiments_given_in_their_order(self, block_study):
-        selected = block_study.select_experiments("blocks", 4, experiments=["exp-0004", "exp-0002", "exp-0001"])
+        assert list(selected.experiments) == ["exp-0002", "exp-0004"]
 
-        assert selected == ["exp-0002", "exp-0001"]
+    def test_by_any_of_several_values_in_the_order_of_the_results(self, block_study):
+        selected = block_study.select_experiments("experiment", "exp-0004", "exp-0002")
+
+        assert list(selected.experiments) == ["exp-0002", "exp-0004"]
+
+    def test_by_the_cpus_the_job_occupied(self, block_study):
+        assert list(block_study.select_experiments("ncpus", 120).experiments) == ["exp-0002", "exp-0004"]
+
+    def test_a_name_the_results_do_not_hold_is_refused(self, block_study):
+        """Rather than a chart drawn without the experiment it was asked for, as with a misspelt name."""
+        with pytest.raises(ValueError, match=r"These results hold no experiment named \['exp-0009'\]\. They hold"):
+            block_study.select_experiments("experiment", "exp-0002", "exp-0009")
+
+    def test_one_that_was_not_parsed_is_refused_with_the_reason(self, block_study):
+        results = block_study.results()
+        results = ProfilingResults(results.application, results.experiments, {"modified": "status RUNNING"})
+
+        with pytest.raises(ValueError, match="'modified' was not parsed: status RUNNING"):
+            results.select_experiments("experiment", "exp-0002", "modified")
+
+    def test_a_list_of_names_is_refused(self, block_study):
+        """Each name is a value of its own, which a list given as one value is not."""
+        with pytest.raises(ValueError, match="are lists, sets or mappings.*Give each value as an argument of its own"):
+            block_study.select_experiments("experiment", ["exp-0002", "exp-0004"])
+
+    @pytest.mark.parametrize("values", [[1, 4], {1, 4}, {"blocks": 4}], ids=["list", "set", "mapping"])
+    def test_a_list_a_set_or_a_mapping_of_values_is_refused(self, block_study, values):
+        """No value of a coordinate equals one, so nothing would be selected, and no error said why."""
+        with pytest.raises(ValueError, match="of 'blocks' are lists, sets or mappings"):
+            block_study.select_experiments("blocks", values)
+
+    def test_a_tuple_of_names_is_one_value(self, block_study):
+        """As a process grid is: it is refused as a name not held, with the advice a list would need."""
+        with pytest.raises(ValueError, match="Give each name as a value of its own, not a list of them"):
+            block_study.select_experiments("experiment", ("exp-0002", "exp-0004"))
+
+    def test_a_misspelt_name_is_not_told_to_be_a_list(self, block_study):
+        with pytest.raises(ValueError, match="hold no experiment named \\['exp-0009'\\]") as raised:
+            block_study.select_experiments("experiment", "exp-0009")
+
+        assert "not a list of them" not in str(raised.value)
+
+    def test_selections_put_together(self, block_study):
+        """A selection returns results, which can be selected from in turn."""
+
+        selected = block_study.select_experiments("blocks", 4).select_experiments(component_cores("component"), 60)
+
+        assert list(selected.experiments) == ["exp-0002"]
+
+    def test_what_the_results_say_of_each_experiment_is_kept(self, block_study):
+        selected = block_study.select_experiments("blocks", 8)
+
+        assert selected.experiments["exp-0003"].labels == {"blocks": 8}
+        assert selected.experiments["exp-0003"].ncpus == 240
 
     def test_a_value_no_experiment_has(self, block_study):
-        assert block_study.select_experiments("blocks", 16) == []
+        assert dict(block_study.select_experiments("blocks", 16).experiments) == {}
 
     def test_an_experiment_without_the_label_is_not_one_of_them(self, block_study):
         """As in a study of two kinds of choice, each labelled by keys of its own."""
 
         block_study.experiments["exp-0002"].labels = {"distribution": "roundrobin"}
 
-        assert block_study.select_experiments("blocks", 4) == ["exp-0001"]
+        assert list(block_study.select_experiments("blocks", 4).experiments) == ["exp-0001"]
 
     def test_a_label_none_of_them_has(self, block_study):
         """Which is a misspelt key, rather than a value none of them has."""
@@ -1289,12 +1355,26 @@ class TestSelectExperiments:
         ):
             block_study.select_experiments("block", 4)
 
-    def test_nothing_to_select_from(self, block_study):
-        assert block_study.select_experiments("blocks", 4, experiments=[]) == []
+    def test_no_value_to_select_by(self, block_study):
+        with pytest.raises(ValueError, match="Give at least one value of 'blocks' to select experiments by"):
+            block_study.select_experiments("blocks")
 
-    def test_an_experiment_the_results_do_not_hold(self, block_study):
-        with pytest.raises(ValueError, match="Experiments \\['nope'\\] are not in these results. Available"):
-            block_study.select_experiments("blocks", 4, experiments=["exp-0001", "nope"])
+    def test_results_holding_no_experiments(self):
+        with pytest.raises(ValueError, match="These results hold no experiments"):
+            ParsedStudy([]).select_experiments("blocks", 4)
+
+    def test_a_value_selects_the_values_python_finds_equal_to_it(self, block_study):
+        """A label read back as 4.0 is the 4 another call wrote."""
+        block_study.experiments["exp-0002"].labels = {"blocks": 4.0}
+
+        assert list(block_study.select_experiments("blocks", 4).experiments) == ["exp-0001", "exp-0002"]
+
+    def test_a_boolean_is_not_a_number(self, block_study):
+        """True equals 1 in Python, but a flag and a count are not one setting."""
+        block_study.experiments["exp-0001"].labels = {"blocks": True}
+        block_study.experiments["exp-0002"].labels = {"blocks": 1}
+
+        assert list(block_study.select_experiments("blocks", 1).experiments) == ["exp-0002"]
 
 
 class TestBarChartNamedByACoordinate:
@@ -1302,9 +1382,9 @@ class TestBarChartNamedByACoordinate:
 
     @mock.patch("access.profiling.results.plot_bar_metrics")
     def test_each_experiment_is_named_by_its_value(self, mock_plot, block_study):
-        experiments = block_study.select_experiments(component_cores("component"), 120)
-
-        block_study.plot_bar_chart([BLOCK_STUDY_GROUP], tavg, experiments=experiments, label="blocks", show=False)
+        block_study.select_experiments(component_cores("component"), 120).plot_bar_chart(
+            BLOCK_STUDY_GROUP, metric=tavg, label="blocks", show=False
+        )
 
         assert mock_plot.call_args.args[0] == {"blocks 4": [50.0, 9.0], "blocks 8": [40.0, 11.0]}
 
@@ -1316,13 +1396,34 @@ class TestBarChartNamedByACoordinate:
             match="the experiments \\['exp-0001', 'exp-0003'\\] would all be 'component cores 120'; "
             "\\['exp-0002', 'exp-0004'\\] would all be 'component cores 60'",
         ):
-            block_study.plot_bar_chart([BLOCK_STUDY_GROUP], tavg, label=component_cores("component"), show=False)
+            block_study.plot_bar_chart(BLOCK_STUDY_GROUP, metric=tavg, label=component_cores("component"), show=False)
 
     def test_a_relabel_map_as_well(self, block_study):
         with pytest.raises(ValueError, match="Give experiment_relabel_map or label, not both"):
             block_study.plot_bar_chart(
-                [BLOCK_STUDY_GROUP], tavg, experiment_relabel_map={"exp-0001": "one"}, label="blocks", show=False
+                BLOCK_STUDY_GROUP, metric=tavg, experiment_relabel_map={"exp-0001": "one"}, label="blocks", show=False
             )
+
+    def test_values_python_finds_equal_are_one_value(self, block_study):
+        """Bars told apart only by 4 and 4.0 would name one setting twice."""
+        block_study.experiments["exp-0003"].labels = {"blocks": 4.0}
+
+        with pytest.raises(ValueError, match="the experiments \\['exp-0001', 'exp-0003'\\] would all be 'blocks 4'"):
+            block_study.select_experiments(component_cores("component"), 120).plot_bar_chart(
+                BLOCK_STUDY_GROUP, metric=tavg, label="blocks", show=False
+            )
+
+    @mock.patch("access.profiling.results.plot_bar_metrics")
+    def test_a_boolean_names_bars_of_its_own(self, mock_plot, block_study):
+        """True equals 1 in Python, but a flag and a count are not one setting."""
+        block_study.experiments["exp-0001"].labels = {"blocks": True}
+        block_study.experiments["exp-0003"].labels = {"blocks": 1}
+
+        block_study.select_experiments(component_cores("component"), 120).plot_bar_chart(
+            BLOCK_STUDY_GROUP, metric=tavg, label="blocks", show=False
+        )
+
+        assert mock_plot.call_args.args[0] == {"blocks True": [50.0, 9.0], "blocks 1": [40.0, 11.0]}
 
 
 class TestPlotMetric:
@@ -1338,83 +1439,90 @@ class TestPlotMetric:
     def test_each_region_is_a_line_against_the_coordinate(self, mock_plot, block_study):
         """In the order of the coordinate, whatever the order of the experiments."""
 
-        block_study.plot_metric(
-            [BLOCK_STUDY_GROUP], tavg, component_cores("component"), experiments=["exp-0001", "exp-0002"]
+        block_study.select_experiments("experiment", "exp-0001", "exp-0002").plot_metric(
+            BLOCK_STUDY_GROUP, component_cores("component"), metric=tavg
         )
 
         assert self._lines(mock_plot) == [
             ("Dynamics", [60, 120], [100.0, 50.0]),
-            ("component: Region 2", [60, 120], [10.0, 9.0]),
+            ("Region 2", [60, 120], [10.0, 9.0]),
         ]
 
     @mock.patch("access.profiling.results.plot_line_metrics")
     def test_a_label_can_go_along_the_x_axis(self, mock_plot, block_study):
-        block_study.plot_metric(
-            [RegionGroup("component", ["Region 1"])], tavg, "blocks", experiments=["exp-0004", "exp-0002"]
+        block_study.select_experiments("experiment", "exp-0004", "exp-0002").plot_metric(
+            [Region("component", "Region 1")], "blocks", metric=tavg
         )
 
-        assert self._lines(mock_plot) == [("component: Region 1", [4, 8], [100.0, 80.0])]
+        assert self._lines(mock_plot) == [("Region 1", [4, 8], [100.0, 80.0])]
 
     @mock.patch("access.profiling.results.plot_line_metrics")
     def test_every_group_is_plotted(self, mock_plot, block_study):
-        groups = [RegionGroup("component", ["Region 2"]), RegionGroup("component", ["Region 1"])]
-        block_study.plot_metric(groups, tavg, "blocks", experiments=["exp-0002", "exp-0004"])
+        groups = [Region("component", "Region 2"), Region("component", "Region 1")]
+        block_study.select_experiments("experiment", "exp-0002", "exp-0004").plot_metric(groups, "blocks", metric=tavg)
 
         assert self._lines(mock_plot) == [
-            ("component: Region 2", [4, 8], [10.0, 12.0]),
-            ("component: Region 1", [4, 8], [100.0, 80.0]),
+            ("Region 2", [4, 8], [10.0, 12.0]),
+            ("Region 1", [4, 8], [100.0, 80.0]),
         ]
 
     @mock.patch("access.profiling.results.plot_line_metrics")
     def test_a_series_divides_each_region_into_lines(self, mock_plot, block_study):
-        block_study.plot_metric([BLOCK_STUDY_GROUP], tavg, component_cores("component"), series="blocks")
+        block_study.plot_metric(BLOCK_STUDY_GROUP, component_cores("component"), metric=tavg, series="blocks")
 
         assert self._lines(mock_plot) == [
             ("Dynamics, blocks 4", [60, 120], [100.0, 50.0]),
             ("Dynamics, blocks 8", [60, 120], [80.0, 40.0]),
-            ("component: Region 2, blocks 4", [60, 120], [10.0, 9.0]),
-            ("component: Region 2, blocks 8", [60, 120], [12.0, 11.0]),
+            ("Region 2, blocks 4", [60, 120], [10.0, 9.0]),
+            ("Region 2, blocks 8", [60, 120], [12.0, 11.0]),
         ]
 
     @mock.patch("access.profiling.results.plot_line_metrics")
     def test_the_series_come_in_the_order_the_experiments_give_them(self, mock_plot, block_study):
+        """Not sorted, since a series need not be a number."""
+
+        block_study.experiments["exp-0001"].labels = {"blocks": 16}
+
         block_study.plot_metric(
-            [RegionGroup("component", ["Region 1"], relabel={"Region 1": "Dynamics"})],
-            tavg,
+            [Region("component", "Region 1", label="Dynamics")],
             component_cores("component"),
             series="blocks",
-            experiments=["exp-0003", "exp-0001", "exp-0002", "exp-0004"],
+            metric=tavg,
         )
 
-        assert [label for label, _, _ in self._lines(mock_plot)] == ["Dynamics, blocks 8", "Dynamics, blocks 4"]
+        assert [label for label, _, _ in self._lines(mock_plot)] == [
+            "Dynamics, blocks 16",
+            "Dynamics, blocks 4",
+            "Dynamics, blocks 8",
+        ]
 
     @mock.patch("access.profiling.results.plot_line_metrics")
     def test_a_quantity_of_the_layout_can_be_the_series(self, mock_plot, block_study):
         block_study.plot_metric(
-            [RegionGroup("component", ["Region 1"])], tavg, "blocks", series=component_cores("component")
+            [Region("component", "Region 1")], "blocks", metric=tavg, series=component_cores("component")
         )
 
         assert self._lines(mock_plot) == [
-            ("component: Region 1, component cores 120", [4, 8], [50.0, 40.0]),
-            ("component: Region 1, component cores 60", [4, 8], [100.0, 80.0]),
+            ("Region 1, component cores 120", [4, 8], [50.0, 40.0]),
+            ("Region 1, component cores 60", [4, 8], [100.0, 80.0]),
         ]
 
     @mock.patch("access.profiling.results.plot_line_metrics")
     def test_experiments_sharing_a_point_become_the_fastest_of_them_region_by_region(self, mock_plot, block_study):
         """Without a series, two experiments are on each number of cores, and neither wins both regions."""
 
-        block_study.plot_metric([BLOCK_STUDY_GROUP], tavg, component_cores("component"))
+        block_study.plot_metric(BLOCK_STUDY_GROUP, component_cores("component"), metric=tavg)
 
         assert self._lines(mock_plot) == [
             ("Dynamics", [60, 120], [80.0, 40.0]),
-            ("component: Region 2", [60, 120], [10.0, 9.0]),
+            ("Region 2", [60, 120], [10.0, 9.0]),
         ]
 
     def test_the_experiments_sharing_a_point_are_reported(self, block_study, caplog):
         """A point that is the best of several is not the only measurement there was, and says so."""
 
         with caplog.at_level(logging.INFO):
-            block_study.plot_metric([BLOCK_STUDY_GROUP], tavg, component_cores("component"), show=False)
+            block_study.plot_metric(BLOCK_STUDY_GROUP, component_cores("component"), metric=tavg, show=False)
 
         assert "Experiments ['exp-0002', 'exp-0004'] all have 'component cores' 60. Plotting the fastest" in caplog.text
         assert "Experiments ['exp-0001', 'exp-0003'] all have 'component cores' 120. Plotting" in caplog.text
@@ -1424,7 +1532,7 @@ class TestPlotMetric:
 
         with caplog.at_level(logging.INFO):
             block_study.plot_metric(
-                [BLOCK_STUDY_GROUP], tavg, component_cores("component"), series="blocks", show=False
+                BLOCK_STUDY_GROUP, component_cores("component"), metric=tavg, series="blocks", show=False
             )
 
         assert "Experiments ['exp-0001', 'exp-0003'] all have 'component cores' 120 and 'blocks' 4." in caplog.text
@@ -1440,16 +1548,18 @@ class TestPlotMetric:
         """
         block_study.data["exp-0001"] = make_component_dataset([math.nan, 9.0])
 
-        block_study.plot_metric([BLOCK_STUDY_GROUP], tavg, component_cores("component"), experiments=order)
+        block_study.select_experiments("experiment", *order).plot_metric(
+            BLOCK_STUDY_GROUP, component_cores("component"), metric=tavg
+        )
 
-        assert self._lines(mock_plot) == [("Dynamics", [120], [40.0]), ("component: Region 2", [120], [9.0])]
+        assert self._lines(mock_plot) == [("Dynamics", [120], [40.0]), ("Region 2", [120], [9.0])]
 
     @mock.patch("access.profiling.results.plot_line_metrics")
     def test_a_point_where_no_experiment_has_a_value_is_nan(self, mock_plot, block_study):
         for name in ("exp-0001", "exp-0003"):
             block_study.data[name] = make_component_dataset([math.nan, 9.0])
 
-        block_study.plot_metric([RegionGroup("component", ["Region 1"])], tavg, component_cores("component"))
+        block_study.plot_metric([Region("component", "Region 1")], component_cores("component"), metric=tavg)
 
         ((_, x_values, fastest),) = self._lines(mock_plot)
         assert x_values == [60, 120]
@@ -1461,29 +1571,29 @@ class TestPlotMetric:
         add_per_pe_log(block_study)
 
         with pytest.raises(ValueError, match="has the dimensions \\['pe'\\] .* more values than a line has points"):
-            block_study.plot_metric([RegionGroup("per_pe", ["Region 1"])], tavg, "blocks")
+            block_study.plot_metric([Region("per_pe", "Region 1")], "blocks", metric=tavg)
 
     def test_nothing_is_reported_where_no_point_is_shared(self, block_study, caplog):
         with caplog.at_level(logging.INFO):
             block_study.plot_metric(
-                [BLOCK_STUDY_GROUP], tavg, component_cores("component"), series="blocks", show=False
+                BLOCK_STUDY_GROUP, component_cores("component"), metric=tavg, series="blocks", show=False
             )
 
         assert "Plotting the fastest of them" not in caplog.text
 
     @mock.patch("access.profiling.results.plot_line_metrics")
     def test_the_x_axis_is_labelled_with_the_name_of_the_coordinate(self, mock_plot, block_study):
-        block_study.plot_metric([BLOCK_STUDY_GROUP], tavg, component_cores("component"), series="blocks")
+        block_study.plot_metric(BLOCK_STUDY_GROUP, component_cores("component"), metric=tavg, series="blocks")
         assert mock_plot.call_args.kwargs["xlabel"] == "component cores"
         assert mock_plot.call_args.kwargs["ylabel"] is None
 
-        block_study.plot_metric([BLOCK_STUDY_GROUP], tavg, "blocks", series=component_cores("component"))
+        block_study.plot_metric(BLOCK_STUDY_GROUP, "blocks", metric=tavg, series=component_cores("component"))
         assert mock_plot.call_args.kwargs["xlabel"] == "blocks"
 
     @mock.patch("access.profiling.results.plot_line_metrics")
     def test_the_axis_labels_the_metric_and_show_are_passed_on(self, mock_plot, block_study):
         block_study.plot_metric(
-            [BLOCK_STUDY_GROUP], tavg, "blocks", xlabel="Blocks per rank", ylabel="Walltime (s)", show=False
+            BLOCK_STUDY_GROUP, "blocks", metric=tavg, xlabel="Blocks per rank", ylabel="Walltime (s)", show=False
         )
 
         assert mock_plot.call_args.args[1] is tavg
@@ -1491,13 +1601,13 @@ class TestPlotMetric:
 
     @mock.patch("access.profiling.results.plot_line_metrics")
     def test_it_is_shown_by_default(self, mock_plot, block_study):
-        block_study.plot_metric([BLOCK_STUDY_GROUP], tavg, "blocks")
+        block_study.plot_metric(BLOCK_STUDY_GROUP, "blocks", metric=tavg)
 
         assert mock_plot.call_args.kwargs["show"] is True
 
     def test_it_returns_the_figure_it_drew(self, block_study):
         fig = block_study.plot_metric(
-            [BLOCK_STUDY_GROUP], tavg, component_cores("component"), series="blocks", show=False
+            BLOCK_STUDY_GROUP, component_cores("component"), metric=tavg, series="blocks", show=False
         )
 
         (ax,) = fig.axes
@@ -1506,10 +1616,10 @@ class TestPlotMetric:
 
     @mock.patch("access.profiling.results.plot_line_metrics")
     def test_the_component_of_a_group_is_ignored(self, mock_plot, block_study):
-        group = RegionGroup("component", ["Region 1"], component="no such component")
-        block_study.plot_metric([group], tavg, "blocks", experiments=["exp-0001"])
+        group = Region("component", "Region 1", component="no such component")
+        block_study.select_experiments("experiment", "exp-0001").plot_metric([group], "blocks", metric=tavg)
 
-        assert self._lines(mock_plot) == [("component: Region 1", [4], [50.0])]
+        assert self._lines(mock_plot) == [("Region 1", [4], [50.0])]
 
     def test_a_value_of_x_that_is_not_a_number(self, block_study):
         """Lines join points in the order of their numbers, and a string has no place among them."""
@@ -1519,7 +1629,7 @@ class TestPlotMetric:
         with pytest.raises(
             ValueError, match="Experiment 'exp-0002' has the value '5-8' for 'blocks', which is not a number"
         ):
-            block_study.plot_metric([BLOCK_STUDY_GROUP], tavg, "blocks")
+            block_study.plot_metric(BLOCK_STUDY_GROUP, "blocks", metric=tavg)
 
     def test_a_boolean_is_not_a_number_along_the_x_axis(self, block_study):
         """Python counts it as one, but true and false have no place along an axis."""
@@ -1527,27 +1637,22 @@ class TestPlotMetric:
         block_study.experiments["exp-0002"].labels = {"blocks": True}
 
         with pytest.raises(ValueError, match="Experiment 'exp-0002' has the value True for 'blocks', which is not a"):
-            block_study.plot_metric([BLOCK_STUDY_GROUP], tavg, "blocks")
+            block_study.plot_metric(BLOCK_STUDY_GROUP, "blocks", metric=tavg)
 
     @mock.patch("access.profiling.results.plot_line_metrics")
-    def test_the_series_are_told_apart_as_they_are_shown(self, mock_plot, block_study):
-        """1, True and 1.0 are equal in Python, so keyed by their values they would be one line named after one."""
+    def test_values_python_finds_equal_are_one_line(self, mock_plot, block_study):
+        """1 and 1.0 are one setting, shown under whichever comes first, but True is a flag, not a count."""
 
-        for name, value in (("exp-0001", 1), ("exp-0002", True), ("exp-0003", 1.0)):
+        for name, value in (("exp-0001", 1), ("exp-0002", 1.0), ("exp-0003", True)):
             block_study.experiments[name].labels = {"threads": value}
 
-        block_study.plot_metric(
-            [RegionGroup("component", ["Region 1"])],
-            tavg,
-            component_cores("component"),
-            series="threads",
-            experiments=["exp-0001", "exp-0002", "exp-0003"],
+        block_study.select_experiments("experiment", "exp-0001", "exp-0002", "exp-0003").plot_metric(
+            [Region("component", "Region 1")], component_cores("component"), metric=tavg, series="threads"
         )
 
         assert self._lines(mock_plot) == [
-            ("component: Region 1, threads 1", [120], [50.0]),
-            ("component: Region 1, threads True", [60], [100.0]),
-            ("component: Region 1, threads 1.0", [120], [40.0]),
+            ("Region 1, threads 1", [60, 120], [100.0, 50.0]),
+            ("Region 1, threads True", [120], [40.0]),
         ]
 
     def test_two_values_of_the_series_shown_alike(self, block_study):
@@ -1557,41 +1662,33 @@ class TestPlotMetric:
         block_study.experiments["exp-0002"].labels = {"threads": "1"}
 
         with pytest.raises(ValueError, match="The values 1 and '1' of 'threads' are both shown as '1'"):
-            block_study.plot_metric(
-                [BLOCK_STUDY_GROUP],
-                tavg,
-                component_cores("component"),
-                series="threads",
-                experiments=["exp-0001", "exp-0002"],
+            block_study.select_experiments("experiment", "exp-0001", "exp-0002").plot_metric(
+                BLOCK_STUDY_GROUP, component_cores("component"), metric=tavg, series="threads"
             )
 
     @mock.patch("access.profiling.results.plot_line_metrics")
     def test_a_series_need_not_be_a_number(self, mock_plot, block_study):
         for experiment in block_study.experiments.values():
             experiment.labels = {"distribution": "roundrobin"}
-        block_study.plot_metric(
-            [RegionGroup("component", ["Region 1"])],
-            tavg,
-            component_cores("component"),
-            series="distribution",
-            experiments=["exp-0001", "exp-0002"],
+        block_study.select_experiments("experiment", "exp-0001", "exp-0002").plot_metric(
+            [Region("component", "Region 1")], component_cores("component"), metric=tavg, series="distribution"
         )
 
-        assert self._lines(mock_plot) == [("component: Region 1, distribution roundrobin", [60, 120], [100.0, 50.0])]
+        assert self._lines(mock_plot) == [("Region 1, distribution roundrobin", [60, 120], [100.0, 50.0])]
 
     def test_an_experiment_without_the_label_of_the_series(self, block_study):
         block_study.experiments["exp-0004"].labels = {}
 
         with pytest.raises(ValueError, match="Experiment 'exp-0004' has no label 'blocks'"):
-            block_study.plot_metric([BLOCK_STUDY_GROUP], tavg, component_cores("component"), series="blocks")
+            block_study.plot_metric(BLOCK_STUDY_GROUP, component_cores("component"), metric=tavg, series="blocks")
 
     def test_a_log_with_no_parsed_data_is_said_before_anything_about_the_coordinates(self, block_study):
         with pytest.raises(ValueError, match="No profiling data found for 'absent'"):
-            block_study.plot_metric([RegionGroup("absent", ["Region 1"])], tavg, "no such label")
+            block_study.plot_metric([Region("absent", "Region 1")], "no such label", metric=tavg)
 
-    def test_no_experiments_selected(self, block_study):
-        with pytest.raises(ValueError, match="No experiments selected"):
-            block_study.plot_metric([BLOCK_STUDY_GROUP], tavg, "blocks", experiments=[])
+    def test_a_selection_matching_no_experiment(self, block_study):
+        with pytest.raises(ValueError, match="These results hold no experiments"):
+            block_study.select_experiments("ncpus", 9999).plot_metric(BLOCK_STUDY_GROUP, "blocks", metric=tavg)
 
     def test_data_still_holding_several_runs(self, block_study):
         """A plot takes no runs, so the message offers the methods that reduce them."""
@@ -1600,7 +1697,7 @@ class TestPlotMetric:
         data["component"] = data["component"].expand_dims({"run": [1]})
 
         with pytest.raises(ValueError, match="'run' dimension.*select_best_run\\(\\)"):
-            block_study.plot_metric([BLOCK_STUDY_GROUP], tavg, "blocks")
+            block_study.plot_metric(BLOCK_STUDY_GROUP, "blocks", metric=tavg)
 
 
 class TestResults:
@@ -1675,13 +1772,13 @@ class TestResults:
 
         with pytest.raises(
             ValueError,
-            match="These results hold no experiments: .* found none. Parsing passed over "
+            match="These results hold no experiments. .* those of them it matches. Parsing passed over "
             "\\{'exp-0001': 'its status is RUNNING'\\}",
         ):
             results.gather(BLOCK_STUDY_GROUP)
 
     def test_results_of_a_study_with_nothing_to_parse(self, block_study):
-        with pytest.raises(ValueError, match="These results hold no experiments: .* found none\\.$"):
+        with pytest.raises(ValueError, match="These results hold no experiments. .* those of them it matches\\.$"):
             ProfilingResults(block_study.application, {}).gather(BLOCK_STUDY_GROUP)
 
     def test_a_count_that_could_not_be_read_is_raised_with_the_experiment(self, layout_scaling_data):
@@ -1691,13 +1788,13 @@ class TestResults:
         study.experiments["1cpu"].ncpus_error = "no job file"
 
         with pytest.raises(ValueError, match="The number of CPUs of experiment '1cpu' is not known: no job file"):
-            study.select_best_experiments("component", "Region 1", tavg)
+            study.select_best_experiments(Region("component", "Region 1"), metric=tavg)
 
     def test_a_count_never_given_is_not_known(self, layout_scaling_data):
         paths, _, datasets = layout_scaling_data
 
         with pytest.raises(ValueError, match="The number of CPUs of experiment '2cpu_slow' is not known\\.$"):
-            ParsedStudy(paths, datasets=datasets).select_best_experiments("component", "Region 1", tavg)
+            ParsedStudy(paths, datasets=datasets).select_best_experiments(Region("component", "Region 1"), metric=tavg)
 
     def test_a_layout_that_could_not_be_read_is_raised_with_the_experiment(self, block_study):
         block_study.experiments["exp-0002"].layout = None
@@ -1707,6 +1804,24 @@ class TestResults:
             block_study.gather(BLOCK_STUDY_GROUP, [component_cores("component")])
 
 
+class TestOneRegionToRankBy:
+    """A ranking reads one value of each experiment or run, so it is given one region."""
+
+    @pytest.mark.parametrize(
+        "select",
+        [
+            lambda results, by: results.select_best_experiments(by=by, metric=tavg),
+            lambda results, by: results.select_best_run(by, metric=tavg),
+        ],
+        ids=["select_best_experiments", "select_best_run"],
+    )
+    def test_a_list_of_regions_is_refused(self, block_study, select):
+        regions = [Region("component", "Region 2"), Region("component", "Region 1")]
+
+        with pytest.raises(TypeError, match="ranked by one region, given as a Region"):
+            select(block_study.results(), regions)
+
+
 class TestSelectionsAreChecked:
     """A selection checks what it reads as the plots do, saying what there is instead of raising a bare KeyError."""
 
@@ -1714,31 +1829,253 @@ class TestSelectionsAreChecked:
         paths, ncpus, datasets = layout_scaling_data
 
         with pytest.raises(ValueError, match="No profiling data found for 'absent' .* Its logs are \\['component'\\]"):
-            ParsedStudy(paths, ncpus, datasets).select_best_experiments("absent", "Region 1", tavg)
+            ParsedStudy(paths, ncpus, datasets).select_best_experiments(Region("absent", "Region 1"), metric=tavg)
 
     def test_a_region_the_log_does_not_have(self, layout_scaling_data):
         paths, ncpus, datasets = layout_scaling_data
 
         with pytest.raises(ValueError, match="Regions \\['absent'\\] not found .* Available regions"):
-            ParsedStudy(paths, ncpus, datasets).select_best_experiments("component", "absent", tavg)
+            ParsedStudy(paths, ncpus, datasets).select_best_experiments(Region("component", "absent"), metric=tavg)
 
     def test_results_holding_no_experiments(self):
         with pytest.raises(ValueError, match="These results hold no experiments"):
-            ParsedStudy([]).select_best_experiments("component", "Region 1", tavg)
+            ParsedStudy([]).select_best_experiments(Region("component", "Region 1"), metric=tavg)
 
-    def test_an_experiment_the_results_do_not_hold(self, layout_scaling_data):
-        paths, ncpus, datasets = layout_scaling_data
 
-        with pytest.raises(ValueError, match="No parsed profiling data found for experiment\\(s\\): \\['nope'\\]"):
-            ParsedStudy(paths, ncpus, datasets).select_best_experiments(
-                "component", "Region 1", tavg, experiments=["nope"]
+class TestRegion:
+    """One region of one log, under the label a table or a plot shows it by."""
+
+    def test_its_label_is_its_name_by_default(self):
+        assert Region("MOM6", "Ocean").label == "Ocean"
+
+    def test_a_label_of_its_own(self):
+        assert Region("ESMF", "[OCN] RunPhase1", label="MOM6").label == "MOM6"
+
+    def test_no_component_by_default(self):
+        assert Region("MOM6", "Ocean").component is None
+
+    @pytest.mark.parametrize(("log", "name"), [("", "Ocean"), ("MOM6", "")])
+    def test_a_log_and_a_name_are_needed(self, log, name):
+        with pytest.raises(ValueError, match="A region is named by its log and by its name in the log"):
+            Region(log, name)
+
+
+class TestTheRegionsAReaderIsGiven:
+    """One region or several, each told from the others by its label."""
+
+    @mock.patch("access.profiling.results.plot_bar_metrics")
+    def test_one_region_on_its_own(self, mock_plot, block_study):
+        block_study.plot_bar_chart(Region("component", "Region 1"), metric=tavg)
+
+        assert mock_plot.call_args.args[1] == ["Region 1"]
+
+    @mock.patch("access.profiling.results.plot_line_metrics")
+    def test_two_regions_labelled_alike_are_refused_by_the_plots_too(self, mock_plot, block_study):
+        """Their lines could not be told apart, as two logs that each have a "Total" would give by default."""
+
+        block_study.data["exp-0001"]["other"] = block_study.data["exp-0001"]["component"]
+
+        with pytest.raises(ValueError, match="Several regions are labelled \\['Region 1'\\]"):
+            block_study.plot_metric([Region("component", "Region 1"), Region("other", "Region 1")], "blocks")
+        mock_plot.assert_not_called()
+
+    def test_none(self, block_study):
+        with pytest.raises(ValueError, match="No regions given"):
+            block_study.gather([])
+
+    def test_something_else_than_a_region(self, block_study):
+        """Such as the name of a region, or a group of the earlier versions of the package."""
+
+        with pytest.raises(TypeError, match="Regions are given as Region objects.*Got \\['Region 1'\\]"):
+            block_study.gather(["Region 1"])
+
+    def test_regions_of_several_logs_together(self, block_study):
+        """Each from its own log, with the metrics that both logs have."""
+
+        for data in block_study.data.values():
+            data["payu"] = xr.Dataset(
+                {tavg: xr.DataArray([7.0], dims=["region"]).pint.quantify(tavg.units)}, coords={"region": ["run"]}
             )
 
-    def test_an_experiment_parsing_passed_over_says_why(self, layout_scaling_data):
-        """An experiment still running when the logs were parsed reads differently from a misspelt name."""
-        paths, ncpus, datasets = layout_scaling_data
-        made = ParsedStudy(paths, ncpus, datasets).results()
-        results = ProfilingResults(made.application, made.experiments, {"exp-9": "Its status is RUNNING."})
+        gathered = block_study.gather([Region("component", "Region 1"), Region("payu", "run", label="Job")])
 
-        with pytest.raises(ValueError, match=re.escape("['exp-9']. Parsing passed over {'exp-9': 'Its status is RUNN")):
-            results.select_best_experiments("component", "Region 1", tavg, experiments=["exp-9"])
+        assert list(gathered["region"].values) == ["Region 1", "Job"]
+        assert list(gathered.data_vars) == [tavg], "count is in one of the logs only"
+        assert gathered[tavg].sel(experiment="exp-0001").pint.dequantify().values.tolist() == [50.0, 7.0]
+
+    def test_regions_of_logs_with_no_metric_in_common(self, block_study):
+        """Rather than data with no variables, which a later lookup of a metric would fail on with a bare KeyError."""
+        for data in block_study.data.values():
+            data["payu"] = xr.Dataset(
+                {tmax: xr.DataArray([7.0], dims=["region"]).pint.quantify(tmax.units)}, coords={"region": ["run"]}
+            )
+            data["component"] = data["component"].drop_vars(tmax, errors="ignore")
+
+        with pytest.raises(
+            ValueError, match="The logs \\['component', 'payu'\\] of experiment 'exp-0001' have no metric"
+        ):
+            block_study.gather([Region("component", "Region 1"), Region("payu", "run", label="Job")])
+
+    def test_a_metric_a_log_does_not_have(self, block_study):
+        with pytest.raises(
+            ValueError, match="The log 'component' of experiment 'exp-0001' has no metric 'maximum time'. Its metrics"
+        ):
+            block_study.table(Region("component", "Region 1"), "blocks")
+
+
+class TestRegions:
+    """What a Region can name: the regions of each log, before anything is plotted."""
+
+    def test_every_region_of_every_log_and_in_how_many_experiments(self, block_study):
+        block_study.data["exp-0002"]["other"] = block_study.data["exp-0002"]["component"]
+
+        listed = block_study.regions()
+
+        assert listed.to_dict("records") == [
+            {"log": "component", "region": "Region 1", "experiments": 4},
+            {"log": "component", "region": "Region 2", "experiments": 4},
+            {"log": "other", "region": "Region 1", "experiments": 1},
+            {"log": "other", "region": "Region 2", "experiments": 1},
+        ]
+
+    def test_the_regions_of_one_log(self, block_study):
+        block_study.data["exp-0002"]["other"] = block_study.data["exp-0002"]["component"]
+
+        assert block_study.regions("other")["region"].tolist() == ["Region 1", "Region 2"]
+
+    def test_a_log_that_holds_no_regions(self, block_study):
+        block_study.data["exp-0002"]["empty"] = block_study.data["exp-0002"]["component"].isel(region=[])
+
+        assert block_study.regions("empty").empty
+
+    def test_a_log_no_experiment_has(self, block_study):
+        with pytest.raises(
+            ValueError, match="None of the experiments has a log 'ESMF'. Their logs are \\['component'\\]"
+        ):
+            block_study.regions("ESMF")
+
+
+class TestBuiltInCoordinates:
+    """The name of each experiment and the CPUs its job occupied, which every experiment has."""
+
+    def test_a_table_by_the_cpus(self, block_study):
+        table = block_study.select_experiments("blocks", 4).table(BLOCK_STUDY_GROUP, "ncpus", metric=tavg)
+
+        assert table.index.tolist() == [120, 240]
+        assert table["Dynamics"].tolist() == [100.0, 50.0]
+
+    def test_a_table_by_the_experiments(self, block_study):
+        table = block_study.table(Region("component", "Region 2"), "experiment", metric=tavg)
+
+        assert table.index.tolist() == ["exp-0001", "exp-0002", "exp-0003", "exp-0004"]
+
+    @mock.patch("access.profiling.results.plot_line_metrics")
+    def test_a_plot_against_the_cpus(self, mock_plot, block_study):
+        block_study.select_experiments("blocks", 4).plot_metric(Region("component", "Region 1"), "ncpus", metric=tavg)
+
+        assert mock_plot.call_args.args[0] == [("Region 1", [120, 240], [100.0, 50.0])]
+        assert mock_plot.call_args.kwargs["xlabel"] == "ncpus"
+
+    @pytest.mark.parametrize("key", ["experiment", "ncpus"])
+    def test_no_label_is_named_as_one(self, key):
+        with pytest.raises(ValueError, match=f"The labels \\['{key}'\\] are named as coordinates every experiment has"):
+            ParsedExperiment({}, {key: 1})
+
+
+class TestSelectBestExperimentsPerSeveralCoordinates:
+    """The best experiment for each number of CPUs and each value of a setting the study varied."""
+
+    def test_one_for_each_pair_of_values(self, block_study):
+        best = block_study.select_best_experiments(
+            Region("component", "Region 1"), per=["ncpus", "blocks"], metric=tavg
+        )
+
+        assert list(best.experiments) == ["exp-0001", "exp-0002", "exp-0003", "exp-0004"]
+
+    def test_one_for_each_value_of_a_label(self, block_study):
+        best = block_study.select_best_experiments(Region("component", "Region 1"), per="blocks", metric=tavg)
+
+        assert list(best.experiments) == ["exp-0001", "exp-0003"], "the faster of the two with each block size"
+
+    def test_values_python_finds_equal_are_one_value(self, block_study):
+        """A label read back as 4.0 is the 4 another call wrote, so the two compete."""
+        block_study.experiments["exp-0002"].labels = {"blocks": 4.0}
+
+        best = block_study.select_best_experiments(Region("component", "Region 1"), per="blocks", metric=tavg)
+
+        assert list(best.experiments) == ["exp-0001", "exp-0003"]
+
+    def test_a_boolean_is_not_a_number(self, block_study):
+        """True equals 1 in Python, but a flag and a count are not one setting, so each has a best."""
+        block_study.experiments["exp-0001"].labels = {"blocks": True}
+        block_study.experiments["exp-0002"].labels = {"blocks": 1}
+
+        best = block_study.select_best_experiments(Region("component", "Region 1"), per="blocks", metric=tavg)
+
+        assert list(best.experiments) == ["exp-0001", "exp-0002", "exp-0003"]
+
+    def test_one_overall(self, block_study):
+        """With nothing to group by, the one best experiment of all."""
+
+        best = block_study.select_best_experiments(Region("component", "Region 1"), per=[], metric=tavg)
+
+        assert list(best.experiments) == ["exp-0003"]
+
+
+class TestSplitRuns:
+    """Each run of an experiment as an experiment of its own, so that runs are compared by the label "run"."""
+
+    def test_a_run_named_as_another_experiment_is_refused(self):
+        """Rather than one replacing the other, as an experiment added under the name of a run would be."""
+        data = [{"component": runs_of([[400.0, 1.0], [200.0, 9.0]])}, make_component_dataset([1.0, 2.0])]
+        study = ParsedStudy([Path("exp1"), Path("exp1 run 3")], ncpus=[4, 4], datasets=data)
+
+        with pytest.raises(ValueError, match="would be named 'exp1 run 3', which is already the name of another"):
+            study.split_runs()
+
+    def test_each_run_is_an_experiment_labelled_with_its_run(self, run_data):
+        runs = run_data.split_runs()
+
+        assert list(runs.experiments) == ["exp1 run 0", "exp1 run 3", "exp1 run 7"]
+        assert [experiment.labels["run"] for experiment in runs.experiments.values()] == [0, 3, 7]
+        assert runs.experiments["exp1 run 3"].ncpus == 4
+        values = runs.data["exp1 run 3"]["component"][tavg].pint.dequantify().values.tolist()
+        assert values == [600.0, 5.0]
+
+    def test_a_table_with_a_row_for_each_run(self, run_data):
+        table = run_data.split_runs().table(Region("component", "Region 1"), "run", metric=tavg)
+
+        assert table["Region 1"].tolist() == [400.0, 600.0, 200.0]
+        assert table.index.tolist() == [0, 3, 7]
+
+    @mock.patch("access.profiling.results.plot_bar_metrics")
+    def test_a_bar_for_each_of_a_few_runs(self, mock_plot, run_data):
+        run_data.split_runs().select_experiments("run", 0, 7).plot_bar_chart(
+            Region("component", "Region 1"), metric=tavg, label="run"
+        )
+
+        assert mock_plot.call_args.args[0] == {"run 0": [400.0], "run 7": [200.0]}
+
+    def test_a_log_only_one_run_produced_is_left_out(self):
+        """Its run is not known, so it cannot be put with any of them."""
+
+        study = ParsedStudy([Path("exp1")], ncpus=[4])
+        study.data["exp1"] = {
+            "component": runs_of([[4.0, 1.0], [2.0, 1.0]]),
+            "once": make_component_dataset([1.0, 1.0])["component"],
+        }
+
+        runs = study.split_runs()
+
+        assert [list(logs) for logs in runs.data.values()] == [["component"], ["component"]]
+
+    def test_an_experiment_that_ran_once_is_kept_as_it_is(self, block_study):
+        runs = block_study.split_runs()
+
+        assert list(runs.experiments) == ["exp-0001", "exp-0002", "exp-0003", "exp-0004"]
+        assert "run" not in runs.experiments["exp-0001"].labels
+
+    def test_the_results_it_is_called_on_keep_their_runs(self, run_data):
+        run_data.split_runs()
+
+        assert list(run_data.experiments) == ["exp1"]
