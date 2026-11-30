@@ -38,7 +38,7 @@ from pathlib import Path
 
 import pandas as pd
 import xarray as xr
-from access.config import ComponentLayout, CoreSharing, Domain, DomainDecompositionSpec, MPICartesianGrid
+from access.config import ComponentLayout
 
 from access.profiling.parser import ProfilingParser, flatten_hierarchical
 
@@ -501,61 +501,6 @@ def experiment_directory_walker(path: Path, arcname: Path, root: Path, follow_sy
         yield path, arcname
 
 
-def _layout_record(layout: ComponentLayout) -> dict:
-    """Returns a layout as JSON values, field by field, its sub-layouts included.
-
-    Args:
-        layout (ComponentLayout): The layout.
-
-    Returns:
-        dict: What `_layout_from_record` builds the same layout from.
-    """
-    decomposition = layout.decomposition
-    return {
-        "name": layout.name,
-        "n_cores": layout.n_cores,
-        "n_ranks": layout.n_ranks,
-        "threads_per_rank": layout.threads_per_rank,
-        "decomposition": None
-        if decomposition is None
-        else {"domain": list(decomposition.domain.shape), "grid": list(decomposition.grid.shape)},
-        "sub_layouts": [_layout_record(sub_layout) for sub_layout in layout.sub_layouts],
-        "core_sharing": layout.core_sharing.name,
-        "core_offset": layout.core_offset,
-    }
-
-
-def _layout_from_record(record: dict) -> ComponentLayout:
-    """Returns the layout a record holds, the inverse of `_layout_record`.
-
-    The layout is built again rather than trusted, so one a record states wrongly is refused as any other is.
-
-    Args:
-        record (dict): The layout, as `_layout_record` wrote it.
-
-    Returns:
-        ComponentLayout: The layout.
-
-    Raises:
-        ValueError: If what the record states is not a layout.
-    """
-    decomposition = record["decomposition"]
-    return ComponentLayout(
-        name=record["name"],
-        n_cores=record["n_cores"],
-        n_ranks=record["n_ranks"],
-        threads_per_rank=record["threads_per_rank"],
-        decomposition=None
-        if decomposition is None
-        else DomainDecompositionSpec(
-            Domain(shape=tuple(decomposition["domain"])), MPICartesianGrid(shape=tuple(decomposition["grid"]))
-        ),
-        sub_layouts=tuple(_layout_from_record(sub_layout) for sub_layout in record["sub_layouts"]),
-        core_sharing=CoreSharing[record["core_sharing"]],
-        core_offset=record["core_offset"],
-    )
-
-
 def read_versioned(text: str | bytes, source: Path, what: str, version: int, keys: Iterable[str]) -> dict:
     """Returns what a file written by this package holds, refusing one in a format this version does not read.
 
@@ -733,7 +678,7 @@ class ProfilingExperiment:
             ValueError: If the layout the record states is not a layout, or if the record has both a label of a
                 reserved key and one of the key it would be read under.
         """
-        layout = None if record["layout"] is None else _layout_from_record(record["layout"])
+        layout = None if record["layout"] is None else ComponentLayout.from_dict(record["layout"])
         labels = {}
         for key, value in record["labels"].items():
             if key in RESERVED_LABELS:
@@ -774,7 +719,7 @@ class ProfilingExperiment:
             "complete": self.complete,
             # A layout read back from the configuration is left out: it says less than the one the experiment
             # was given, and is not what identifies it.
-            "layout": _layout_record(self.layout) if self.layout is not None and self.layout_given else None,
+            "layout": self.layout.to_dict() if self.layout is not None and self.layout_given else None,
             "changes": self.changes,
             "labels": self.labels,
             "ncpus": self.ncpus,
