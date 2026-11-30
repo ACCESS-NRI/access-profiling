@@ -13,7 +13,7 @@ import xarray as xr
 from conftest import MockApplication, layout_with, legend_labels
 
 from access.profiling.experiment import ExperimentCoordinate, component_cores
-from access.profiling.metrics import count, tavg
+from access.profiling.metrics import count, tavg, tmax
 from access.profiling.results import ParsedExperiment, ProfilingResults, Region
 
 
@@ -447,6 +447,18 @@ class TestSelectBestRun:
         with pytest.raises(ValueError, match="No profiling data found for 'absent' in experiment 'exp1'. Its logs are"):
             run_data.select_best_run(Region("absent", "Region 1"), metric=tavg)
 
+    def test_a_log_only_one_run_wrote_is_left_out(self):
+        """It may be of another run than the one chosen, as split_runs leaves it out."""
+        study = ParsedStudy([Path("exp1")], ncpus=[4])
+        study.data["exp1"] = {
+            "component": runs_of([[4.0, 1.0], [2.0, 1.0]]),
+            "once": make_component_dataset([1.0, 1.0])["component"],
+        }
+
+        best = study.select_best_run(Region("component", "Region 1"), metric=tavg)
+
+        assert list(best.data["exp1"]) == ["component"]
+
     def test_an_experiment_that_ran_once_needs_no_region(self):
         """It has no run to choose, so a region that only the experiments that ran several times have is enough."""
         twice = {"component": runs_of([[4.0, 1.0], [2.0, 1.0]])}
@@ -541,11 +553,11 @@ class TestAReductionHasDatasetsOfItsOwn:
         results = ParsedStudy([Path("exp1"), Path("exp2")], ncpus=[4, 8], datasets=[several, once]).results()
 
         reduced = reduce(results)
-        for name, log in [("exp1", "once"), ("exp2", "runs")]:
-            reduced.data[name][log]["per_call"] = reduced.data[name][log][tavg]
+        for logs in reduced.data.values():
+            for ds in logs.values():
+                ds["per_call"] = ds[tavg]
 
-        assert "per_call" not in results.data["exp1"]["once"]
-        assert "per_call" not in results.data["exp2"]["runs"]
+        assert not any("per_call" in ds for logs in results.data.values() for ds in logs.values())
 
     @pytest.mark.parametrize(
         "reduce",
@@ -1266,8 +1278,25 @@ class TestSelectExperiments:
 
     def test_a_list_of_names_is_refused(self, block_study):
         """Each name is a value of its own, which a list given as one value is not."""
-        with pytest.raises(ValueError, match="Give each name as a value of its own, not a list of them"):
+        with pytest.raises(ValueError, match="are lists, sets or mappings.*Give each value as an argument of its own"):
             block_study.select_experiments("experiment", ["exp-0002", "exp-0004"])
+
+    @pytest.mark.parametrize("values", [[1, 4], {1, 4}, {"blocks": 4}], ids=["list", "set", "mapping"])
+    def test_a_list_a_set_or_a_mapping_of_values_is_refused(self, block_study, values):
+        """No value of a coordinate equals one, so nothing would be selected, and no error said why."""
+        with pytest.raises(ValueError, match="of 'blocks' are lists, sets or mappings"):
+            block_study.select_experiments("blocks", values)
+
+    def test_a_tuple_of_names_is_one_value(self, block_study):
+        """As a process grid is: it is refused as a name not held, with the advice a list would need."""
+        with pytest.raises(ValueError, match="Give each name as a value of its own, not a list of them"):
+            block_study.select_experiments("experiment", ("exp-0002", "exp-0004"))
+
+    def test_a_misspelt_name_is_not_told_to_be_a_list(self, block_study):
+        with pytest.raises(ValueError, match="hold no experiment named \\['exp-0009'\\]") as raised:
+            block_study.select_experiments("experiment", "exp-0009")
+
+        assert "not a list of them" not in str(raised.value)
 
     def test_selections_put_together(self, block_study):
         """A selection returns results, which can be selected from in turn."""
@@ -1806,6 +1835,19 @@ class TestTheRegionsAReaderIsGiven:
         assert list(gathered["region"].values) == ["Region 1", "Job"]
         assert list(gathered.data_vars) == [tavg], "count is in one of the logs only"
         assert gathered[tavg].sel(experiment="exp-0001").pint.dequantify().values.tolist() == [50.0, 7.0]
+
+    def test_regions_of_logs_with_no_metric_in_common(self, block_study):
+        """Rather than data with no variables, which a later lookup of a metric would fail on with a bare KeyError."""
+        for data in block_study.data.values():
+            data["payu"] = xr.Dataset(
+                {tmax: xr.DataArray([7.0], dims=["region"]).pint.quantify(tmax.units)}, coords={"region": ["run"]}
+            )
+            data["component"] = data["component"].drop_vars(tmax, errors="ignore")
+
+        with pytest.raises(
+            ValueError, match="The logs \\['component', 'payu'\\] of experiment 'exp-0001' have no metric"
+        ):
+            block_study.gather([Region("component", "Region 1"), Region("payu", "run", label="Job")])
 
     def test_a_metric_a_log_does_not_have(self, block_study):
         with pytest.raises(

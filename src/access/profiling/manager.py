@@ -1242,7 +1242,8 @@ class ProfilingManager(ABC, Generic[AppT]):
         Raises:
             ValueError: If the name is not that of a single directory or is of the form generated experiments are
                 given, if the specified path does not exist, is not a directory, or is not inside the working
-                directory, or if the labels are not JSON values. Nothing is added when it is raised.
+                directory, or if the labels are not JSON values or one has a key of `RESERVED_LABELS`. Nothing is
+                added when it is raised.
         """
         self._refuse_added_name(name)
         path = Path(path).expanduser()
