@@ -796,8 +796,8 @@ class TestParsingReadsWhatTellsTheExperimentsApart:
         results = manager.parse_profiling_data()
 
         assert results.experiments["1cpu"].ncpus is None
-        assert results.experiments["1cpu"].ncpus_error == "No job file says how many CPUs 1cpu occupied."
-        with pytest.raises(ValueError, match="The number of CPUs of experiment '2cpu_slow' is not known: No job"):
+        assert results.experiments["1cpu"].ncpus_error == "ValueError: No job file says how many CPUs 1cpu occupied."
+        with pytest.raises(ValueError, match="The number of CPUs of experiment '2cpu_slow' is not known: ValueError"):
             results.select_best_experiments(Region("component", "Region 1"), metric=tavg)
 
     def test_the_layout_is_read_back_once_and_kept(self):
@@ -822,9 +822,12 @@ class TestParsingReadsWhatTellsTheExperimentsApart:
         assert results.experiments["expt"].layout_error is None
         assert manager.experiments["expt"].layout is None
 
-    @pytest.mark.parametrize("error", [FileNotFoundError("no config.yaml"), GrammarError("unexpected character")])
+    @pytest.mark.parametrize(
+        "error", [FileNotFoundError("no config.yaml"), GrammarError("unexpected character"), KeyError("ncpus")]
+    )
     def test_whatever_the_readers_raise_stops_nothing(self, error):
-        """A missing configuration file, or one a parser of its own cannot read, is kept as the reason."""
+        """A missing configuration file, one a parser of its own cannot read, or a bug in a reader, is kept as the
+        reason, with the type of the error: a KeyError's message is only the quoted key."""
         manager = MockProfilingManager([Path("expt")], ncpus=[8], datasets=[make_component_dataset([1.0, 2.0])])
 
         with (
@@ -833,10 +836,8 @@ class TestParsingReadsWhatTellsTheExperimentsApart:
         ):
             results = manager.parse_profiling_data()
 
-        assert (results.experiments["expt"].ncpus_error, results.experiments["expt"].layout_error) == (
-            str(error),
-            str(error),
-        )
+        reason = f"{type(error).__name__}: {error}"
+        assert (results.experiments["expt"].ncpus_error, results.experiments["expt"].layout_error) == (reason, reason)
 
     def test_a_layout_that_cannot_be_read_stops_nothing(self):
         manager = MockProfilingManager([Path("expt")], ncpus=[8], datasets=[make_component_dataset([1.0, 2.0])])
@@ -844,8 +845,8 @@ class TestParsingReadsWhatTellsTheExperimentsApart:
         with mock.patch.object(manager.application, "parse_layout", side_effect=ValueError("no variables")):
             results = manager.parse_profiling_data()
 
-        assert results.experiments["expt"].layout_error == "no variables"
-        with pytest.raises(ValueError, match="The layout of experiment 'expt' could not be read: no variables"):
+        assert results.experiments["expt"].layout_error == "ValueError: no variables"
+        with pytest.raises(ValueError, match="The layout of experiment 'expt' could not be read: ValueError: no var"):
             results.gather(Region("component", "Region 1"), [component_cores("component")])
 
     def test_a_layout_given_when_it_was_generated_is_not_read_again(self):
