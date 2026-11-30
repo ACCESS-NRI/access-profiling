@@ -1029,6 +1029,14 @@ class TestGather:
 
         assert gathered["blocks"].values.tolist() == ["5-8", 4, 8, 8]
 
+    def test_a_boolean_beside_numbers_stays_a_boolean(self, block_study):
+        """numpy would make it a number, and a table would then show True as 1."""
+
+        block_study.experiments["exp-0001"].labels = {"blocks": True}
+        gathered = block_study.gather(BLOCK_STUDY_GROUP, ["blocks"])
+
+        assert [type(value) for value in gathered["blocks"].values.tolist()] == [bool, int, int, int]
+
     def test_the_component_of_the_group_is_ignored(self, block_study):
         group = Region("component", "Region 1", component="no such component")
 
@@ -1244,6 +1252,23 @@ class TestTable:
                 Region("per_pe", "Region 1"), component_cores("component"), metric=tavg
             )
 
+    def test_values_python_finds_equal_are_one_column(self, block_study):
+        """A label read back as 4.0 is the 4 another call wrote, so the two share a column."""
+        block_study.experiments["exp-0002"].labels = {"blocks": 4.0}
+
+        table = block_study.table(BLOCK_STUDY_GROUP, component_cores("component"), "blocks", metric=tavg)
+
+        assert table.columns.tolist() == [("Dynamics", 4), ("Dynamics", 8), ("Region 2", 4), ("Region 2", 8)]
+        assert table["Dynamics"].values.tolist() == [[100.0, 80.0], [50.0, 40.0]]
+
+    def test_a_boolean_beside_a_number_equal_to_it_is_refused(self, block_study):
+        """pandas, which makes the table, would put True and 1 in one row, though they are not one setting."""
+        block_study.experiments["exp-0001"].labels = {"blocks": True}
+        block_study.experiments["exp-0003"].labels = {"blocks": 1}
+
+        with pytest.raises(ValueError, match="The values True and 1 of 'blocks' are a boolean and a number"):
+            block_study.table(BLOCK_STUDY_GROUP, "blocks", metric=tavg)
+
 
 class TestSelectExperiments:
     """The experiments with one of some values of a coordinate, picked out by it rather than by their names."""
@@ -1337,6 +1362,19 @@ class TestSelectExperiments:
         with pytest.raises(ValueError, match="These results hold no experiments"):
             ParsedStudy([]).select_experiments("blocks", 4)
 
+    def test_a_value_selects_the_values_python_finds_equal_to_it(self, block_study):
+        """A label read back as 4.0 is the 4 another call wrote."""
+        block_study.experiments["exp-0002"].labels = {"blocks": 4.0}
+
+        assert list(block_study.select_experiments("blocks", 4).experiments) == ["exp-0001", "exp-0002"]
+
+    def test_a_boolean_is_not_a_number(self, block_study):
+        """True equals 1 in Python, but a flag and a count are not one setting."""
+        block_study.experiments["exp-0001"].labels = {"blocks": True}
+        block_study.experiments["exp-0002"].labels = {"blocks": 1}
+
+        assert list(block_study.select_experiments("blocks", 1).experiments) == ["exp-0002"]
+
 
 class TestBarChartNamedByACoordinate:
     """The bars of each experiment named by a coordinate, as plot_metric names its series."""
@@ -1364,6 +1402,27 @@ class TestBarChartNamedByACoordinate:
             block_study.plot_bar_chart(
                 BLOCK_STUDY_GROUP, metric=tavg, experiment_relabel_map={"exp-0001": "one"}, label="blocks"
             )
+
+    def test_values_python_finds_equal_are_one_value(self, block_study):
+        """Bars told apart only by 4 and 4.0 would name one setting twice."""
+        block_study.experiments["exp-0003"].labels = {"blocks": 4.0}
+
+        with pytest.raises(ValueError, match="the experiments \\['exp-0001', 'exp-0003'\\] would all be 'blocks 4'"):
+            block_study.select_experiments(component_cores("component"), 120).plot_bar_chart(
+                BLOCK_STUDY_GROUP, metric=tavg, label="blocks"
+            )
+
+    @mock.patch("access.profiling.results.plot_bar_metrics")
+    def test_a_boolean_names_bars_of_its_own(self, mock_plot, block_study):
+        """True equals 1 in Python, but a flag and a count are not one setting."""
+        block_study.experiments["exp-0001"].labels = {"blocks": True}
+        block_study.experiments["exp-0003"].labels = {"blocks": 1}
+
+        block_study.select_experiments(component_cores("component"), 120).plot_bar_chart(
+            BLOCK_STUDY_GROUP, metric=tavg, label="blocks"
+        )
+
+        assert mock_plot.call_args.args[0] == {"blocks True": [50.0, 9.0], "blocks 1": [40.0, 11.0]}
 
 
 class TestPlotMetric:
@@ -1572,10 +1631,10 @@ class TestPlotMetric:
             block_study.plot_metric(BLOCK_STUDY_GROUP, "blocks", metric=tavg)
 
     @mock.patch("access.profiling.results.plot_line_metrics")
-    def test_the_series_are_told_apart_as_they_are_shown(self, mock_plot, block_study):
-        """1, True and 1.0 are equal in Python, so keyed by their values they would be one line named after one."""
+    def test_values_python_finds_equal_are_one_line(self, mock_plot, block_study):
+        """1 and 1.0 are one setting, shown under whichever comes first, but True is a flag, not a count."""
 
-        for name, value in (("exp-0001", 1), ("exp-0002", True), ("exp-0003", 1.0)):
+        for name, value in (("exp-0001", 1), ("exp-0002", 1.0), ("exp-0003", True)):
             block_study.experiments[name].labels = {"threads": value}
 
         block_study.select_experiments("experiment", "exp-0001", "exp-0002", "exp-0003").plot_metric(
@@ -1583,9 +1642,8 @@ class TestPlotMetric:
         )
 
         assert self._lines(mock_plot) == [
-            ("Region 1, threads 1", [120], [50.0]),
-            ("Region 1, threads True", [60], [100.0]),
-            ("Region 1, threads 1.0", [120], [40.0]),
+            ("Region 1, threads 1", [60, 120], [100.0, 50.0]),
+            ("Region 1, threads True", [120], [40.0]),
         ]
 
     def test_two_values_of_the_series_shown_alike(self, block_study):
@@ -1930,14 +1988,22 @@ class TestSelectBestExperimentsPerSeveralCoordinates:
 
         assert list(best.experiments) == ["exp-0001", "exp-0003"], "the faster of the two with each block size"
 
-    def test_values_of_different_types_are_different_values(self, block_study):
-        """True, 1 and 1.0 are equal in Python, but plot_metric draws them as three lines, so each has a best."""
-        for name, value in zip(["exp-0001", "exp-0002", "exp-0003"], [True, 1, 1.0], strict=True):
-            block_study.experiments[name].labels = {"blocks": value}
+    def test_values_python_finds_equal_are_one_value(self, block_study):
+        """A label read back as 4.0 is the 4 another call wrote, so the two compete."""
+        block_study.experiments["exp-0002"].labels = {"blocks": 4.0}
 
         best = block_study.select_best_experiments(Region("component", "Region 1"), per="blocks", metric=tavg)
 
-        assert list(best.experiments) == ["exp-0001", "exp-0002", "exp-0003", "exp-0004"]
+        assert list(best.experiments) == ["exp-0001", "exp-0003"]
+
+    def test_a_boolean_is_not_a_number(self, block_study):
+        """True equals 1 in Python, but a flag and a count are not one setting, so each has a best."""
+        block_study.experiments["exp-0001"].labels = {"blocks": True}
+        block_study.experiments["exp-0002"].labels = {"blocks": 1}
+
+        best = block_study.select_best_experiments(Region("component", "Region 1"), per="blocks", metric=tavg)
+
+        assert list(best.experiments) == ["exp-0001", "exp-0002", "exp-0003"]
 
     def test_one_overall(self, block_study):
         """With nothing to group by, the one best experiment of all."""

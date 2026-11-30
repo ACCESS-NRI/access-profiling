@@ -460,4 +460,6 @@ ax = sized.plot_metric(cice6, "blocks per rank", series=component_cores("ice"))
 
 Each line is labelled with its region and its value of the series, such as `CICE6, ice cores 24`. The series can
 also be a label, and its values do not have to be numbers. Each value is one line, under the text it is shown as.
-Two values that are shown alike, such as the number `1` and the string `"1"`, therefore raise a `ValueError`.
+Values that Python finds equal, such as `900` and `900.0`, are one line, shown under whichever of them comes first. A
+boolean is never equal to a number, so `True` and `1` are two lines. Two values that differ but are shown alike, such
+as the number `1` and the string `"1"`, raise a `ValueError`.
