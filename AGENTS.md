@@ -60,8 +60,8 @@ src/access/profiling/
   experiment.py         ProfilingLog (one log -> one xr.Dataset), ConfigurationChoice (one configuration a study
                         asks an experiment for), ExperimentPlan, StudyPlan (what planning returns, and generating
                         creates), ExperimentCoordinate (a quantity of a layout that tables and plots are arranged by),
-                        find_component, component_cores, ProfilingExperimentStatus, ProfilingExperiment (its record,
-                        and its archive to and from a tarball)
+                        component_cores, ProfilingExperimentStatus, ProfilingExperiment (its record, and its archive
+                        to and from a tarball)
   manager.py            ProfilingManager[AppT]: planning and generation, records and the study file, statuses,
                         parsing
   results.py            ProfilingResults (what parsing returns: selection, reductions, tables and plotting),
@@ -473,12 +473,12 @@ same second leaves the mutant's `.pyc` loaded.
   an attribute named `autospec`.
 - **Sample logs are inline**, as triple-quoted strings in module-scoped fixtures; there is no `tests/data/`. Module
   scope is for immutable data and parsers, function scope for anything mutable, such as a manager or a dataset.
-- **`conftest.py` has one fixture**, `close_figures`, which closes the figures every test drew. The rest are
-  helpers, imported with `from conftest import ...`: those that narrow an optional result with an assertion message
-  rather than an `AttributeError` (`component_of`, `layout_of`, `decomposition_of`, `grid_of`, `legend_labels`), and
-  those more than one module needs (`fake_parser`, `select_layouts` for a Payu application, `write_suite_conf`
-  for the variables of a Rose suite, `leaf_layout` and `layout_with` for a layout built by hand, and
-  `MockApplication`). The import works because `tests/` has no `__init__.py`: don't add one.
+- **`conftest.py` has one fixture**, `close_figures`, which closes the figures every test drew. The rest are helpers,
+  imported with `from conftest import ...`: those that narrow an optional result with an assertion message rather than
+  an `AttributeError` (`layout_of`, `decomposition_of`, `grid_of`, `legend_labels`), and those more than one module
+  needs (`fake_parser`, `select_layouts` for a Payu application, `write_suite_conf` for the variables of a Rose suite,
+  `leaf_layout` and `layout_with` for a layout built by hand, and `MockApplication`). The import works because `tests/`
+  has no `__init__.py`: don't add one.
 - **The tests of `results.py` describe a study by changing it**, through `ParsedStudy` in `test_results.py`, which
   keeps the parts of each experiment and makes a `ProfilingResults` of them for every call. A test of what the
   results themselves do, such as not changing, calls `.results()` and holds on to what it returns.

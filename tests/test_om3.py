@@ -15,7 +15,7 @@ from access.config import (
     FreeAllocation,
     RootAllocation,
 )
-from conftest import component_of, layout_of, select_layouts
+from conftest import layout_of, select_layouts
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
 from access.profiling.cice5_parser import CICE5ProfilingParser
@@ -562,7 +562,7 @@ class TestOM3ParseLayout:
         assert _om3_ranges(parsed) == _om3_ranges(generated)
         assert parsed.n_cores == generated.n_cores
         assert parsed.name == "ACCESS-OM3 MC-100km"
-        assert component_of(parsed, OM3_OCEAN_NAME).n_cores == 288
+        assert parsed.find(OM3_OCEAN_NAME).n_cores == 288
 
     def test_the_shared_realms_keep_their_places_on_the_range(self, om3, tmp_path):
         """Their offsets are what a shared range is, and the range has to be covered exactly."""
@@ -599,7 +599,7 @@ class TestOM3ParseLayout:
         assert parsed.idle_cores == 0
 
     def test_the_sea_ice_can_be_found_under_the_range_it_shares(self, om3, tmp_path):
-        """Which is the whole reason find_component looks at any depth."""
+        """Which is the whole reason a component is looked for at any depth."""
 
         path = _write_runconfig(
             tmp_path,
@@ -617,7 +617,7 @@ class TestOM3ParseLayout:
             },
         )
 
-        assert component_of(layout_of(om3.parse_layout(path)), OM3_SEA_ICE_NAME).n_cores == 48
+        assert layout_of(om3.parse_layout(path)).find(OM3_SEA_ICE_NAME).n_cores == 48
 
     def test_cores_between_the_ranges_that_belong_to_nothing(self, om3, tmp_path):
         """The shared range ends at 24 and the ocean starts at 48, so 24 cores answer to no component."""
@@ -699,7 +699,7 @@ class TestOM3ParseLayout:
         parsed = layout_of(configuration.parse_layout(path))
 
         assert [sub.name for sub in parsed.sub_layouts] == [OM3_SHARED_NAME, OM3_OCEAN_NAME, OM3_WAVE_NAME]
-        assert component_of(parsed, OM3_WAVE_NAME).n_cores == 24
+        assert parsed.find(OM3_WAVE_NAME).n_cores == 24
         assert parsed.n_cores == 240
 
 

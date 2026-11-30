@@ -10,7 +10,7 @@ reads it. A `ConfigurationChoice` is one configuration a study asks an experimen
 an experiment a manager has decided to create, before any workflow engine has touched it. A `StudyPlan` holds the
 experiments one call planned, which a notebook shows before it creates them. An `ExperimentCoordinate`
 is a quantity of an experiment's layout that a table or a plot puts the experiments side by side by, such as the
-cores of one component, which `component_cores` reads with the help of `find_component`.
+cores of one component, which `component_cores` reads with `ComponentLayout.find`.
 
 An experiment's name says nothing about it, so what it is has to be written down. Each experiment has a record, a
 small JSON file named `RECORD_FILENAME`: in its directory under the working directory, and as the first member of
@@ -319,34 +319,11 @@ class ExperimentCoordinate:
     value: Callable[[ComponentLayout], Hashable]
 
 
-def find_component(layout: ComponentLayout, name: str) -> ComponentLayout | None:
-    """Returns the part of a layout belonging to the named component, wherever it sits in it.
-
-    A component is looked for at any depth, since a tree groups its components as the application runs them
-    rather than as a reader asks about them: a component that takes its turn on a range of cores shared with
-    others sits under that range, not beside the components running concurrently with it.
-
-    Args:
-        layout (ComponentLayout): Layout to look in, itself included.
-        name (str): Name of the component to look for.
-
-    Returns:
-        ComponentLayout | None: The layout of that component, or None if it holds no such component.
-    """
-    if layout.name == name:
-        return layout
-    for sub_layout in layout.sub_layouts:
-        found = find_component(sub_layout, name)
-        if found is not None:
-            return found
-    return None
-
-
 def component_cores(name: str) -> ExperimentCoordinate:
     """Returns the coordinate that is the number of cores a layout gives the named component.
 
-    The component is looked for at any depth of the layout, as `find_component` looks for it, and the coordinate is
-    named `"<name> cores"`.
+    The component is looked for at any depth of the layout, as `ComponentLayout.find` looks for it, and the
+    coordinate is named `"<name> cores"`.
 
     Args:
         name (str): Name of the component, as the layout names it.
@@ -357,10 +334,12 @@ def component_cores(name: str) -> ExperimentCoordinate:
     """
 
     def cores(layout: ComponentLayout) -> int:
-        found = find_component(layout, name)
-        if found is None:
-            raise ValueError(f"The layout holds no component '{name}'. It holds {sorted(_component_names(layout))}.")
-        return found.n_cores
+        try:
+            return layout.find(name).n_cores
+        except KeyError:
+            raise ValueError(
+                f"The layout holds no component '{name}'. It holds {sorted(_component_names(layout))}."
+            ) from None
 
     return ExperimentCoordinate(f"{name} cores", cores)
 

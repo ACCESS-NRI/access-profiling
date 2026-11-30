@@ -12,7 +12,7 @@ from unittest import mock
 
 import pytest
 from access.config import ComponentLayout, CoreSharing, Domain, DomainDecompositionSpec, MPICartesianGrid
-from conftest import component_of, layout_with, leaf_layout
+from conftest import layout_with, leaf_layout
 
 from access.profiling.experiment import (
     RECORD_FILENAME,
@@ -23,7 +23,6 @@ from access.profiling.experiment import (
     ProfilingLog,
     component_cores,
     experiment_directory_walker,
-    find_component,
     read_archived_record,
     read_record,
     read_versioned,
@@ -1165,16 +1164,21 @@ class TestExperimentCoordinate:
             coordinate.name = "ranks"
 
 
-class TestFindComponent:
-    """Looking a component up in a layout, which access.config offers no way to do."""
+class TestComponentCores:
+    """The cores a layout gives one component, as a coordinate of the experiments."""
 
-    def test_it_finds_a_component_beside_the_others(self):
-        layout = layout_with(ocn=240, ice=120)
-        assert component_of(layout, "ice").n_cores == 120
+    def test_it_is_named_after_the_component(self):
+        assert component_cores("ice").name == "ice cores"
 
-    def test_it_finds_the_layout_itself(self):
-        layout = layout_with(ocn=240)
-        assert find_component(layout, "model") is layout
+    def test_its_value_is_the_cores_the_layout_gives_the_component(self):
+        assert component_cores("ice").value(layout_with(ocn=240, ice=120)) == 120
+
+    def test_cores_are_not_ranks(self):
+        """A component with two threads on each rank occupies twice as many cores as it has ranks."""
+
+        threaded = ComponentLayout(name="atm", n_cores=96, n_ranks=48, threads_per_rank=2, decomposition=None)
+
+        assert component_cores("atm").value(threaded) == 96
 
     def test_it_looks_at_any_depth(self):
         """A tree groups components as the model runs them, not as a reader asks about them."""
@@ -1195,27 +1199,7 @@ class TestFindComponent:
             decomposition=None,
             sub_layouts=(shared, leaf_layout("ocn", 240)),
         )
-        assert component_of(layout, "ice").n_cores == 120
-
-    def test_a_component_that_is_not_there(self):
-        assert find_component(layout_with(ocn=240), "atm") is None
-
-
-class TestComponentCores:
-    """The cores a layout gives one component, as a coordinate of the experiments."""
-
-    def test_it_is_named_after_the_component(self):
-        assert component_cores("ice").name == "ice cores"
-
-    def test_its_value_is_the_cores_the_layout_gives_the_component(self):
-        assert component_cores("ice").value(layout_with(ocn=240, ice=120)) == 120
-
-    def test_cores_are_not_ranks(self):
-        """A component with two threads on each rank occupies twice as many cores as it has ranks."""
-
-        threaded = ComponentLayout(name="atm", n_cores=96, n_ranks=48, threads_per_rank=2, decomposition=None)
-
-        assert component_cores("atm").value(threaded) == 96
+        assert component_cores("ice").value(layout) == 120
 
     def test_a_layout_without_the_component(self):
         with pytest.raises(ValueError, match="The layout holds no component 'atm'. It holds \\['model', 'ocn'\\]"):

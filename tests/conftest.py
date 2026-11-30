@@ -25,7 +25,6 @@ import pytest
 from access.config import ComponentLayout, DomainDecompositionSpec
 
 from access.profiling.application import Application, LogSpec
-from access.profiling.experiment import find_component
 from access.profiling.parser import ProfilingParser
 from access.profiling.payu_configuration import PayuConfiguration
 from access.profiling.payu_manager import PayuManager
@@ -161,21 +160,6 @@ def layout_with(**cores: int) -> ComponentLayout:
         decomposition=None,
         sub_layouts=sub_layouts,
     )
-
-
-def component_of(layout: ComponentLayout, name: str) -> ComponentLayout:
-    """Returns the named component of a layout, at whatever depth it sits.
-
-    Args:
-        layout (ComponentLayout): The layout to look in.
-        name (str): Name of the component.
-
-    Returns:
-        ComponentLayout: What that component was given.
-    """
-    found = find_component(layout, name)
-    assert found is not None, f"the layout {layout.name!r} holds no component named {name!r}"
-    return found
 
 
 def layout_of(layout: ComponentLayout | None) -> ComponentLayout:

@@ -135,10 +135,8 @@ in a choice:
 ```python
 from dataclasses import replace
 
-from access.profiling import find_component
-
 sea_ice = manager.application.sea_ice
-ice_ranks = find_component(layout, "ice").n_ranks
+ice_ranks = layout.find("ice").n_ranks
 
 block_sizes = []
 for blocks_per_rank in ((1, 1), (2, 4), (5, 8), (9, 16)):
@@ -165,7 +163,7 @@ This prints the label and the block size of each choice:
 {'blocks per rank': 12} 15 x 27
 ```
 
-Here `find_component` gives the part of the layout that belongs to the sea ice, which has 24 ranks. `replace` makes
+Here `layout.find` gives the part of the layout that belongs to the sea ice, which has 24 ranks. `replace` makes
 a copy of the sea ice settings of the application with another range of blocks per rank. The ranks then hold 1, 4,
 6 or 12 blocks each. The entries of a choice also state the grid again, and leave `max_blocks` for CICE6 to work
 out, as the application does for every layout.
