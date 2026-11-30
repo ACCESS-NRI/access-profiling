@@ -605,8 +605,8 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
 
         Raises:
             ValueError: If the rose is not the name of a single directory or is named as generated experiments are,
-                `exp-<digits>`, if the experiment path does not exist, or if the labels are not JSON values. Nothing
-                is added when it is raised.
+                `exp-<digits>`, if the experiment path does not exist, or if the labels are not JSON values or one
+                has a key of `RESERVED_LABELS`. Nothing is added when it is raised.
         """
         self._refuse_added_name(rose)
         run_path = Path(run_path).expanduser() if run_path is not None else None

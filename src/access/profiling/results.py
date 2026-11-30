@@ -36,7 +36,7 @@ from access.config.parallel_component import ComponentLayout
 from matplotlib.figure import Figure
 
 from access.profiling.application import Application
-from access.profiling.experiment import ExperimentCoordinate, component_cores
+from access.profiling.experiment import BUILT_IN_COORDINATES, ExperimentCoordinate, component_cores
 from access.profiling.metrics import ProfilingMetric, tmax
 from access.profiling.plotting_utils import plot_bar_metrics, plot_line_metrics
 from access.profiling.scaling import plot_component_scaling, plot_scaling_metrics
@@ -45,9 +45,6 @@ logger = logging.getLogger(__name__)
 
 # The statistics the runs of an experiment can be reduced with, named as the methods of a dataset computing them.
 _RUN_STATISTICS = ("min", "max", "mean", "median")
-
-BUILT_IN_COORDINATES: tuple[str, ...] = ("experiment", "ncpus")
-"""The coordinates every experiment has: its name, and the CPUs its job occupied, which no label may be named."""
 
 
 @dataclass(frozen=True)
@@ -461,7 +458,7 @@ class ProfilingResults:
 
         Raises:
             ValueError: If an experiment has no data for the log of a region, lacks a region, or has no such metric
-                in the log of a region.
+                in the log of a region, or if, with no metric given, the logs of the regions have no metric in common.
         """
         selected = {}
         for exp_name in exp_names:
@@ -493,6 +490,12 @@ class ProfilingResults:
                 logs[region.log].sel(region=[region.name]).assign_coords(region=[region.label]) for region in regions
             ]
             kept = [metric] if metric is not None else [v for v in parts[0].data_vars if all(v in p for p in parts)]
+            if not kept:
+                metrics = {region.log: [str(v) for v in logs[region.log].data_vars] for region in regions}
+                raise ValueError(
+                    f"The logs {list(metrics)} of experiment '{exp_name}' have no metric in common, so their regions "
+                    f"cannot be read together. Their metrics are {metrics}."
+                )
             selected[exp_name] = xr.concat([part[kept] for part in parts], dim="region", join="outer")
         return selected
 
@@ -547,12 +550,21 @@ class ProfilingResults:
                 hold none where no experiment has one of them.
 
         Raises:
-            ValueError: If no value is given, if these results hold no experiments, if one of the names is not that of
-                an experiment these results hold, if none of the experiments has the label or the label of one is a
-                list or a mapping, or if an experiment's layout cannot be told or does not have the quantity.
+            ValueError: If no value is given, if a value is a list, a set or a mapping, if these results hold no
+                experiments, if one of the names is not that of an experiment these results hold, if none of the
+                experiments has the label or the label of one is a list or a mapping, or if an experiment's layout
+                cannot be told or does not have the quantity.
         """
         if not values:
             raise ValueError(f"Give at least one value of '{_coordinate_name(coordinate)}' to select experiments by.")
+        # A list, a set or a mapping equals no value, so nothing would be selected; a tuple, such as a process grid,
+        # is one value.
+        if unhashable := [value for value in values if not isinstance(value, Hashable)]:
+            raise ValueError(
+                f"The values {unhashable} of '{_coordinate_name(coordinate)}' are lists, sets or mappings, which no "
+                "value of a coordinate equals. Give each value as an argument of its own: select_experiments("
+                f"'{_coordinate_name(coordinate)}', 1, 4) rather than select_experiments('...', [1, 4])."
+            )
         exp_names = self._names(refuse_runs=False)
         if coordinate == "experiment":
             self._refuse_names_not_held(values)
@@ -582,9 +594,13 @@ class ProfilingResults:
                 for name in missing
                 if isinstance(name, str) and name in self.skipped
             )
+            advice = (
+                " Give each name as a value of its own, not a list of them."
+                if any(not isinstance(name, str) for name in missing)
+                else ""
+            )
             raise ValueError(
-                f"These results hold no experiment named {missing}.{why} They hold {list(self.experiments)}. Give "
-                "each name as a value of its own, not a list of them."
+                f"These results hold no experiment named {missing}.{why} They hold {list(self.experiments)}.{advice}"
             )
 
     def select_best_experiments(
@@ -662,8 +678,9 @@ class ProfilingResults:
         always better.
 
         The chosen run is selected in *every* log of the experiment, so the result always describes a single
-        run that actually took place, and never mixes measurements taken during different runs. Use
-        aggregate_runs() instead to compute statistics over the runs.
+        run that actually took place, and never mixes measurements taken during different runs. A log that only one
+        of the runs wrote has no 'run' dimension, so there is no telling which run it is of: it is left out, as
+        split_runs() leaves it out. Use aggregate_runs() instead to compute statistics over the runs.
 
         An experiment whose log has no 'run' dimension is kept as it is, whether or not that log has the region. The
         results this is called on are left as they were, so they still hold every run.
@@ -698,9 +715,9 @@ class ProfilingResults:
             values = ranking[exp_name][metric].isel(region=0).pint.dequantify()
             run = int(values.run.values[int(values.argmin("run"))])
             logger.info(f"Keeping run {run} of experiment '{exp_name}'.")
+            # A log without runs may be of another run than the one chosen, so it is left out.
             data[exp_name] = {
-                name: (ds.sel(run=run, drop=True) if "run" in ds.dims else ds).copy(deep=True)
-                for name, ds in logs.items()
+                name: ds.sel(run=run, drop=True).copy(deep=True) for name, ds in logs.items() if "run" in ds.dims
             }
         return self._with_data(data)
 
@@ -933,10 +950,10 @@ class ProfilingResults:
 
         Raises:
             ValueError: If these results hold no experiments, if one of them has no data for the log or the region
-                of a region, if two regions have the same label, if the profiling data still has a 'run' dimension,
-                if two coordinates have the same name or one is named as a coordinate the data has of its own, if
-                an experiment has no such label or the label is a list or a mapping, or if an experiment's layout
-                cannot be told or does not have the quantity.
+                of a region, if the logs of the regions have no metric in common, if two regions have the same label,
+                if the profiling data still has a 'run' dimension, if two coordinates have the same name or one is
+                named as a coordinate the data has of its own, if an experiment has no such label or the label is a
+                list or a mapping, or if an experiment's layout cannot be told or does not have the quantity.
         """
         return self._gather(_region_list(regions), coords)
 

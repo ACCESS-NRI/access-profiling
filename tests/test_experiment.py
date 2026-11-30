@@ -865,6 +865,30 @@ class TestRecord:
 
         assert experiment.labels == {"run (label)": 1, "a": 1}
         assert f"The record of the experiment at '{tmp_path / 'expt'}' has a label 'run'" in caplog.text
+        assert "which is now the label split_runs gives each run" in caplog.text
+
+    def test_a_label_of_a_coordinate_is_said_to_be_one(self, tmp_path, caplog):
+        record = ProfilingExperiment(tmp_path / "expt").record(tmp_path)
+        record["labels"] = {"ncpus": 4}
+
+        with caplog.at_level(logging.WARNING):
+            experiment = ProfilingExperiment.from_record(record, tmp_path / "expt")
+
+        assert experiment.labels == {"ncpus (label)": 4}
+        assert "which is now a coordinate every experiment has" in caplog.text
+
+    @pytest.mark.parametrize(
+        "labels", [{"run": 3, "run (label)": "mine"}, {"run (label)": "mine", "run": 3}], ids=["first", "last"]
+    )
+    def test_a_label_and_the_key_it_would_be_read_under(self, tmp_path, labels):
+        """Rather than one replacing the other, whichever comes first in the record."""
+        record = ProfilingExperiment(tmp_path / "expt").record(tmp_path)
+        record["labels"] = labels
+
+        with pytest.raises(
+            ValueError, match="has a label 'run', whose key is now reserved, and a label 'run \\(label\\)'"
+        ):
+            ProfilingExperiment.from_record(record, tmp_path / "expt")
 
     def test_one_added_as_complete_comes_back_done(self, tmp_path):
         """No engine record says so, which is why the record does."""

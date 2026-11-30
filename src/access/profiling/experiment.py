@@ -134,9 +134,12 @@ class ProfilingLog:
         )
 
 
-RESERVED_LABELS: tuple[str, ...] = ("experiment", "ncpus", "run")
-"""The keys no label may have: the coordinates every experiment has, its name and the CPUs its job occupied, and the
-label `ProfilingResults.split_runs` gives each run."""
+BUILT_IN_COORDINATES: tuple[str, ...] = ("experiment", "ncpus")
+"""The coordinates every experiment has: its name, and the CPUs its job occupied, which no label may be named."""
+
+RESERVED_LABELS: tuple[str, ...] = (*BUILT_IN_COORDINATES, "run")
+"""The keys no label may have: the `BUILT_IN_COORDINATES`, and the label `ProfilingResults.split_runs` gives each
+run."""
 
 
 def _refuse_labels(what: str, labels: dict) -> None:
@@ -683,17 +686,26 @@ class ProfilingExperiment:
                 record states.
 
         Raises:
-            ValueError: If the layout the record states is not a layout.
+            ValueError: If the layout the record states is not a layout, or if the record has both a label of a
+                reserved key and one of the key it would be read under.
         """
         layout = None if record["layout"] is None else _layout_from_record(record["layout"])
         labels = {}
         for key, value in record["labels"].items():
             if key in RESERVED_LABELS:
+                renamed = f"{key} (label)"
+                if renamed in record["labels"]:
+                    raise ValueError(
+                        f"The record of the experiment at '{path}' has a label '{key}', whose key is now reserved, "
+                        f"and a label '{renamed}', which is what the first would be read as. Rename one of them in "
+                        "the record."
+                    )
+                now = "the label split_runs gives each run" if key == "run" else "a coordinate every experiment has"
                 logger.warning(
-                    f"The record of the experiment at '{path}' has a label '{key}', which is now the name of a "
-                    f"coordinate every experiment has. It is read as the label '{key} (label)'."
+                    f"The record of the experiment at '{path}' has a label '{key}', which is now {now}. It is read as "
+                    f"the label '{renamed}'."
                 )
-                key = f"{key} (label)"
+                key = renamed
             labels[key] = value
         experiment = cls(path, run_path, layout, changes=record["changes"], labels=labels, complete=record["complete"])
         experiment.ncpus = record["ncpus"]

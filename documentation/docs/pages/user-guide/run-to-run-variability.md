@@ -68,12 +68,13 @@ As the message says, there are two ways of getting one value for each experiment
 
 - [`select_best_run`][access.profiling.results.ProfilingResults.select_best_run] keeps the best run of every
   experiment, which is the run where a region you choose was fastest. The same run is kept for all the logs of
-  the experiment, so the result is a run that really happened.
+  the experiment, so the result is a run that really happened. A log that only one of the runs wrote is left out,
+  since there is no telling which run it is of.
 - [`aggregate_runs`][access.profiling.results.ProfilingResults.aggregate_runs] computes the minimum, the maximum,
   the mean or the median over the runs. This is done for each region separately, so the values of different
   regions may come from different runs. Use the minimum to estimate the best timings you can get, the maximum for
   the worst ones, and the mean or the median for the typical ones. Note that integer metrics, such as the number of
-  calls, become floats.
+  calls, become floats. A log that only one of the runs wrote is kept as it is.
 
 For example, to keep the run in which the whole model was fastest:
 
@@ -86,8 +87,8 @@ best = results.select_best_run(by=runtime)
 
 The runs are ranked by `tmax`, unless you pass another `metric`.
 
-Both methods return new results, for all the experiments, and keep the datasets that have no `run` dimension as
-they are. They leave `results` as it was, so it still holds every run. This means that you can keep the runs, their
+Both methods return new results, for all the experiments, and keep the logs of an experiment that ran once as they
+are. They leave `results` as it was, so it still holds every run. This means that you can keep the runs, their
 best and their mean side by side, and read each of them as often as you like.
 
 ## Measuring the spread of the runs
