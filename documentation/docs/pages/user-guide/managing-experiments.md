@@ -252,7 +252,8 @@ and what they mean:
 | `Experiment <name> already exists for this configuration choice. Skipping addition.` | `plan_experiments` found a choice the manager already has an experiment for. Expected when planning a study again. |
 | `Experiment <name> has been created for this configuration since the plan was made.` | A plan was generated after the study had come to have one of its experiments, for example because the plan was generated twice. That experiment is not created again. |
 | `The plan regenerates experiment <name>, which this study no longer holds. ...` | The experiment was forgotten or deleted after the plan was made. Make the plan again. |
-| `Experiment <name> keeps the labels it has, ...` | A choice the manager already has an experiment for was given with other labels. The experiment keeps its own. |
+| `The plan was made by the study of <class> '<name>' in '<work_dir>', and this manager's is that of ...` | The plan was made by a manager with another application or another working directory. Generate it with the manager that made it, or make the plan again with this one. |
+| `Experiment <name> keeps the labels it has, ...` | A plan found an experiment that the manager already has, or regenerates one, and gave it other labels. The experiment keeps its own. |
 | `Two of the configuration choices are the same configuration: ...` | Two choices of one call have the same layout and the same changes. Give each configuration once. |
 | `Both the layout and the configuration choice give a list for <file> > <key>, ...` | A choice with a layout gives a list for a key the application also gives a list for. Leave the list out of the choice. |
 | `The changes of a configuration choice must be JSON values...` | The changes or the labels of a choice hold something a record cannot, such as a tuple, a path or NaN. Use lists, strings and finite numbers. |

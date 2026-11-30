@@ -1123,10 +1123,12 @@ class TestRunOptions:
         config = mock_experiment_runner.call_args[0][0]
         assert (config["nruns"], config["startfrom_restart"]) == ([3], ["branch2/restart000"])
 
+    @pytest.mark.parametrize("nruns", [-1, 0])
     @mock.patch("access.profiling.payu_manager.ExperimentRunner")
-    def test_a_negative_number_of_runs_submits_nothing(self, mock_experiment_runner, manager):
-        with mock.patch.dict(manager.experiments, self.experiments()), pytest.raises(ValueError, match="at least 0"):
-            manager.run_experiments(nruns=-1)
+    def test_fewer_than_one_run_submits_nothing(self, mock_experiment_runner, manager, nruns):
+        """The runner starts no run for 0, and the experiments would be called running all the same."""
+        with mock.patch.dict(manager.experiments, self.experiments()), pytest.raises(ValueError, match="at least 1"):
+            manager.run_experiments(nruns=nruns)
 
         mock_experiment_runner.assert_not_called()
         assert manager.experiments == {}
@@ -1863,6 +1865,24 @@ class TestLaboratory:
             self.generate(manager, {})
         mock_experiment_generator.assert_not_called()
 
+    @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
+    def test_control_changes_that_cannot_be_merged_are_refused_before_a_number_is_taken(
+        self, mock_experiment_generator, manager
+    ):
+        """The application and the study both give a list for one key, and only the generator merges lists."""
+        with (
+            mock.patch.object(
+                MockPayuConfiguration,
+                "control_changes",
+                new_callable=mock.PropertyMock,
+                return_value={"config.yaml": {"modules": {"load": ["a"]}}},
+            ),
+            pytest.raises(ValueError, match="the control options give a list for config.yaml > modules > load"),
+        ):
+            self.generate(manager, {"config.yaml": {"modules": {"load": ["b"]}}})
+        mock_experiment_generator.assert_not_called()
+        assert not (manager.work_dir / STUDY_FILENAME).exists(), "nor is a number taken"
+
     @mock.patch.dict(os.environ, {"PAYU_LAB_PATH": "/scratch/tm70/elsewhere"})
     @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
     def test_generation_is_refused_with_payu_lab_path_set(self, mock_experiment_generator, manager):
@@ -2286,6 +2306,33 @@ class TestPlans:
 
         assert plan.held == ("exp-0001", "exp-0002", "exp-0003", "exp-0004")
         assert "Experiment exp-0001 keeps the labels it has, {}, and not those of the plan" in caplog.text
+
+    @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
+    def test_a_regenerated_experiment_keeps_its_labels_with_a_warning(self, mock_experiment_generator, manager, caplog):
+        """Only the experiments created are given the plan's labels, so the plan shows those it keeps."""
+        manager.generate(self.plan(manager, labels={"dt": 900}))
+        manager.experiments["exp-0002"].status = ProfilingExperimentStatus.FAILED
+
+        with caplog.at_level(logging.WARNING):
+            plan = self.plan(manager, regenerate_failed=True, labels={"dt": 1800})
+
+        assert plan.table["regenerates"].tolist() == ["exp-0002"]
+        assert plan.table["dt"].tolist() == [900]
+        assert (
+            "Experiment exp-0002 keeps the labels it has, {'dt': 900}, and not those of the plan it is" in caplog.text
+        )
+
+    @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
+    def test_a_label_named_regenerates_is_under_one_column_in_every_row(self, mock_experiment_generator, manager):
+        """Only some rows regenerate an experiment, and the label does not take the plan's column in the others."""
+        manager.generate(self.plan(manager))
+        manager.experiments["exp-0002"].status = ProfilingExperimentStatus.FAILED
+        manager.forget_experiment("exp-0004")
+
+        plan = self.plan(manager, regenerate_failed=True, labels={"regenerates": "yes"})
+
+        assert plan.table["regenerates"].dropna().tolist() == ["exp-0002"]
+        assert plan.table["regenerates (label)"].dropna().tolist() == ["yes"]
 
     def test_an_added_experiment_says_nothing_of_the_managers_control(self, manager):
         """It was not made from that control, nor in the study's laboratory, so the history does not claim either."""

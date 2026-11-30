@@ -374,6 +374,10 @@ manager.generate(plan)
 This returns a table of the experiments it created, one row each, as the status of the study shows them. They are
 numbered in the order of the plan, `exp-0001` onwards, and have the status NEW, but nothing has been submitted yet.
 
+A plan belongs to the study of the manager that made it: its application and its working directory. This is because
+the plan holds what that application writes into its files. A manager of another study refuses the plan with a
+`ValueError`, so generate a plan with the manager that made it.
+
 Note that you can generate a plan again without any risk: the experiments that the study has by then are skipped.
 The same is true of a new plan made with the same arguments, for example in a later session. This is useful to add
 more sizes to a study later, as only the new experiments are created.

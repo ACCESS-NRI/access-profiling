@@ -303,8 +303,9 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
 
         Raises:
             ValueError: If this manager has no `lab_dir`, if the control states no start point, which the generator
-                needs to branch from, if the control options name a laboratory, if the changes of a plan name a
-                laboratory or an experiment, or if they name a walltime and the plan has one of its own.
+                needs to branch from, if the application and the control options both give a list for one key, if
+                the control options name a laboratory, if the changes of a plan name a laboratory or an experiment,
+                or if they name a walltime and the plan has one of its own.
             RuntimeError: If `PAYU_LAB_PATH` is set in the environment.
         """
         if self.laboratory is None:
@@ -315,6 +316,8 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         _refuse_payu_lab_path()
         assert self.control is not None, "the base class refuses a manager with no control before generating"
         _refuse_no_start_point(self.control)
+        # Merged here, before a number is taken, rather than first in _create_experiments.
+        self._control_options()
         if "laboratory" in self.control_options.get("config.yaml", {}):
             raise ValueError(
                 "The control options name a Payu laboratory, but each study runs in a laboratory of its own, under "
@@ -501,14 +504,15 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
                 was nothing to submit.
 
         Raises:
-            ValueError: If nruns is negative. Nothing is submitted when it is.
+            ValueError: If nruns is less than 1. Nothing is submitted when it is.
             RuntimeError: If `PAYU_LAB_PATH` is set in the environment. Nothing is submitted when it is.
             Exception: Whatever the experiment runner raises, unchanged. No status is advanced when it does.
             subprocess.CalledProcessError: If Payu could not sweep an experiment being run again. Nothing is
                 submitted and no status is advanced when it does.
         """
-        if nruns < 0:
-            raise ValueError(f"The number of runs must be at least 0, not {nruns}.")
+        # The runner starts no run for 0, and the experiments would be marked RUNNING all the same.
+        if nruns < 1:
+            raise ValueError(f"The number of runs must be at least 1, not {nruns}.")
         _refuse_payu_lab_path()
 
         # An experiment is only new as far as this manager knows: a status does not outlive the session, so

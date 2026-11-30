@@ -218,16 +218,17 @@ manager.run_experiments(startfrom_restart="exp-0001/restart000")
 ### Running an experiment several times
 
 You can run each experiment more than once with the `nruns` argument of `run_experiments`, which is 1 by default.
-It counts the runs that the experiment has archived already, so asking for 3 runs of an experiment that has one
-submits the two that are missing:
+It applies to the experiments that the call submits: the NEW ones, and the FAILED ones when `retry_failed=True`. An
+experiment that has run is DONE, and no later call submits it again, so ask for the runs when the experiments first
+run:
 
 ```python
 manager.run_experiments(nruns=3)
 ```
 
-The runs that are still missing are submitted together, as one `payu run -n <runs>`. By default, Payu runs them one
-after the other, and each run continues the simulation from the restart files of the previous one. This means that the
-runs simulate consecutive periods of the same length. They are not exactly the same simulation.
+The runs are submitted together, as one `payu run -n <runs>`. By default, Payu runs them one after the other, and each
+run continues the simulation from the restart files of the previous one. This means that the runs simulate consecutive
+periods of the same length. They are not exactly the same simulation.
 
 If you want all the runs to time exactly the same simulation, use the `repeat` option of Payu. Every run then
 starts from the same initial conditions as the first one. This is a setting of `config.yaml`, so it goes in the

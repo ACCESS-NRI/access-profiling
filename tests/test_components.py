@@ -16,6 +16,7 @@ from access.profiling.models.components import (
     MAX_SUBDOMAIN_ASPECT_RATIO,
     CICEComponent,
     MOM5Component,
+    MOM6Component,
     UMComponent,
 )
 from access.profiling.um_parser import UMProfilingParser, UMTotalRuntimeParser
@@ -126,6 +127,40 @@ class TestMOM5Component:
     def test_it_refuses_a_layout_that_states_no_decomposition(self):
         with pytest.raises(ValueError, match="'MOM5' states no decomposition"):
             MOM5Component(ONE_DEGREE).config_changes(_undecomposed("MOM5", 240))
+
+
+class TestMOM6Component:
+    """MOM6, working its own decomposition out from the ranks it is given, under AUTO_MASKTABLE."""
+
+    def test_it_is_named_and_abbreviated_as_it_is_given(self):
+        mom6 = MOM6Component(name="ocn", token="ocn")
+
+        assert (mom6.name, mom6.token) == ("ocn", "ocn")
+
+    def test_it_has_no_process_grid_to_choose(self):
+        mom6 = MOM6Component(name="ocn", token="ocn")
+
+        assert mom6.domain is None
+        assert mom6.local_constraints == ()
+
+    def test_its_clocks_are_optional_and_read_from_the_standard_output_payu_captured(self, tmp_path):
+        """A run may be configured not to write them."""
+        (tmp_path / "config.yaml").write_text("model: access-om3\n")
+
+        (spec,) = MOM6Component(name="ocn", token="ocn").logs
+
+        assert (spec.name, spec.component, spec.optional) == ("MOM6", "ocn", True)
+        assert isinstance(spec.parser, FMSProfilingParser)
+        assert spec.parser.has_hits
+        assert spec.locator(tmp_path) == tmp_path / "access-om3.out"
+
+    def test_a_layout_sets_auto_masktable_and_removes_a_pinned_decomposition(self):
+        """A pinned LAYOUT runs on one number of ranks only, which a generated layout would not give MOM6."""
+        changes = MOM6Component(name="ocn", token="ocn").config_changes(_undecomposed("ocn", 240))
+
+        assert changes == {
+            "MOM_input": {"AUTO_MASKTABLE": "True", "LAYOUT": "REMOVE", "IO_LAYOUT": "REMOVE", "MASKTABLE": "REMOVE"}
+        }
 
 
 class TestCICEComponent:
