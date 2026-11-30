@@ -153,8 +153,9 @@ blocks, one page per concept. A new module needs a block on the right page and a
 ### Runs
 
 - **A `run` dimension appears only where it is needed.** `parse_profiling_data` gives a log one only when more than
-  one run produced it, and selection, tables and plotting refuse it, naming the experiments, until `select_best_run`
-  or `aggregate_runs` has returned results without it (`_selected_experiments`).
+  one run produced it, and tables, plots and `select_best_experiments` refuse it, naming the experiments, until
+  `select_best_run`, `aggregate_runs` or `split_runs` has returned results without it (`_names`). `select_experiments`
+  keeps it, so that the runs of some experiments can be reduced or split.
 - **Nothing changes a `ProfilingResults`.** Its mappings are read-only and its experiments' labels are copied whole; a
   selection returns new results holding some of its experiments (`_only`), a reduction new results with deep copies of
   their datasets (`_with_data`), and `parse_profiling_data` new ones at every call. A notebook's cells then give the
@@ -165,7 +166,8 @@ blocks, one page per concept. A new module needs a block on the right page and a
   `ncpus_error` or `layout_error`, as archiving keeps going past it, and raised with the experiment's name by the reader
   that needs it, so one unreadable count stops no other analysis.
 - **`select_best_run` keeps a run that took place; `aggregate_runs` does not.** The first picks one run by one metric
-  and keeps it in every log; the second reduces each region and metric on its own, so its minimum can mix runs.
+  and keeps it in every log, leaving out a log only one run wrote, which may be of another run; the second reduces
+  each region and metric on its own, so its minimum can mix runs.
   They answer different questions, so don't substitute one for the other. `split_runs` answers a third, by making
   each run an experiment of its own, labelled `"run"`, so that runs are compared by a coordinate like any other. A
   log only one run produced has no `run` dimension and belongs to no run, so it is left out.
