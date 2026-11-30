@@ -621,7 +621,9 @@ class ProfilingResults:
         Experiments are grouped by the number of CPUs they occupied, which is what parse_ncpus reports, so two
         layouts that fill the same compute nodes compete with each other even when they hand different numbers of
         cores to the application's components. A study that also varied a setting keeps the best experiment for
-        each number of CPUs and each value of the setting, with `per=["ncpus", "<label>"]`.
+        each number of CPUs and each value of the setting, with `per=["ncpus", "<label>"]`. Values of different
+        types are different values, even where Python finds them equal: experiments labelled True, 1 and 1.0 are
+        three groups, as plot_metric draws them as three lines.
 
         If two experiments of the same group have exactly the same value, the first one is kept and a warning is
         logged.
@@ -652,7 +654,8 @@ class ProfilingResults:
         for exp_name, ds in ranking.items():
             _refuse_values_besides_regions(metric, ds[metric].dims, "a ranking has places")
             value = float(ds[metric].isel(region=0).pint.dequantify().values)
-            key = tuple(self._coordinate_value(exp_name, coordinate) for coordinate in coordinates)
+            values = [self._coordinate_value(exp_name, coordinate) for coordinate in coordinates]
+            key = tuple((type(item), item) for item in values)
             incumbent = best.get(key)
             # A NaN, which a region missing from the run select_best_run kept gives, ranks after every number, as
             # plot_metric passes over it.
@@ -661,7 +664,7 @@ class ProfilingResults:
             elif value == incumbent[1]:
                 where = ", ".join(
                     f"'{_coordinate_name(coordinate)}' {item}"
-                    for coordinate, item in zip(coordinates, key, strict=True)
+                    for coordinate, item in zip(coordinates, values, strict=True)
                 )
                 logger.warning(
                     f"Experiments '{incumbent[0]}' and '{exp_name}' have the same {metric} ({value} "
