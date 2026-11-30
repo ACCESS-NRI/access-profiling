@@ -1930,6 +1930,15 @@ class TestSelectBestExperimentsPerSeveralCoordinates:
 
         assert list(best.experiments) == ["exp-0001", "exp-0003"], "the faster of the two with each block size"
 
+    def test_values_of_different_types_are_different_values(self, block_study):
+        """True, 1 and 1.0 are equal in Python, but plot_metric draws them as three lines, so each has a best."""
+        for name, value in zip(["exp-0001", "exp-0002", "exp-0003"], [True, 1, 1.0], strict=True):
+            block_study.experiments[name].labels = {"blocks": value}
+
+        best = block_study.select_best_experiments(Region("component", "Region 1"), per="blocks", metric=tavg)
+
+        assert list(best.experiments) == ["exp-0001", "exp-0002", "exp-0003", "exp-0004"]
+
     def test_one_overall(self, block_study):
         """With nothing to group by, the one best experiment of all."""
 
