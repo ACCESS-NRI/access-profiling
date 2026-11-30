@@ -3,6 +3,7 @@
 
 import dataclasses
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -120,6 +121,17 @@ class TestAnExistingDirectoryMustBeFoundAgain:
         suite.mkdir()
 
         assert ExistingDirectoryControlSource(suite).origin == str(suite)
+
+    def test_a_path_given_as_a_string(self, tmp_path):
+        """As a notebook types it, which is the same control as the path."""
+        assert ExistingDirectoryControlSource(str(tmp_path)) == ExistingDirectoryControlSource(tmp_path)
+
+    def test_a_tilde_is_the_home_directory(self, tmp_path):
+        """Not a directory named `~`, which would also make the path relative, and so refused."""
+        with mock.patch.dict("os.environ", {"HOME": str(tmp_path)}):
+            control = ExistingDirectoryControlSource("~/ctrl")
+
+        assert control.path == tmp_path / "ctrl"
 
 
 class TestWhatAnExistingDirectoryAnswersTo:

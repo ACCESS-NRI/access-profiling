@@ -31,7 +31,6 @@ import textwrap
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Hashable, Iterable, Sequence
 from datetime import UTC, datetime
-from importlib.metadata import PackageNotFoundError, version
 from numbers import Real
 from pathlib import Path
 from typing import Generic, TypeVar
@@ -53,6 +52,7 @@ from access.profiling.experiment import (
     ProfilingExperiment,
     ProfilingExperimentStatus,
     ProfilingLog,
+    component_cores,
     read_archived_record,
     read_record,
     read_versioned,
@@ -60,6 +60,7 @@ from access.profiling.experiment import (
 from access.profiling.metrics import ProfilingMetric
 from access.profiling.plotting_utils import RegionGroup, plot_bar_metrics, plot_line_metrics
 from access.profiling.scaling import plot_component_scaling, plot_scaling_metrics
+from access.profiling.versions import _DISTRIBUTION, _installed_version
 
 logger = logging.getLogger(__name__)
 
@@ -136,14 +137,6 @@ def _write_whole(path: Path, text: str) -> None:
         raise
 
 
-def _package_version() -> str:
-    """Returns the version of this package, or "unknown" where it is run without being installed."""
-    try:
-        return version("access-profiling")
-    except PackageNotFoundError:
-        return "unknown"
-
-
 def _merge_changes(layout_changes: dict, stated: dict, above: tuple[str, ...] = ()) -> dict:
     """Returns the changes that realise a layout with the changes a configuration choice states merged over them.
 
@@ -176,52 +169,6 @@ def _merge_changes(layout_changes: dict, stated: dict, above: tuple[str, ...] = 
         else:
             merged[key] = value
     return merged
-
-
-def find_component(layout: ComponentLayout, name: str) -> ComponentLayout | None:
-    """Returns the part of a layout belonging to the named component, wherever it sits in it.
-
-    A component is looked for at any depth, since a tree groups its components as the application runs them
-    rather than as a reader asks about them: a component that takes its turn on a range of cores shared with
-    others sits under that range, not beside the components running concurrently with it.
-
-    Args:
-        layout (ComponentLayout): Layout to look in, itself included.
-        name (str): Name of the component to look for.
-
-    Returns:
-        ComponentLayout | None: The layout of that component, or None if it holds no such component.
-    """
-    if layout.name == name:
-        return layout
-    for sub_layout in layout.sub_layouts:
-        found = find_component(sub_layout, name)
-        if found is not None:
-            return found
-    return None
-
-
-def component_cores(name: str) -> ExperimentCoordinate:
-    """Returns the coordinate that is the number of cores a layout gives the named component.
-
-    The component is looked for at any depth of the layout, as `find_component` looks for it, and the coordinate is
-    named `"<name> cores"`.
-
-    Args:
-        name (str): Name of the component, as the layout names it.
-
-    Returns:
-        ExperimentCoordinate: The coordinate. Its value raises `ValueError` for a layout that holds no such
-            component.
-    """
-
-    def cores(layout: ComponentLayout) -> int:
-        found = find_component(layout, name)
-        if found is None:
-            raise ValueError(f"The layout holds no component '{name}'. It holds {sorted(_component_names(layout))}.")
-        return found.n_cores
-
-    return ExperimentCoordinate(f"{name} cores", cores)
 
 
 def _coordinate_name(coordinate: ExperimentCoordinate | str) -> str:
@@ -277,15 +224,6 @@ def _note_shared_core_counts(component: str, cores: dict[str, int]) -> None:
             )
 
 
-def _component_names(layout: ComponentLayout) -> list[str]:
-    """Returns the name of every component in a layout, itself included, for saying what it does hold."""
-
-    names = [layout.name]
-    for sub_layout in layout.sub_layouts:
-        names.extend(_component_names(sub_layout))
-    return names
-
-
 class ProfilingManager(ABC, Generic[AppT]):
     """Abstract base class to handle profiling data and workflows.
 
@@ -308,8 +246,10 @@ class ProfilingManager(ABC, Generic[AppT]):
     and the application reads what its own input files say.
 
     Args:
-        work_dir (Path): Working directory where profiling experiments will be generated and run.
-        archive_dir (Path): Directory where completed experiments will be archived.
+        work_dir (Path | str): Working directory where profiling experiments will be generated and run. A `~`
+            is expanded to the home directory.
+        archive_dir (Path | str): Directory where completed experiments will be archived. A `~` is expanded
+            to the home directory.
         application (AppT): The application being profiled, which says how it is parallelised, what it
             writes and how a layout is realised in its own input files.
         control (ControlSource | None): Where the control every experiment perturbs comes from.
@@ -339,14 +279,14 @@ class ProfilingManager(ABC, Generic[AppT]):
 
     def __init__(
         self,
-        work_dir: Path,
-        archive_dir: Path,
+        work_dir: Path | str,
+        archive_dir: Path | str,
         application: AppT,
         control: ControlSource | None = None,
     ):
         super().__init__()
-        self.work_dir = work_dir
-        self.archive_dir = archive_dir
+        self.work_dir = Path(work_dir).expanduser()
+        self.archive_dir = Path(archive_dir).expanduser()
         self._application = application
         self._control = control
         self.experiments = {}
@@ -539,7 +479,7 @@ class ProfilingManager(ABC, Generic[AppT]):
             {
                 "when": datetime.now(UTC).isoformat(timespec="seconds"),
                 "call": call,
-                "access_profiling_version": _package_version(),
+                "access_profiling_version": _installed_version(_DISTRIBUTION) or "unknown",
                 "manager": type(self).__name__,
                 "application": {"class": type(self.application).__name__, "name": self.application.name},
                 "control": self.control.provenance() if generated and self.control is not None else None,
@@ -1252,7 +1192,7 @@ class ProfilingManager(ABC, Generic[AppT]):
         if study_file.is_file():
             shutil.copyfile(study_file, self.archive_dir / STUDY_FILENAME)
 
-    def add_experiment_from_directory(self, name: str, path: Path, labels: dict | None = None) -> None:
+    def add_experiment_from_directory(self, name: str, path: Path | str, labels: dict | None = None) -> None:
         """Adds an existing experiment from the specified directory.
 
         Note that the directory must already exist on disk and be inside the working directory. Also, the experiment
@@ -1264,7 +1204,8 @@ class ProfilingManager(ABC, Generic[AppT]):
         Args:
             name (str): Name of the experiment: the name of a single directory, other than one of the form
                 `exp-<digits>`, which is what generated experiments are named.
-            path (Path): Path to the experiment directory.
+            path (Path | str): Path to the experiment directory, absolute or relative to the working directory. A
+                `~` is expanded to the home directory.
             labels (dict | None): The study's own keys and values for this experiment, as JSON values. None (the
                 default) gives it none.
 
@@ -1274,6 +1215,7 @@ class ProfilingManager(ABC, Generic[AppT]):
                 directory, or if the labels are not JSON values. Nothing is added when it is raised.
         """
         self._refuse_added_name(name)
+        path = Path(path).expanduser()
         if not path.is_absolute():
             path = self.work_dir / path
         if not path.is_dir():
@@ -1378,6 +1320,34 @@ class ProfilingManager(ABC, Generic[AppT]):
             self.data.pop(name, None)
         self._log("delete_experiments", names_to_delete)
 
+    @staticmethod
+    def _parse_optional(log: ProfilingLog) -> xr.Dataset | None:
+        """Parses an optional log, or says why it was skipped.
+
+        Args:
+            log (ProfilingLog): The log, which a run need not have written.
+
+        Returns:
+            xr.Dataset | None: The parsed log, or None if it was skipped.
+        """
+        try:
+            return log.parse()
+        except FileNotFoundError:
+            logger.info(f"Optional profiling log '{log.filepath}' not found. Skipping.")
+        except ValueError as e:
+            # A parser raises ValueError on a log it cannot read. An optional log is often one in another format: a
+            # Rose suite hands every parser the log of every task, and a run may be configured not to write the timers
+            # its log holds. It can also be one in the parser's format that it can only partly read, which the
+            # ValueError does not tell apart, so the message names what the parser said rather than a cause.
+            logger.info(f"Optional profiling log '{log.filepath}' could not be read by its parser ({e}). Skipping.")
+        except Exception as e:
+            # A warning, unlike a log that is not there or that its parser cannot read: the parser failed in a way it
+            # does not mean to, which is one to look into before the log is missed from a plot.
+            logger.warning(
+                f"Failed to parse optional profiling log '{log.filepath}' with exception:\n    {e}\nSkipping."
+            )
+        return None
+
     def parse_profiling_data(self):
         """Parses profiling data from the experiments.
 
@@ -1403,22 +1373,10 @@ class ProfilingManager(ABC, Generic[AppT]):
                         datasets: dict[int, xr.Dataset] = {}
                         for run, log in run_logs.items():
                             logger.info(f"Parsing {log_name} profiling log for run {run}: {log.filepath}. ")
-                            if log.optional:
-                                try:
-                                    datasets[run] = log.parse()
-                                except FileNotFoundError:
-                                    logger.info(f"Optional profiling log '{log.filepath}' not found. Skipping.")
-                                    continue
-                                except Exception as e:
-                                    # might be useful to make this a warning instead of info to help catch parse
-                                    # failures for logs that should've succeeded.
-                                    logger.info(
-                                        f"Failed to parse optional profiling log '{log.filepath}' with exception:\n"
-                                        f"    {e}\nSkipping."
-                                    )
-                                    continue
-                            else:
-                                datasets[run] = log.parse()
+                            dataset = self._parse_optional(log) if log.optional else log.parse()
+                            if dataset is None:
+                                continue
+                            datasets[run] = dataset
                             logger.info(" Done.")
                         # A single run is stored as is; several runs are concatenated along a new 'run' dimension.
                         if len(datasets) == 1:
