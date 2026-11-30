@@ -39,7 +39,8 @@ Each kind of study starts with one call:
 | A comparison of experiments that were run some other way | `add_experiment_from_directory`, or `add_rose_experiment` for a Rose suite |
 | The variability from one run to the next | Any of the above, run with `run_experiments(nruns=3)` with Payu |
 
-For ACCESS-OM3, `block_size_choices` makes the choices of a study of CICE6's block size.
+For ACCESS-OM3, `block_size_choices` makes the choices of a study of CICE6's block size. The cells below are those of
+a scaling study, and the cell that parses the results says what the other kinds of study change in it.
 
 ## The cells, in order
 
@@ -146,6 +147,17 @@ results = manager.parse_profiling_data()
 best = results.select_best_experiments(by=whole)
 best.table([whole, ocean, sea_ice], "ncpus")
 ```
+
+This cell keeps one experiment of each size, so a study of another kind changes it:
+
+- A study that varied a setting keeps the fastest experiment of each size and each value of its label, with
+  `per=["ncpus", "dt"]` for a label `"dt"`. Without `per`, the selection keeps one experiment of each size, whatever
+  its value, and the comparison is lost. The table then gives each value columns of its own, with `columns="dt"`, and
+  the plots draw a line for each value, with `series="dt"`.
+- A comparison of configurations groups the experiments by the label of its choices in the same way.
+- A study whose experiments ran several times reduces their runs first, since the tables and the plots refuse more
+  than one run of an experiment. `select_best_run` keeps the fastest run of each experiment, by one region. The page
+  on run-to-run variability of the user guide shows the other ways, `aggregate_runs` and `split_runs`.
 
 Each plot is then a cell of its own. The scaling plot draws the speedup and the efficiency of the whole model:
 

@@ -5,7 +5,7 @@ organised: the general modules first, and then those implementing them for the A
 
 | Page | Modules | What they cover |
 |---|---|---|
-| [Managers](managers.md) | `manager`, `versions` | Generating, running, archiving and analysing experiments, whatever the workflow engine, and the versions a study runs with |
+| [Managers](managers.md) | `manager`, `versions`, `__main__` | Generating, running, archiving and analysing experiments, whatever the workflow engine, the versions a study runs with, and the guide to writing a notebook |
 | [Applications](applications.md) | `application` | What a study profiles, and the logs it writes |
 | [Control sources](control.md) | `control` | Where the control configuration comes from |
 | [Experiments](experiments.md) | `experiment` | Experiments, their statuses and their logs, configuration choices, and plans |

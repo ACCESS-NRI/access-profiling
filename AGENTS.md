@@ -137,9 +137,10 @@ blocks, one page per concept. A new module needs a block on the right page and a
 **The guide to writing a notebook** is `guide.md`, package data that `python -m access.profiling guide` prints, so that
 an agent reads the version installed. The page `user-guide/writing-a-notebook.md` includes the file whole, with
 include-markdown, so the guide has no links but absolute ones. `test_guide.py` runs its code cells in order, with the
-engine faked and the analysis cells on real results made from the layouts of the guide's plan, and checks every API name
-its prose gives in backticks. A change to a name, a method, an argument, a component or a region that the guide uses
-therefore fails there: update the guide with the change.
+engine faked and the runs of the guide's plan written as Payu leaves them, which the real parsing reads, and shows the
+last value of each cell as a notebook does. It also checks every API name the guide's prose gives in backticks. A change
+to a name, a method, an argument, a component, a log or a region that the guide uses therefore fails there: update the
+guide with the change.
 
 ## Invariants
 

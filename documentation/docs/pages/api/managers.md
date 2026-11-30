@@ -13,3 +13,8 @@ A notebook usually starts by printing the versions of the packages it runs with,
 [`show_versions`][access.profiling.versions.show_versions] does.
 
 ::: access.profiling.versions
+
+The guide to writing a study notebook ships with the package, and `python -m access.profiling guide` prints it, which
+the module below does.
+
+::: access.profiling.__main__
