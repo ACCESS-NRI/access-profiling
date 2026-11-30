@@ -163,6 +163,23 @@ def _coordinate_name(coordinate: ExperimentCoordinate | str) -> str:
     return coordinate if isinstance(coordinate, str) else coordinate.name
 
 
+def _value_key(value: Hashable) -> Hashable:
+    """Returns what a value of a coordinate is compared by, wherever experiments are selected, ranked or shown.
+
+    A value is compared as Python compares it, but for a boolean, which is never equal to a number. Labels are
+    written by hand and read back from JSON, so one setting can come back as 900 in one experiment and 900.0 in
+    another, and the two are one value. True and 1 are equal in Python too, but a flag and a count are not one
+    setting.
+
+    Args:
+        value (Hashable): A value of a coordinate.
+
+    Returns:
+        Hashable: What the value is compared by: equal for 900 and 900.0, different for True and 1.
+    """
+    return (isinstance(value, bool), value)
+
+
 def _refuse_values_besides_regions(metric: ProfilingMetric, dims: Iterable[Hashable], holder: str) -> None:
     """Refuses a metric with more than one value for each experiment and region, as data for each PE has.
 
@@ -540,6 +557,9 @@ class ProfilingResults:
         refused as well, saying why where the experiment was not parsed, so that a plot is never drawn without an
         experiment it was asked for.
 
+        A value selects the experiments with any value Python finds equal to it, but for a boolean, which is never
+        equal to a number: 900 selects an experiment labelled 900.0, and 1 does not select one labelled True.
+
         Args:
             coordinate (ExperimentCoordinate | str): The key of a label, a quantity of the layout, "ncpus" or
                 "experiment".
@@ -576,7 +596,10 @@ class ProfilingResults:
                     f"None of the experiments {exp_names} has a label '{coordinate}'. Their labels are {keys}."
                 )
             exp_names = labelled
-        return self._only(exp_name for exp_name in exp_names if self._coordinate_value(exp_name, coordinate) in values)
+        keys = {_value_key(value) for value in values}
+        return self._only(
+            exp_name for exp_name in exp_names if _value_key(self._coordinate_value(exp_name, coordinate)) in keys
+        )
 
     def _refuse_names_not_held(self, names: Sequence[Hashable]) -> None:
         """Refuses the names of experiments these results do not hold, saying why for those that were not parsed.
@@ -621,9 +644,9 @@ class ProfilingResults:
         Experiments are grouped by the number of CPUs they occupied, which is what parse_ncpus reports, so two
         layouts that fill the same compute nodes compete with each other even when they hand different numbers of
         cores to the application's components. A study that also varied a setting keeps the best experiment for
-        each number of CPUs and each value of the setting, with `per=["ncpus", "<label>"]`. Values of different
-        types are different values, even where Python finds them equal: experiments labelled True, 1 and 1.0 are
-        three groups, as plot_metric draws them as three lines.
+        each number of CPUs and each value of the setting, with `per=["ncpus", "<label>"]`. Values that Python finds
+        equal are one value, but for a boolean, which is never equal to a number: experiments labelled 900 and 900.0
+        are one group, and experiments labelled True and 1 are two.
 
         If two experiments of the same group have exactly the same value, the first one is kept and a warning is
         logged.
@@ -655,7 +678,7 @@ class ProfilingResults:
             _refuse_values_besides_regions(metric, ds[metric].dims, "a ranking has places")
             value = float(ds[metric].isel(region=0).pint.dequantify().values)
             values = [self._coordinate_value(exp_name, coordinate) for coordinate in coordinates]
-            key = tuple((type(item), item) for item in values)
+            key = tuple(_value_key(item) for item in values)
             incumbent = best.get(key)
             # A NaN, which a region missing from the run select_best_run kept gives, ranks after every number, as
             # plot_metric passes over it.
@@ -1004,15 +1027,16 @@ class ProfilingResults:
 
         # One value at a time, and put together by xarray: a value that is itself a sequence, such as a process
         # grid, stays one value, and values of different kinds are kept as they are instead of becoming strings.
-        return gathered.assign_coords(
-            {
-                name: xr.Variable.concat(
-                    [xr.Variable((), self._coordinate_value(exp_name, coordinate)) for exp_name in exp_names],
-                    dim="experiment",
-                )
-                for name, coordinate in added
-            }
-        )
+        # numpy would still make a boolean beside a number a number, showing True as 1, so those are kept as objects.
+        coordinates = {}
+        for name, coordinate in added:
+            values = [self._coordinate_value(exp_name, coordinate) for exp_name in exp_names]
+            as_objects = len({isinstance(value, bool) for value in values}) > 1
+            coordinates[name] = xr.Variable.concat(
+                [xr.Variable((), value).astype(object) if as_objects else xr.Variable((), value) for value in values],
+                dim="experiment",
+            )
+        return gathered.assign_coords(coordinates)
 
     def table(
         self,
@@ -1030,6 +1054,10 @@ class ProfilingResults:
         `columns`, one for each value of that coordinate within each region, in the order the experiments give the
         values, as plot_metric() orders its series. A cell no experiment has values for is left empty.
 
+        Values that Python finds equal, such as 900 and 900.0, are one row or one column. A boolean is never equal
+        to a number, but pandas, which makes the table, would put True and 1 in one row, so a coordinate with a
+        boolean and a number equal to it is refused.
+
         A table holds numbers rather than quantities, so the values are in the units of the metric, which the
         table states in its `attrs`, under "units".
 
@@ -1045,15 +1073,24 @@ class ProfilingResults:
             pd.DataFrame: The table.
 
         Raises:
-            ValueError: If two regions have the same label, since each region has a column of its own, if two
-                experiments have the same values of `index` and `columns`, since a cell holds one value, if the
-                metric has more than one value for each experiment and region, or for any of the reasons gather()
-                raises.
+            ValueError: If two regions have the same label, since each region has a column of its own, if a
+                coordinate has a boolean and a number equal to it, such as True and 1, if two experiments have the
+                same values of `index` and `columns`, since a cell holds one value, if the metric has more than one
+                value for each experiment and region, or for any of the reasons gather() raises.
         """
         listed = _region_list(regions)
         coords = [index] if columns is None else [index, columns]
         names = [_coordinate_name(coordinate) for coordinate in coords]
         gathered = self._gather(listed, coords, metric)
+        for name in names:
+            seen: dict[Hashable, Hashable] = {}
+            for value in gathered[name].values.tolist():
+                first = seen.setdefault(value, value)
+                if _value_key(first) != _value_key(value):
+                    raise ValueError(
+                        f"The values {first!r} and {value!r} of '{name}' are a boolean and a number, which a table "
+                        "cannot keep apart. Give every experiment a value of the same type."
+                    )
         values = gathered[metric].pint.dequantify()
         _refuse_values_besides_regions(metric, values.dims, "a table has cells")
 
@@ -1177,7 +1214,9 @@ class ProfilingResults:
 
         The bars of an experiment are named after it, unless `experiment_relabel_map` names them otherwise or
         `label` names them by a coordinate. A coordinate names them as `"<name> <value>"`, as plot_metric() names
-        its series, and so needs a value of its own for every experiment plotted.
+        its series, and so needs a value of its own for every experiment plotted. Values that Python finds equal are
+        one value, but for a boolean, which is never equal to a number: 900 and 900.0 are refused as one value, and
+        True and 1 name bars of their own.
 
         Args:
             regions (Region | Sequence[Region]): Regions to plot. Each region becomes one position on the x-axis,
@@ -1209,8 +1248,11 @@ class ProfilingResults:
         if label is not None:
             name = _coordinate_name(label)
             named: dict[str, list[str]] = {}
+            seen: dict[Hashable, Hashable] = {}
             for exp_name in exp_names:
-                named.setdefault(f"{name} {self._coordinate_value(exp_name, label)}", []).append(exp_name)
+                value = self._coordinate_value(exp_name, label)
+                value = seen.setdefault(_value_key(value), value)
+                named.setdefault(f"{name} {value}", []).append(exp_name)
             shared = {bars: names for bars, names in named.items() if len(names) > 1}
             if shared:
                 clashes = "; ".join(f"{names} would all be '{bars}'" for bars, names in shared.items())
@@ -1239,8 +1281,8 @@ class ProfilingResults:
         Says, at INFO, which experiments share a point: the fastest of them is what gets plotted, and a reader
         of the figure should be told that the point is the best of several.
 
-        A line is told apart from the others by its label, so the series are keyed by the text their values are
-        shown as. The values 1, 1.0 and True are equal in Python, but are shown as three lines. Two values shown
+        Each value of the series is one line, compared by `_value_key`, so 900 and 900.0 are one line and True and 1
+        are two. A line is shown under whichever of its values comes first. Two values that differ but are shown
         alike, such as 1 and "1", are refused, since their lines could not be told apart.
 
         Args:
@@ -1251,14 +1293,15 @@ class ProfilingResults:
 
         Returns:
             dict[str | None, dict[Real, list[str]]]: The experiments at each point, keyed by the value of the
-                series as it is shown, in the order the experiments give them, and then by the value of x. Without
-                a series, the one key is None.
+                series as its line is shown, in the order the experiments give them, and then by the value of x.
+                Without a series, the one key is None.
 
         Raises:
             ValueError: If a coordinate cannot be read for an experiment, if a value of x is not a number or is a
                 boolean, or if two values of the series are shown alike.
         """
         points: dict[str | None, dict[Real, list[str]]] = {}
+        seen: dict[Hashable, Hashable] = {}
         shown: dict[str, Hashable] = {}
         for exp_name in exp_names:
             x_value = self._coordinate_value(exp_name, x)
@@ -1272,9 +1315,10 @@ class ProfilingResults:
             key = None
             if series is not None:
                 series_value = self._coordinate_value(exp_name, series)
+                series_value = seen.setdefault(_value_key(series_value), series_value)
                 key = str(series_value)
                 first = shown.setdefault(key, series_value)
-                if (type(first), first) != (type(series_value), series_value):
+                if _value_key(first) != _value_key(series_value):
                     raise ValueError(
                         f"The values {first!r} and {series_value!r} of '{_coordinate_name(series)}' are both shown as "
                         f"'{key}', so their lines could not be told apart. Give every experiment a value of the same "
@@ -1314,9 +1358,10 @@ class ProfilingResults:
 
         Each region is one line. With `series`, the experiments are first divided by the value of another
         coordinate, and each region has one line for each value, in the order the experiments give the values.
-        A line is labelled with its region, followed by the name and the value of the series. The values are told
-        apart as they are shown, so 1 and 1.0 are two lines, and two values shown alike, such as 1 and "1", are
-        refused.
+        A line is labelled with its region, followed by the name and the value of the series. Values that Python
+        finds equal are one line, but for a boolean, which is never equal to a number: 900 and 900.0 are one line,
+        shown under whichever comes first, and True and 1 are two. Two values that differ but are shown alike, such
+        as 1 and "1", are refused.
 
         Where several experiments share both the value of `x` and the value of `series`, the fastest of them is
         what is plotted, and they are reported at INFO. The fastest is taken region by region, as
