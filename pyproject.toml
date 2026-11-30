@@ -23,8 +23,9 @@ dependencies = [
     "pint-xarray",
     "matplotlib",
     "access-config-utils>=0.6",
-    "experiment-generator>=0.10.2",
+    "experiment-generator>=0.10.2,<1",  # 1.0.0 is an older release, without PRESERVE
     "experiment-runner>=0.3.2",
+    "ruamel.yaml",
     "payu", # Extra dependency of experiment-runner, not handled correctly in conda
 ]
 
