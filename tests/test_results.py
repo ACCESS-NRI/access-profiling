@@ -362,6 +362,7 @@ def test_scaling_data_duplicate_ncpus_raises_value_error(layout_scaling_data):
     message = str(exc_info.value)
     assert "[2]" in message
     assert "select_best_experiments" in message
+    assert "To draw one curve for each value of a setting the study varied, pass it as series=." in message
 
 
 def runs_of(values):
@@ -2104,6 +2105,22 @@ class TestScalingSeries:
             ".*per=\\['ncpus', 'blocks'\\]",
         ):
             study.plot_scaling_data(Region("component", "Region 1"), series="blocks", metric=tavg)
+
+    def test_a_region_asked_for_is_settled_before_the_series(self):
+        """A region the results hold nothing for is the plainer thing to be told, as plot_metric tells it first."""
+        study = self.study_of_two_settings()
+        study.experiments["exp-0004"].labels = {}
+
+        with pytest.raises(ValueError, match="Region 9"):
+            study.plot_scaling_data(Region("component", "Region 9"), series="blocks", metric=tavg)
+
+    def test_a_metric_with_more_than_one_value_for_each_region(self):
+        """As data for each PE has, rather than a TypeError from the table of timings."""
+        study = self.study_of_two_settings()
+        add_per_pe_log(study)
+
+        with pytest.raises(ValueError, match="has the dimensions \\['pe'\\] .* more values than a scaling plot has"):
+            study.plot_scaling_data(Region("per_pe", "Region 1"), series="blocks", metric=tavg)
 
     def test_the_hint_for_a_quantity_of_the_layout_works(self):
         """per= reads a string as the key of a label, so the hint names the coordinate itself, which works."""

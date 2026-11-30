@@ -74,8 +74,8 @@ def plot_scaling_metrics(
 
     Each dataset is a series of its own, such as the experiments of one setting of a study that varied one: its
     speedup and its efficiency are relative to its own smallest value of xcoordinate, and its ideal speedup starts
-    there. The table has a column for every value of xcoordinate that any of the datasets has, and leaves a cell
-    empty where a dataset has no value there.
+    there and runs over its own values. The table has a column for every value of xcoordinate that any of the
+    datasets has, and leaves a cell empty where a dataset has no value there.
 
     The figure is made with pyplot and shown by nothing here, as the other plots of this package are not.
 
@@ -92,10 +92,39 @@ def plot_scaling_metrics(
             the same figure.
 
     Raises:
-        ValueError: If the metric is not a time, or if first_col_fraction is not between 0.0 (inclusive) and 1.0
-            (exclusive).
+        ValueError: If the metric is not a time, if a dataset has one value of xcoordinate more than once, or if
+            first_col_fraction is not between 0.0 (inclusive) and 1.0 (exclusive).
         IndexError: If stats is empty.
     """
+
+    # The units of the table's title are those of the first dataset, which every dataset of one metric shares.
+    reference = stats[0]
+
+    # Every value any dataset has, so that the table has a column for each and the ideal efficiency spans them all.
+    x_values = sorted({x for stat in stats for x in stat[xcoordinate].values.tolist()})
+
+    # Everything is worked out and checked before the figure is made, so that an error leaves no empty figure for a
+    # notebook to show: the speedup and the efficiency of each dataset, the table of raw timings and its widths.
+    tbl = [[xlabel if xlabel is not None else xcoordinate] + x_values]  # first row
+    curves = []
+    # The last value of the series that start at each value, so that an ideal line runs no further than they do.
+    ends: dict[float, float] = {}
+    for stat in stats:
+        xs = stat[xcoordinate].values.tolist()
+        if repeated := sorted({x for x in xs if xs.count(x) > 1}):
+            raise ValueError(
+                f"A dataset has the values {repeated} of '{xcoordinate}' more than once, so each of its timings could "
+                "not have a column of the table. Give each dataset one value of each."
+            )
+        curves.append((parallel_speedup(stat, metric, xcoordinate), parallel_efficiency(stat, metric, xcoordinate)))
+        ends[min(xs)] = max(ends.get(min(xs), max(xs)), max(xs))
+        for region in stat.region.values:
+            # By value rather than by position, so that a dataset without some of the values leaves their cells
+            # empty instead of moving its timings under the wrong heading.
+            values = stat[metric].sel(region=region).pint.dequantify()
+            timings = dict(zip(xs, values.values.tolist(), strict=True))
+            tbl.append([region] + [f"{timings[x]:.2f}" if x in timings else "" for x in x_values])
+    col_widths = calculate_column_widths(tbl, first_col_fraction)
 
     # setup plots
     fig = plt.figure(figsize=(15, 6))
@@ -104,26 +133,12 @@ def plot_scaling_metrics(
     ax1, ax2 = fig.add_subplot(gs[0, 0]), fig.add_subplot(gs[0, 1])
     ax_tbl = fig.add_subplot(gs[1, :])
 
-    # The units of the table's title are those of the first dataset, which every dataset of one metric shares.
-    reference = stats[0]
-
-    # Every value any dataset has, so that the table has a column for each and the ideal efficiency spans them all.
-    x_values = sorted({x for stat in stats for x in stat[xcoordinate].values.tolist()})
-
     # The ceiling spans every dataset, so it is set once rather than per dataset. Resetting it inside the
     # loop would fit the axis to the last dataset alone and clip the curves of all the others - which is
     # the very silent dropping the dequantify below exists to prevent.
     max_eff = 100
 
-    # add table of raw timings
-    tbl = [[xlabel if xlabel is not None else xcoordinate] + x_values]  # first row
-    starts = []
-    for stat in stats:
-        # calculate efficiency and speedup
-        efficiency = parallel_efficiency(stat, metric, xcoordinate)
-        speedup = parallel_speedup(stat, metric, xcoordinate)
-        starts.append(stat[xcoordinate].values.min())
-
+    for stat, (speedup, efficiency) in zip(stats, curves, strict=True):
         # plots speedup and efficiency on their respective axes. Regions are selected by name, whichever order
         # the dimensions of the data come in.
         for region in stat.region.values:
@@ -134,15 +149,10 @@ def plot_scaling_metrics(
             # than its percent magnitude, so dequantify first or values above 100% get silently dropped.
             max_eff = max(max_eff, float(efficiency.sel(region=region).max().pint.dequantify()))
 
-            # By value rather than by position, so that a dataset without some of the values leaves their cells
-            # empty instead of moving its timings under the wrong heading.
-            values = stat[metric].sel(region=region).pint.dequantify()
-            timings = dict(zip(stat[xcoordinate].values.tolist(), values.values.tolist(), strict=True))
-            tbl.append([region] + [f"{timings[x]:.2f}" if x in timings else "" for x in x_values])
-
-    # ideal speedup/scaling: one line from each point a series starts at, since each is relative to its own start.
-    for index, start in enumerate(sorted(set(starts))):
-        later = [x for x in x_values if x >= start]
+    # ideal speedup/scaling: one line from each point a series starts at, since each is relative to its own start,
+    # running over the values of those series. One running further would stretch the axis past every curve.
+    for index, start in enumerate(sorted(ends)):
+        later = [x for x in x_values if start <= x <= ends[start]]
         ax1.plot(later, [x / start for x in later], "k:", label="ideal" if index == 0 else None)
     ax2.plot(x_values, [100] * len(x_values), "k:", label="ideal")
 
@@ -161,7 +171,7 @@ def plot_scaling_metrics(
         tbl,
         bbox=Bbox.from_bounds(0.05, 0, 0.9, 1),
         cellLoc="center",
-        colWidths=calculate_column_widths(tbl, first_col_fraction),
+        colWidths=col_widths,
     )
     ax_tbl.set_title(f"Timings ({reference[metric].pint.units})")
     for i in range(len(tbl[0])):

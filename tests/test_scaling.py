@@ -280,7 +280,7 @@ class TestSeriesOfDifferentSizes:
     """Each dataset is a series of its own, which need not have the sizes of the others."""
 
     @staticmethod
-    def dataset(cores: list[int], times: list[float], region: str) -> xr.Dataset:
+    def dataset(cores, times, region):
         return xr.Dataset(
             data_vars={tavg: xr.DataArray([[t] for t in times], dims=["ncpus", "region"]).pint.quantify("seconds")},
             coords={"region": [region], "ncpus": cores},
@@ -303,8 +303,19 @@ class TestSeriesOfDifferentSizes:
         speedup, _ = plot_scaling_metrics(stats=[first, second], metric=tavg)
 
         ideals = [list(line.get_xydata().tolist()) for line in speedup.get_lines() if line.get_linestyle() == ":"]
-        assert ideals == [[[1, 1.0], [2, 2.0], [4, 4.0]], [[2, 1.0], [4, 2.0]]]
+        assert ideals == [[[1, 1.0], [2, 2.0]], [[2, 1.0], [4, 2.0]]]
         assert legend_labels(speedup).count("ideal") == 1
+
+    def test_an_ideal_runs_over_the_sizes_of_its_own_series(self):
+        """One running on to the sizes of a later series would stretch the axis far past every curve."""
+        small = self.dataset([48, 96, 192], [100.0, 55.0, 30.0], "small")
+        large = self.dataset([960, 1920, 3840], [100.0, 55.0, 30.0], "large")
+
+        speedup, _ = plot_scaling_metrics(stats=[small, large], metric=tavg)
+
+        ideals = [line.get_xdata().tolist() for line in speedup.get_lines() if line.get_linestyle() == ":"]
+        assert ideals == [[48, 96, 192], [960, 1920, 3840]]
+        assert speedup.get_ylim()[1] < 5, "the axis fits the curves, whose speedup is at most 4"
 
     def test_the_table_has_every_size_and_leaves_the_others_empty(self):
         first = self.dataset([1, 2], [100.0, 50.0], "first")
@@ -315,6 +326,36 @@ class TestSeriesOfDifferentSizes:
         cells = speedup.figure.axes[2].tables[0].get_celld()
         rows = [[cells[(row, column)].get_text().get_text() for column in range(4)] for row in range(3)]
         assert rows == [["ncpus", "1", "2", "4"], ["first", "100.00", "50.00", ""], ["second", "", "80.00", "40.00"]]
+
+
+class TestCheckedBeforeTheFigure:
+    """Everything is checked before the figure is made: a notebook shows every open figure, an empty one too."""
+
+    def test_a_metric_that_is_not_a_time(self, simple_scaling_data):
+        before = plt.get_fignums()
+
+        with pytest.raises(ValueError, match="Metric units must be time"):
+            plot_scaling_metrics(stats=[simple_scaling_data], metric=count)
+
+        assert plt.get_fignums() == before
+
+    def test_a_dataset_with_one_value_twice(self):
+        """The table would have one column for the value, and drop one of its timings without a word."""
+        twice = TestSeriesOfDifferentSizes.dataset([1, 2, 2], [100.0, 50.0, 60.0], "twice")
+        before = plt.get_fignums()
+
+        with pytest.raises(ValueError, match="A dataset has the values \\[2\\] of 'ncpus' more than once"):
+            plot_scaling_metrics(stats=[twice], metric=tavg)
+
+        assert plt.get_fignums() == before
+
+    def test_a_fraction_of_the_table_out_of_range(self, simple_scaling_data):
+        before = plt.get_fignums()
+
+        with pytest.raises(ValueError, match="first_col_fraction must be between 0 and 1"):
+            plot_scaling_metrics(stats=[simple_scaling_data], metric=tavg, first_col_fraction=1.5)
+
+        assert plt.get_fignums() == before
 
 
 @pytest.fixture()

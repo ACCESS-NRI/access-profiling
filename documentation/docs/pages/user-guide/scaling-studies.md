@@ -88,10 +88,10 @@ the time steps of the previous section:
 speedup, efficiency = best_per_dt.plot_scaling_data(regions[0], series="dt")
 ```
 
-Each curve is labelled with its region and its value of the setting, such as `Whole model, dt 900`. Its speedup and
-its efficiency are relative to the smallest number of CPUs of its own experiments, and the table beneath has a column
-for every number of CPUs that any of them ran on. The experiments of one value must still have a number of CPUs
-each, which `per` gives.
+Each curve is labelled with its region and its value of the setting, such as `Whole model, dt 900`. Its speedup and its
+efficiency are relative to the smallest number of CPUs of its own experiments. Its dotted ideal line starts there too,
+and ends at the largest number of CPUs of its experiments. The table beneath has a column for every number of CPUs that
+any of them ran on. Each value must still have only one experiment for each number of CPUs, which `per` gives.
 
 ## Scaling against each component's cores
 
