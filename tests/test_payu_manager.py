@@ -1940,7 +1940,7 @@ class TestNumberedExperiments:
         self.generate(manager)
         first = manager.experiments["exp-0001"]
         manager.experiments["exp-0001"] = ProfilingExperiment(first.path, changes={})
-        manager.experiments["exp-0001"].layout = first.layout  # as ProfilingManager._layout() keeps it
+        manager.experiments["exp-0001"].layout = first.layout  # as parse_profiling_data keeps what _read_layout reads
 
         self.generate(manager)
 

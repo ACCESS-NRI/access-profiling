@@ -1342,9 +1342,10 @@ class ProfilingManager(ABC, Generic[AppT]):
             try:
                 experiment.ncpus = self.parse_ncpus(exp_path, run_path)
             # Whatever the reader raises: a Rose or a YAML parser raises errors of its own, and one experiment whose
-            # count cannot be read stops no other analysis, the reason being raised by the reader that needs it.
+            # count cannot be read stops no other analysis, the reason being raised by the reader that needs it. The
+            # reason names the type of the error, which its message alone, such as a KeyError's quoted key, may not.
             except Exception as error:
-                return str(error)
+                return f"{type(error).__name__}: {error}"
         return None
 
     def _read_layout(self, experiment: ProfilingExperiment, exp_path: Path, run_path: Path | None) -> str | None:
@@ -1368,7 +1369,7 @@ class ProfilingManager(ABC, Generic[AppT]):
                 experiment.layout = self._parse_layout(exp_path, run_path)
             # Whatever the reader raises, as for the count of CPUs.
             except Exception as error:
-                return str(error)
+                return f"{type(error).__name__}: {error}"
         return None
 
     def _ncpus(self, exp_name: str) -> int:

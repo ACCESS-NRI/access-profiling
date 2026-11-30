@@ -823,7 +823,7 @@ class TestRecord:
     def test_a_layout_read_back_is_not_recorded(self, tmp_path):
         """It is not what identifies the experiment, and says less than a layout the experiment was given."""
         experiment = ProfilingExperiment(tmp_path / "expt")
-        experiment.layout = recorded_layout()  # as ProfilingManager._layout() keeps what it reads back
+        experiment.layout = recorded_layout()  # as parse_profiling_data keeps what _read_layout reads back
 
         assert not experiment.layout_given
         assert experiment.record(tmp_path)["layout"] is None
