@@ -47,8 +47,8 @@ number of CPUs and each value of the setting with `per`:
 best_per_dt = results.select_best_experiments(by=regions[0], per=["ncpus", "dt"])
 ```
 
-Values of different types are different values here, even where Python finds them equal. This means that experiments
-labelled `1` and `1.0` each keep their fastest, as a plot draws them as two lines.
+Values that Python finds equal, such as `900` and `900.0`, are one value here, as they are in every selection, table
+and plot. A boolean is never equal to a number, so experiments labelled `True` and `1` each keep their fastest.
 
 The scaling plot then draws one curve for each region and each time step, with `series`, as the next section shows.
 

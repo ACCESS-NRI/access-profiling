@@ -180,11 +180,16 @@ blocks, one page per concept. A new module needs a block on the right page and a
   which `split_runs` gives (`RESERVED_LABELS` in `experiment.py`, refused where labels are given).
   `_coordinate_value` is the one place that reads either, and the one place that can name the experiment in an
   error, since a coordinate is handed a layout and nothing else.
-- **`gather` puts a coordinate together one value at a time**, with `xr.Variable.concat` over 0-d variables. This
-  keeps a value that is a sequence, such as a process grid, as one value, and keeps values of different kinds as
-  they are. One array made from the list would spread the first and turn the second into strings.
-- **`plot_metric` takes numbers along x, and anything hashable as a series.** A boolean is not a number there, and
-  the series are keyed by the text of their values, so that `1`, `True` and `1.0` are three lines, and two values
+- **`gather` puts a coordinate together one value at a time**, with `xr.Variable.concat` over 0-d variables. This keeps
+  a value that is a sequence, such as a process grid, as one value, and keeps values of different kinds as they are. One
+  array made from the list would spread the first and turn the second into strings. A boolean beside a number is kept as
+  an object, since numpy would make it a number, and a table would show `True` as `1`.
+- **The values of a coordinate are compared by `_value_key`, everywhere**: as Python compares them, so that `900` and
+  `900.0` are one value, but for a boolean, which is never equal to a number. A selection, a ranking, a line and a bar
+  compare them so. A table is made by pandas, which would put `True` and `1` in one row, so it refuses a boolean beside
+  a number equal to it.
+- **`plot_metric` takes numbers along x, and anything hashable as a series.** A boolean is not a number there. Each
+  value of the series is one line, shown under whichever of its values comes first, and two values that differ but are
   shown alike are refused. Where several experiments share a point, it keeps the fastest of them, region by region,
   passing over NaN, and reports them at INFO, as `plot_component_scaling_data` does. It has linear axes and no ideal
   line, since x need not be a number of cores.
@@ -203,11 +208,11 @@ blocks, one page per concept. A new module needs a block on the right page and a
   (`_region_data`), and a reader of one metric names the log that lacks it. The metric is `tmax` unless one is given.
 - **Experiments are picked out and named by coordinates too.** `select_experiments` returns results holding, of the
   experiments of the results, those with one of some values of a coordinate, in the order of the results, and
-  `select_best_experiments` the best of each value of `per`, ranked by one `Region`, values of different types being
-  different values, as on a plot. No reader takes a list of names, and a name the results do not hold is refused, saying
-  why where it was not parsed. An experiment without the label is not one of them, but a label that none of them has is
-  refused. `plot_bar_chart(label=...)` names each experiment's bars `<name> <value>`, as `plot_metric` names its series,
-  and refuses two experiments with the same value, whose bars would otherwise replace one another.
+  `select_best_experiments` the best of each value of `per`, ranked by one `Region`. No reader takes a list of names,
+  and a name the results do not hold is refused, saying why where it was not parsed. An experiment without the label is
+  not one of them, but a label that none of them has is refused. `plot_bar_chart(label=...)` names each experiment's
+  bars `<name> <value>`, as `plot_metric` names its series, and refuses two experiments with the same value, whose bars
+  would otherwise replace one another.
 
 ### Experiments
 
