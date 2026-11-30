@@ -11,7 +11,8 @@ the results need no manager to be read.
 Nothing changes a `ProfilingResults` once it is made. A reduction of the runs returns new results, with datasets of
 their own, and leaves the ones it was called on as they were. A notebook can therefore keep the runs of a study, their
 best run and their mean side by side, and a cell gives the same answer whichever cells ran before it. The datasets in
-`data` are the results' own, so a dataset to be changed, by adding a variable for example, is copied first.
+`data` are the results' own, so a dataset to be changed is copied first, with `ds.copy(deep=True)`: a shallow copy
+shares its values with the results, and an edit in place, such as `/=`, would change them.
 
 A `run` dimension appears only where more than one run produced a log, and the selections, tables and plots refuse
 it until `select_best_run` or `aggregate_runs` has removed it. The two answer different questions: the first keeps,
@@ -140,6 +141,18 @@ class ParsedExperiment:
         object.__setattr__(self, "data", MappingProxyType(dict(self.data)))
         object.__setattr__(self, "labels", MappingProxyType(copy.deepcopy(dict(self.labels))))
 
+    def __deepcopy__(self, memo: dict) -> "ParsedExperiment":
+        # A mappingproxy cannot be deep-copied, so the copy is made from plain dicts, which __post_init__ makes
+        # read-only again. A deep copy of a dataset keeps its keys, the metric objects, which pickling would not.
+        return ParsedExperiment(
+            copy.deepcopy(dict(self.data), memo),
+            dict(self.labels),
+            self.layout,
+            self.ncpus,
+            self.layout_error,
+            self.ncpus_error,
+        )
+
 
 @dataclass(frozen=True, eq=False, repr=False)
 class ProfilingResults:
@@ -165,6 +178,14 @@ class ProfilingResults:
     def __post_init__(self) -> None:
         object.__setattr__(self, "experiments", MappingProxyType(dict(self.experiments)))
         object.__setattr__(self, "skipped", MappingProxyType(dict(self.skipped)))
+
+    def __deepcopy__(self, memo: dict) -> "ProfilingResults":
+        # Made from plain dicts, as the copy of a ParsedExperiment is.
+        return ProfilingResults(
+            self.application,
+            {name: copy.deepcopy(experiment, memo) for name, experiment in self.experiments.items()},
+            dict(self.skipped),
+        )
 
     def __repr__(self) -> str:
         """Returns which experiments the results hold, with their logs and labels, and which were not parsed."""
@@ -261,7 +282,7 @@ class ProfilingResults:
         domain decomposition layouts of the same total core count. Plotting all of them produces duplicated ncpus
         coordinates and meaningless speedup and efficiency curves. This method keeps a single experiment per CPU
         count: the one with the smallest value of the given metric, measured on the given region of the given
-        log. Smaller is always better.
+        log. Smaller is always better, and a NaN value ranks after every number.
 
         Experiments are grouped by the number of CPUs they occupied, which is what parse_ncpus reports, so two
         layouts that fill the same compute nodes compete with each other even when they hand different numbers of
@@ -295,7 +316,9 @@ class ProfilingResults:
             value = float(ds[metric].isel(region=0).pint.dequantify().values)
             ncpus = self._ncpus(exp_name)
             incumbent = best.get(ncpus)
-            if incumbent is None or value < incumbent[1]:
+            # A NaN, which a region missing from the run select_best_run kept gives, ranks after every number, as
+            # plot_metric passes over it.
+            if incumbent is None or value < incumbent[1] or (math.isnan(incumbent[1]) and not math.isnan(value)):
                 best[ncpus] = (exp_name, value)
             elif value == incumbent[1]:
                 logger.warning(
@@ -317,8 +340,8 @@ class ProfilingResults:
         run that actually took place, and never mixes measurements taken during different runs. Use
         aggregate_runs() instead to compute statistics over the runs.
 
-        An experiment whose log has no 'run' dimension is kept as it is. The results this is called on are left as
-        they were, so they still hold every run.
+        An experiment whose log has no 'run' dimension is kept as it is, whether or not that log has the region. The
+        results this is called on are left as they were, so they still hold every run.
 
         Args:
             log (str): Name of the profiling log holding the region used to rank runs.
@@ -329,25 +352,29 @@ class ProfilingResults:
             ProfilingResults: The results of the best run of each experiment.
 
         Raises:
-            ValueError: If these results hold no experiments, or if one of them has no data for the log or the
-                region.
+            ValueError: If these results hold no experiments, if one of them has no data for the log, or if one whose
+                log ran several times has no data for the region.
             KeyError: If the chosen run is missing from one of the logs of that experiment.
         """
         exp_names = self._selected_experiments(None, refuse_runs=False)
-        ranking = self._group_data(RegionGroup(log, [region]), exp_names)
+        # An experiment whose log ran once has no run to choose, so only the others are ranked, and need the region.
+        # One without the log is ranked, so that its absence is refused.
+        ranked = [name for name in exp_names if log not in self.data[name] or "run" in self.data[name][log].dims]
+        ranking = self._group_data(RegionGroup(log, [region]), ranked)
 
         data = {}
         for exp_name, logs in self.data.items():
-            values = ranking[exp_name][metric].isel(region=0).pint.dequantify()
-            # Each log is a dataset of its own in the new results, even one without runs, so that a variable added to
-            # one is not added to the other.
-            if "run" not in values.dims:
-                data[exp_name] = {name: ds.copy() for name, ds in logs.items()}
+            # Each log is a deep copy in the new results, even one without runs, so that changing one, in place or by
+            # adding a variable, does not change the other.
+            if exp_name not in ranking:
+                data[exp_name] = {name: ds.copy(deep=True) for name, ds in logs.items()}
                 continue
+            values = ranking[exp_name][metric].isel(region=0).pint.dequantify()
             run = int(values.run.values[int(values.argmin("run"))])
             logger.info(f"Keeping run {run} of experiment '{exp_name}'.")
             data[exp_name] = {
-                name: ds.sel(run=run, drop=True) if "run" in ds.dims else ds.copy() for name, ds in logs.items()
+                name: (ds.sel(run=run, drop=True) if "run" in ds.dims else ds).copy(deep=True)
+                for name, ds in logs.items()
             }
         return self._with_data(data)
 
@@ -362,8 +389,9 @@ class ProfilingResults:
         different runs. Use "min" to estimate the best achievable timings, "max" the worst, and "mean" or "median"
         to describe the typical ones. Integer metrics, such as call counts, become floats.
 
-        Datasets without a 'run' dimension are kept as they are, as copies of their own. The results this is called on
-        are left as they were, so the minimum and the maximum of the same results measure the spread of the runs.
+        Datasets without a 'run' dimension are kept as they are, as deep copies of their own. The results this is
+        called on are left as they were, so the minimum and the maximum of the same results measure the spread of the
+        runs.
 
         Args:
             how (str): Statistic to compute over the runs. One of "min", "max", "mean" or "median". Defaults to
@@ -379,7 +407,8 @@ class ProfilingResults:
         return self._with_data(
             {
                 exp_name: {
-                    name: getattr(ds, how)("run") if "run" in ds.dims else ds.copy() for name, ds in logs.items()
+                    name: getattr(ds, how)("run") if "run" in ds.dims else ds.copy(deep=True)
+                    for name, ds in logs.items()
                 }
                 for exp_name, logs in self.data.items()
             }
@@ -554,8 +583,10 @@ class ProfilingResults:
 
         missing_experiments = [exp_name for exp_name in exp_names if exp_name not in self.experiments]
         if missing_experiments:
+            passed_over = {name: self.skipped[name] for name in missing_experiments if name in self.skipped}
+            why = f" Parsing passed over {passed_over}." if passed_over else ""
             raise ValueError(
-                f"No parsed profiling data found for experiment(s): {missing_experiments}. "
+                f"No parsed profiling data found for experiment(s): {missing_experiments}.{why} "
                 f"Available experiments: {list(self.experiments)}."
             )
 

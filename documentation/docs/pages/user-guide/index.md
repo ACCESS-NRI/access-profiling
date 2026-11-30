@@ -161,11 +161,12 @@ This prints the value with its unit:
 16000.70455 second
 ```
 
-Be aware that `ds["maximum time"]` raises a `KeyError`, even though that is the name shown when the dataset is
-printed. The message suggests the metric to use, such as `ProfilingMetric('maximum time', 'second')`, which is
-`tmax`. The values carry their units thanks to [pint-xarray](https://pint-xarray.readthedocs.io/en/stable/), so
-you can convert them, for example with `ocean.pint.to("hour")`. [Logs and metrics](logs-and-metrics.md) explains
-what each metric means, and [Log formats](../access/log-formats.md) describes the logs of the ACCESS models.
+Be aware that `ds["maximum time"]` raises a `KeyError`, even though that is the name shown when the dataset is printed.
+The message suggests the metric to use, shown as `<ProfilingMetric 'maximum time' [second]>`. That is `tmax`, imported
+from `access.profiling.metrics` as above. The values carry their units thanks to
+[pint-xarray](https://pint-xarray.readthedocs.io/en/stable/), so you can convert them, for example with
+`ocean.pint.to("hour")`. [Logs and metrics](logs-and-metrics.md) explains what each metric means, and [Log
+formats](../access/log-formats.md) describes the logs of the ACCESS models.
 
 ## Choosing the regions to plot
 
