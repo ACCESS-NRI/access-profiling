@@ -203,11 +203,11 @@ blocks, one page per concept. A new module needs a block on the right page and a
   (`_region_data`), and a reader of one metric names the log that lacks it. The metric is `tmax` unless one is given.
 - **Experiments are picked out and named by coordinates too.** `select_experiments` returns results holding, of the
   experiments of the results, those with one of some values of a coordinate, in the order of the results, and
-  `select_best_experiments` the best of each value of `per`, ranked by one `Region`. No reader takes a list of names,
-  and a name the results do not hold is refused, saying why where it was not parsed. An experiment without the label is
-  not one of them, but a label that none of them has is refused. `plot_bar_chart(label=...)` names each experiment's
-  bars `<name> <value>`, as `plot_metric` names its series, and refuses two experiments with the same value, whose bars
-  would otherwise replace one another.
+  `select_best_experiments` the best of each value of `per`, ranked by one `Region`, values of different types being
+  different values, as on a plot. No reader takes a list of names, and a name the results do not hold is refused, saying
+  why where it was not parsed. An experiment without the label is not one of them, but a label that none of them has is
+  refused. `plot_bar_chart(label=...)` names each experiment's bars `<name> <value>`, as `plot_metric` names its series,
+  and refuses two experiments with the same value, whose bars would otherwise replace one another.
 
 ### Experiments
 
