@@ -1,6 +1,7 @@
 # Copyright 2025 ACCESS-NRI and contributors. See the top-level COPYRIGHT file for details.
 # SPDX-License-Identifier: Apache-2.0
 
+import copy
 import logging
 import math
 from pathlib import Path
@@ -308,6 +309,30 @@ def test_select_best_experiments_keeps_the_incumbent_when_a_later_experiment_is_
     assert caplog.records == [], "A slower layout is not a tie, so nothing should be reported about it."
 
 
+def test_select_best_experiments_ranks_a_nan_after_every_number():
+    """A NaN, which a region missing from the run select_best_run kept gives, does not win its number of CPUs."""
+
+    paths = [Path("4cpu_nan"), Path("4cpu_fast")]
+    datasets = [make_component_dataset([math.nan, 4.0]), make_component_dataset([1.0, 4.0])]
+
+    best = ParsedStudy(paths, ncpus=[4, 4], datasets=datasets).select_best_experiments(
+        Region("component", "Region 1"), metric=tavg
+    )
+
+    assert list(best.experiments) == ["4cpu_fast"]
+
+
+def test_select_best_experiments_keeps_the_first_where_every_value_is_a_nan():
+    paths = [Path("4cpu_a"), Path("4cpu_b")]
+    datasets = [make_component_dataset([math.nan, 4.0]), make_component_dataset([math.nan, 4.0])]
+
+    best = ParsedStudy(paths, ncpus=[4, 4], datasets=datasets).select_best_experiments(
+        Region("component", "Region 1"), metric=tavg
+    )
+
+    assert list(best.experiments) == ["4cpu_a"]
+
+
 @mock.patch("access.profiling.results.plot_scaling_metrics")
 def test_scaling_data_with_best_experiments(mock_plot, layout_scaling_data):
     """Test that feeding select_best_experiments into plot_scaling_data drops the slower layouts."""
@@ -340,7 +365,7 @@ def test_scaling_data_duplicate_ncpus_raises_value_error(layout_scaling_data):
     assert "select_best_experiments" in message
 
 
-def runs_of(values: list[list[float]]) -> xr.Dataset:
+def runs_of(values):
     """Returns the data of a log that ran several times, numbered 0, 3, 7, ..., as parsing concatenates it.
 
     The run numbers are not positions, so that a test tells a run number from its place along the run dimension.
@@ -423,6 +448,27 @@ class TestSelectBestRun:
         with pytest.raises(ValueError, match="No profiling data found for 'absent' in experiment 'exp1'. Its logs are"):
             run_data.select_best_run(Region("absent", "Region 1"), metric=tavg)
 
+    def test_an_experiment_that_ran_once_needs_no_region(self):
+        """It has no run to choose, so a region that only the experiments that ran several times have is enough."""
+        twice = {"component": runs_of([[4.0, 1.0], [2.0, 1.0]])}
+        once = {"component": make_component_dataset([3.0, 4.0])["component"].sel(region=["Region 2"])}
+        results = ParsedStudy([Path("twice"), Path("once")], ncpus=[4, 8], datasets=[twice, once]).results()
+
+        best = results.select_best_run(Region("component", "Region 1"), metric=tavg)
+
+        xr.testing.assert_identical(best.data["once"]["component"], results.data["once"]["component"])
+        assert "run" not in best.data["twice"]["component"].dims
+
+    def test_an_experiment_that_ran_once_still_needs_the_log(self):
+        """Without it, there is no telling whether its runs are to be chosen between."""
+        twice = {"component": runs_of([[4.0, 1.0], [2.0, 1.0]])}
+        once = {"other": make_component_dataset([3.0, 4.0])["component"]}
+
+        with pytest.raises(ValueError, match="No profiling data found for 'component' in experiment 'once'"):
+            ParsedStudy([Path("twice"), Path("once")], ncpus=[4, 8], datasets=[twice, once]).select_best_run(
+                Region("component", "Region 1"), metric=tavg
+            )
+
     def test_a_region_the_log_does_not_have(self, run_data):
         with pytest.raises(ValueError, match="Regions \\['absent'\\] not found .* Available regions"):
             run_data.select_best_run(Region("component", "absent"), metric=tavg)
@@ -501,6 +547,34 @@ class TestAReductionHasDatasetsOfItsOwn:
 
         assert "per_call" not in results.data["exp1"]["once"]
         assert "per_call" not in results.data["exp2"]["runs"]
+
+    @pytest.mark.parametrize(
+        "reduce",
+        [
+            lambda results: results.aggregate_runs("min"),
+            lambda results: results.select_best_run(Region("runs", "Region 1"), metric=tavg),
+            lambda results: results.split_runs(),
+        ],
+        ids=["aggregate_runs", "select_best_run", "split_runs"],
+    )
+    def test_a_value_changed_in_place_in_one_is_not_changed_in_the_other(self, reduce):
+        """A shallow copy, or the selection of a run, would share its values with the results it was made from."""
+        several = {
+            "runs": runs_of([[400.0, 1.0], [200.0, 9.0]]),
+            "once": make_component_dataset([1.0, 2.0])["component"],
+        }
+        once = {"runs": make_component_dataset([3.0, 4.0])["component"]}
+        results = ParsedStudy([Path("exp1"), Path("exp2")], ncpus=[4, 8], datasets=[several, once]).results()
+        before = {name: {log: ds.copy(deep=True) for log, ds in logs.items()} for name, logs in results.data.items()}
+
+        reduced = reduce(results)
+        for logs in reduced.data.values():
+            for ds in logs.values():
+                ds[tavg].data.magnitude[...] = -7.0
+
+        for name, logs in results.data.items():
+            for log, ds in logs.items():
+                xr.testing.assert_identical(ds, before[name][log])
 
 
 class TestRunsAreRefusedUntilReduced:
@@ -1555,6 +1629,24 @@ class TestResults:
             results.data["exp-0001"]["other"] = results.data["exp-0001"]["component"]
         with pytest.raises(TypeError, match="does not support item assignment"):
             results.experiments["exp-0005"] = results.experiments["exp-0001"]
+
+    def test_they_can_be_deep_copied(self, block_study):
+        """The copy keeps the metric objects its datasets are keyed by, and is read-only too, with data of its own."""
+        made = block_study.results()
+        results = ProfilingResults(made.application, made.experiments, {"exp-0005": "Its status is RUNNING."})
+
+        copied = copy.deepcopy(results)
+
+        assert list(copied.experiments) == list(results.experiments)
+        assert dict(copied.skipped) == {"exp-0005": "Its status is RUNNING."}
+        xr.testing.assert_identical(copied.data["exp-0001"]["component"], results.data["exp-0001"]["component"])
+        assert tavg in copied.data["exp-0001"]["component"]
+        assert copied.experiments["exp-0001"].labels == results.experiments["exp-0001"].labels
+        assert copied.experiments["exp-0001"].layout == results.experiments["exp-0001"].layout
+        with pytest.raises(TypeError, match="does not support item assignment"):
+            copied.experiments["exp-0005"] = copied.experiments["exp-0001"]
+        copied.data["exp-0001"]["component"][tavg].data.magnitude[...] = -7.0
+        assert (results.data["exp-0001"]["component"][tavg].pint.dequantify().values != -7.0).all()
 
     def test_what_they_were_made_from_can_change_without_them(self, block_study):
         """A test, or a notebook, that goes on editing the dictionaries it passed changes nothing in them."""

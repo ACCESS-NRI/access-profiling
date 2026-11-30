@@ -8,10 +8,12 @@ with what tells each experiment from the others, its labels, its layout and the 
 when the experiment is parsed, while its directory is open, so that nothing is extracted from an archive again, and
 the results need no manager to be read.
 
-Nothing changes a `ProfilingResults` once it is made. A selection or a reduction returns new results, with datasets of
-their own, and leaves the ones it was called on as they were. A notebook can therefore keep the runs of a study, their
-best run and their mean side by side, and a cell gives the same answer whichever cells ran before it. The datasets in
-`data` are the results' own, so a dataset to be changed, by adding a variable for example, is copied first.
+Nothing changes a `ProfilingResults` once it is made. A selection returns new results holding some of its experiments,
+and a reduction, or `split_runs`, new results with datasets of their own, deep copies. Each leaves the results it was
+called on as they were. A notebook can therefore keep the runs of a study, their best run and their mean side by side,
+and a cell gives the same answer whichever cells ran before it. The datasets in `data` are the results' own, and the
+results a selection returns share them, so a dataset to be changed is copied first, with `ds.copy(deep=True)`: a
+shallow copy shares its values with the results, and an edit in place, such as `/=`, would change them.
 
 A `run` dimension appears only where more than one run produced a log, and the selections, tables and plots refuse
 it until `select_best_run` or `aggregate_runs` has removed it. The two answer different questions: the first keeps,
@@ -249,6 +251,18 @@ class ParsedExperiment:
         object.__setattr__(self, "data", MappingProxyType(dict(self.data)))
         object.__setattr__(self, "labels", MappingProxyType(copy.deepcopy(dict(self.labels))))
 
+    def __deepcopy__(self, memo: dict) -> "ParsedExperiment":
+        # A mappingproxy cannot be deep-copied, so the copy is made from plain dicts, which __post_init__ makes
+        # read-only again. A deep copy of a dataset keeps its keys, the metric objects, which pickling would not.
+        return ParsedExperiment(
+            copy.deepcopy(dict(self.data), memo),
+            dict(self.labels),
+            self.layout,
+            self.ncpus,
+            self.layout_error,
+            self.ncpus_error,
+        )
+
 
 @dataclass(frozen=True, eq=False, repr=False)
 class ProfilingResults:
@@ -275,6 +289,14 @@ class ProfilingResults:
     def __post_init__(self) -> None:
         object.__setattr__(self, "experiments", MappingProxyType(dict(self.experiments)))
         object.__setattr__(self, "skipped", MappingProxyType(dict(self.skipped)))
+
+    def __deepcopy__(self, memo: dict) -> "ProfilingResults":
+        # Made from plain dicts, as the copy of a ParsedExperiment is.
+        return ProfilingResults(
+            self.application,
+            {name: copy.deepcopy(experiment, memo) for name, experiment in self.experiments.items()},
+            dict(self.skipped),
+        )
 
     def __repr__(self) -> str:
         """Returns which experiments the results hold, with their logs and labels, and which were not parsed."""
@@ -577,7 +599,8 @@ class ProfilingResults:
         Scaling studies often contain several experiments that use the same number of CPUs, for instance different
         domain decomposition layouts of the same total core count. Plotting all of them produces duplicated ncpus
         coordinates and meaningless speedup and efficiency curves. This method keeps a single experiment for each
-        number of CPUs: the one with the smallest value of the metric in the region. Smaller is always better.
+        number of CPUs: the one with the smallest value of the metric in the region. Smaller is always better, and a
+        NaN value ranks after every number.
 
         Experiments are grouped by the number of CPUs they occupied, which is what parse_ncpus reports, so two
         layouts that fill the same compute nodes compete with each other even when they hand different numbers of
@@ -615,7 +638,9 @@ class ProfilingResults:
             value = float(ds[metric].isel(region=0).pint.dequantify().values)
             key = tuple(self._coordinate_value(exp_name, coordinate) for coordinate in coordinates)
             incumbent = best.get(key)
-            if incumbent is None or value < incumbent[1]:
+            # A NaN, which a region missing from the run select_best_run kept gives, ranks after every number, as
+            # plot_metric passes over it.
+            if incumbent is None or value < incumbent[1] or (math.isnan(incumbent[1]) and not math.isnan(value)):
                 best[key] = (exp_name, value)
             elif value == incumbent[1]:
                 where = ", ".join(
@@ -640,8 +665,8 @@ class ProfilingResults:
         run that actually took place, and never mixes measurements taken during different runs. Use
         aggregate_runs() instead to compute statistics over the runs.
 
-        An experiment whose log has no 'run' dimension is kept as it is. The results this is called on are left as
-        they were, so they still hold every run.
+        An experiment whose log has no 'run' dimension is kept as it is, whether or not that log has the region. The
+        results this is called on are left as they were, so they still hold every run.
 
         Args:
             by (Region): The region the runs are ranked by.
@@ -652,26 +677,30 @@ class ProfilingResults:
 
         Raises:
             TypeError: If `by` is not one Region.
-            ValueError: If these results hold no experiments, or if one of them has no data for the log, the region
-                or the metric.
+            ValueError: If these results hold no experiments, if one of them has no data for the log, or if one whose
+                log ran several times has no data for the region or the metric.
             KeyError: If the chosen run is missing from one of the logs of that experiment.
         """
         _refuse_regions_to_rank_by(by)
         exp_names = self._names(refuse_runs=False)
-        ranking = self._region_data(_region_list(by), exp_names, metric)
+        # An experiment whose log ran once has no run to choose, so only the others are ranked, and need the region.
+        # One without the log is ranked, so that its absence is refused.
+        ranked = [name for name in exp_names if by.log not in self.data[name] or "run" in self.data[name][by.log].dims]
+        ranking = self._region_data(_region_list(by), ranked, metric)
 
         data = {}
         for exp_name, logs in self.data.items():
-            values = ranking[exp_name][metric].isel(region=0).pint.dequantify()
-            # Each log is a dataset of its own in the new results, even one without runs, so that a variable added to
-            # one is not added to the other.
-            if "run" not in values.dims:
-                data[exp_name] = {name: ds.copy() for name, ds in logs.items()}
+            # Each log is a deep copy in the new results, even one without runs, so that changing one, in place or by
+            # adding a variable, does not change the other.
+            if exp_name not in ranking:
+                data[exp_name] = {name: ds.copy(deep=True) for name, ds in logs.items()}
                 continue
+            values = ranking[exp_name][metric].isel(region=0).pint.dequantify()
             run = int(values.run.values[int(values.argmin("run"))])
             logger.info(f"Keeping run {run} of experiment '{exp_name}'.")
             data[exp_name] = {
-                name: ds.sel(run=run, drop=True) if "run" in ds.dims else ds.copy() for name, ds in logs.items()
+                name: (ds.sel(run=run, drop=True) if "run" in ds.dims else ds).copy(deep=True)
+                for name, ds in logs.items()
             }
         return self._with_data(data)
 
@@ -686,8 +715,9 @@ class ProfilingResults:
         different runs. Use "min" to estimate the best achievable timings, "max" the worst, and "mean" or "median"
         to describe the typical ones. Integer metrics, such as call counts, become floats.
 
-        Datasets without a 'run' dimension are kept as they are, as copies of their own. The results this is called on
-        are left as they were, so the minimum and the maximum of the same results measure the spread of the runs.
+        Datasets without a 'run' dimension are kept as they are, as deep copies of their own. The results this is
+        called on are left as they were, so the minimum and the maximum of the same results measure the spread of the
+        runs.
 
         Args:
             how (str): Statistic to compute over the runs. One of "min", "max", "mean" or "median". Defaults to
@@ -703,7 +733,8 @@ class ProfilingResults:
         return self._with_data(
             {
                 exp_name: {
-                    name: getattr(ds, how)("run") if "run" in ds.dims else ds.copy() for name, ds in logs.items()
+                    name: getattr(ds, how)("run") if "run" in ds.dims else ds.copy(deep=True)
+                    for name, ds in logs.items()
                 }
                 for exp_name, logs in self.data.items()
             }
@@ -732,7 +763,7 @@ class ProfilingResults:
         for exp_name, experiment in self.experiments.items():
             runs = sorted({int(run) for ds in experiment.data.values() if "run" in ds.dims for run in ds["run"].values})
             if not runs:
-                experiments[exp_name] = experiment
+                experiments[exp_name] = copy.deepcopy(experiment)
                 continue
             for run in runs:
                 run_name = f"{exp_name} run {run}"
@@ -741,8 +772,9 @@ class ProfilingResults:
                         f"Run {run} of experiment '{exp_name}' would be named '{run_name}', which is already the name "
                         "of another experiment. Select the experiments to split with select_experiments first."
                     )
+                # A deep copy, as a reduction's datasets are, so that changing a run in place changes no other results.
                 data = {
-                    log: ds.sel(run=run, drop=True)
+                    log: ds.sel(run=run, drop=True).copy(deep=True)
                     for log, ds in experiment.data.items()
                     if "run" in ds.dims and run in ds["run"].values
                 }

@@ -156,9 +156,9 @@ blocks, one page per concept. A new module needs a block on the right page and a
   one run produced it, and selection, tables and plotting refuse it, naming the experiments, until `select_best_run`
   or `aggregate_runs` has returned results without it (`_selected_experiments`).
 - **Nothing changes a `ProfilingResults`.** Its mappings are read-only and its experiments' labels are copied whole; a
-  selection or a reduction returns new results (`_with_data`), with datasets of their own, and `parse_profiling_data`
-  returns new ones at every call. A notebook's cells then give the same answer whichever ran first, so don't add a
-  method that changes the results it is called on.
+  selection returns new results holding some of its experiments (`_only`), a reduction new results with deep copies of
+  their datasets (`_with_data`), and `parse_profiling_data` new ones at every call. A notebook's cells then give the
+  same answer whichever ran first, so don't add a method that changes the results it is called on.
 - **Parsing reads what tells the experiments apart, once.** While an experiment's directory is open,
   `parse_profiling_data` reads its CPUs and, where it was given none, its layout, and keeps both on the experiment. One
   that cannot be read, whatever the reader raises (a Rose or a YAML parser raises errors of its own), is kept as
