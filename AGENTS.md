@@ -425,7 +425,9 @@ guide with the change.
   readers after the blocks `replace`), which the tests check, wherever the control states its grid. An ACCESS-OM2
   control whose CICE5 is compiled for its grid (the `-4.1` and `_bgc` releases) states none, and nothing is read out
   of the executable's name or the paths of the inputs, so `OM2Configuration.from_control` reads it as a configuration
-  stating no grid, read but not searched for, rather than refusing it: the logs and the layouts of its runs need none.
+  stating no grid, read but neither searched for nor written, rather than refusing it: the logs and the layouts of its
+  runs need none. Only a namelist stating neither extent reads so: one extent without the other is refused, as are the
+  block extents, and so is a namelist `CICEPartitioning.from_control` would refuse for any other reason.
 - **Logging** is `logging.getLogger(__name__)` in each module that logs, with no handlers and no `warnings.warn`: a
   warning to the user is a `logger.warning`. Tests assert on `caplog.text`, so rewording a message can fail one.
   `show_versions` and `__main__.main` are the only functions that print, since printing is all they do.

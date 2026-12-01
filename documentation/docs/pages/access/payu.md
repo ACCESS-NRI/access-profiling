@@ -197,9 +197,11 @@ om3 = replace(
 The reader of ACCESS-OM3 does not read `MOM_input`: a `LAYOUT` or a `MASKTABLE` that the control fixes there is
 removed from every layout of a study. The reader of ACCESS-OM2 also reads a control whose CICE5 is compiled for its
 grid, as in the `-4.1` and `_bgc` releases. No setting of such a control states the grid, so the configuration states
-none either. The logs and the layouts of its runs are read as for any other configuration, since neither depends on
-the grid. Its layouts are not searched for, though: planning a scaling study with it raises a `ValueError`. These
-releases are profiled with the preset of their resolution instead.
+none either. Its CICE namelist states neither `nx_global` nor `ny_global`, and a namelist that states one without the
+other is refused. The logs and the layouts of its runs are read as for any other configuration, since neither depends
+on the grid. Its layouts are neither searched for nor written, though. Planning a scaling study with it raises a
+`ValueError`, and so does a configuration choice with a layout. These releases are profiled with the preset of their
+resolution instead.
 
 ## Running the experiments
 

@@ -132,6 +132,10 @@ class PayuComponent(ABC):
 
         Returns:
             tuple[LocalConstraint, ...]: The constraints.
+
+        Raises:
+            ValueError: Where the component decomposes a grid it does not know, so that it is read but not searched
+                for.
         """
 
     @abstractmethod

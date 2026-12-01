@@ -248,7 +248,7 @@ COMPILED_CICE_IN = """&domain_nml
     processor_shape = 'slenderX1'
 /
 """
-STATING_NO_GRID = OM2Configuration(name="1deg_jra55_ryf", ocean=None, sea_ice=None)
+STATING_NO_GRID = OM2Configuration(name="1deg_jra55_ryf", ocean=None, sea_ice=None, sea_ice_executable=None)
 
 
 def _om2_control(path: Path, cice_in: str, types: tuple[str, str, str] = ("yatm", "mom", "cice5")) -> Path:
@@ -279,6 +279,21 @@ class TestOM2FromControl:
 
         assert OM2Configuration.from_control(control) == STATING_NO_GRID
 
+    @pytest.mark.parametrize(
+        ("cice_in", "match"),
+        [
+            ("&domain_nml /\n", "states no distribution_type or no processor_shape"),
+            (COMPILED_CICE_IN.replace("    nprocs", "    nx_global = 360\n    nprocs"), "states one grid extent"),
+            (RUNTIME_CICE_IN.replace("ny_global", "ny_globl"), "states one grid extent"),
+        ],
+        ids=["an empty group", "one extent", "a misspelt extent"],
+    )
+    def test_a_namelist_of_neither_build_is_refused(self, tmp_path, cice_in, match):
+        """Only one stating neither extent, and all else the reader needs, reads as a CICE5 compiled for its grid."""
+
+        with pytest.raises(ValueError, match=match):
+            OM2Configuration.from_control(_om2_control(tmp_path, cice_in))
+
     def test_a_control_without_its_namelist_is_refused(self, tmp_path):
         control = _om2_control(tmp_path, RUNTIME_CICE_IN)
         (control / "ice" / "cice_in.nml").unlink()
@@ -294,7 +309,7 @@ class TestOM2FromControl:
 
 
 class TestOM2StatingNoGrid:
-    """A configuration stating no grid, as a control whose CICE5 is compiled for it gives, is read, not searched for."""
+    """A configuration stating no grid is read, but no layout of it is searched for or written."""
 
     def test_its_runs_write_the_logs_of_every_resolution(self, tmp_path):
         """No log depends on the grid, so they are found as the presets find them."""
@@ -315,11 +330,17 @@ class TestOM2StatingNoGrid:
         assert {sub.name: sub.n_cores for sub in layout.sub_layouts} == OM2_1DEG_CORES
 
     def test_its_layouts_are_not_searched_for(self):
-        with pytest.raises(ValueError, match=r"states no grid, so its layouts cannot.*access-om2/2026\.08\.002"):
+        with pytest.raises(
+            ValueError, match=r"states no grid, so its layouts can be neither.*access-om2/2026\.08\.002"
+        ):
             _ = STATING_NO_GRID.parallel_component
 
     def test_no_layout_is_written_for_it(self, one_degree_layout):
-        with pytest.raises(ValueError, match="CICE5 states no partitioning"):
+        """A layout given in a configuration choice gets the same advice as a search."""
+
+        with pytest.raises(
+            ValueError, match=r"states no grid, so its layouts can be neither.*access-om2/2026\.08\.002"
+        ):
             STATING_NO_GRID.config_changes(one_degree_layout)
 
 
