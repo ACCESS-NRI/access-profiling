@@ -117,6 +117,10 @@ class PayuComponent(ABC):
 
         Returns:
             Domain | None: The grid, or None where the component decomposes nothing the search can choose.
+
+        Raises:
+            ValueError: Where the component decomposes a grid it does not know, so that it is read but not searched
+                for.
         """
 
     @property
@@ -128,6 +132,10 @@ class PayuComponent(ABC):
 
         Returns:
             tuple[LocalConstraint, ...]: The constraints.
+
+        Raises:
+            ValueError: Where the component decomposes a grid it does not know, so that it is read but not searched
+                for.
         """
 
     @abstractmethod

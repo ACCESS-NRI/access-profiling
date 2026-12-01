@@ -123,21 +123,28 @@ class MOM5Component(PayuComponent):
     Its FMS clocks are read from the standard output Payu captured from the model.
 
     Args:
-        grid (Domain): MOM5's grid. Must be two-dimensional, as `layout` is.
+        grid (Domain | None): MOM5's grid, or None where it is not known. Must be two-dimensional where given, as
+            `layout` is. A component without one is read but not searched for.
 
     Raises:
         ValueError: If the grid is not two-dimensional.
     """
 
-    grid: Domain
+    grid: Domain | None
     name = "MOM5"
     token = "mom"
 
     def __post_init__(self) -> None:
-        _require_two_dimensional(self.name, self.grid)
+        if self.grid is not None:
+            _require_two_dimensional(self.name, self.grid)
 
     @property
     def domain(self) -> Domain:
+        if self.grid is None:
+            raise ValueError(
+                f"{self.name} states no grid, so its process grids cannot be searched for. Give it the grid it "
+                "decomposes."
+            )
         return self.grid
 
     @property
@@ -207,7 +214,8 @@ class CICEComponent(PayuComponent):
     both.
 
     Args:
-        partitioning (CICEPartitioning): How it divides its grid among its ranks.
+        partitioning (CICEPartitioning | None): How it divides its grid among its ranks, or None where that is not
+            known. A component without one is read but neither searched for nor written.
         name (str): How the component tree names it. ACCESS-OM3 names its realm `ice`.
         token (str): How `layout_key` abbreviates it.
         log_name (str): What its profiling log is called in the parsed data.
@@ -216,7 +224,7 @@ class CICEComponent(PayuComponent):
         optional (bool): Whether a run may legitimately not write the log.
     """
 
-    partitioning: CICEPartitioning
+    partitioning: CICEPartitioning | None
     name: str = "CICE5"
     token: str = "ice"
     log_name: str = "CICE5"
@@ -225,11 +233,11 @@ class CICEComponent(PayuComponent):
 
     @property
     def domain(self) -> Domain | None:
-        return self.partitioning.domain
+        return self._partitioning.domain
 
     @property
     def local_constraints(self) -> tuple[LocalConstraint, ...]:
-        return self.partitioning.local_constraints
+        return self._partitioning.local_constraints
 
     @property
     def logs(self) -> tuple[LogSpec, ...]:
@@ -244,7 +252,18 @@ class CICEComponent(PayuComponent):
         )
 
     def config_changes(self, layout: ComponentLayout) -> dict:
-        changes = self.partitioning.namelist_changes(layout.n_ranks, layout.decomposition)
+        partitioning = self._partitioning
+        changes = partitioning.namelist_changes(layout.n_ranks, layout.decomposition)
         if not changes:
             return {}
-        return {self.partitioning.namelist_path: {self.partitioning.namelist_group: changes}}
+        return {partitioning.namelist_path: {partitioning.namelist_group: changes}}
+
+    @property
+    def _partitioning(self) -> CICEPartitioning:
+        """Returns the partitioning, which both the search and the writer need."""
+        if self.partitioning is None:
+            raise ValueError(
+                f"{self.name} states no partitioning, so its layouts can be neither searched for nor written. Give "
+                "it the partitioning of the grid it divides."
+            )
+        return self.partitioning

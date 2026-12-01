@@ -484,6 +484,25 @@ class TestFromControl:
         with pytest.raises(ValueError, match="states no grid"):
             CICEPartitioning.from_control(tmp_path, "ice/cice_in.nml")
 
+    def test_whether_a_namelist_states_its_grid_is_told(self, tmp_path):
+        (tmp_path / "ice_in").write_text(RUNTIME_ICE_IN)
+        (tmp_path / "cice_in.nml").write_text(COMPILED_CICE_IN)
+
+        assert CICEPartitioning.states_grid(tmp_path, "ice_in")
+        assert not CICEPartitioning.states_grid(tmp_path, "cice_in.nml")
+        with pytest.raises(ValueError, match="has no missing_in"):
+            CICEPartitioning.states_grid(tmp_path, "missing_in")
+
+    def test_one_grid_extent_without_the_other_is_refused(self, tmp_path):
+        """It is neither a runtime-grid build's namelist nor a compiled build's, even where the grid is given."""
+
+        (tmp_path / "ice_in").write_text(RUNTIME_ICE_IN.replace("  ny_global = 1152\n", ""))
+
+        with pytest.raises(ValueError, match="states one grid extent and not the other"):
+            CICEPartitioning.states_grid(tmp_path, "ice_in")
+        with pytest.raises(ValueError, match="states one grid extent and not the other"):
+            CICEPartitioning.from_control(tmp_path, "ice_in", grid=(1440, 1152))
+
     def test_a_missing_namelist_or_group_is_refused(self, tmp_path):
         with pytest.raises(ValueError, match="has no ice_in"):
             CICEPartitioning.from_control(tmp_path, "ice_in")

@@ -207,26 +207,13 @@ class CICEPartitioning:
 
         Raises:
             ValueError: If the namelist or the group is missing, if it states no distribution type or
-                processor shape, if it states one block extent but not the other, or if it states no grid and
-                none is given.
+                processor shape, if it states one extent of the grid or of the blocks but not the other, or if it
+                states no grid and none is given.
         """
         path = directory / namelist_path
-        if not path.is_file():
-            raise ValueError(
-                f"The control at {directory} has no {namelist_path}: nothing states how CICE divides its grid."
-            )
-        group = FortranNMLParser().parse(path.read_text()).get(namelist_group)
-        if group is None:
-            raise ValueError(f"{path} has no {namelist_group} group, which is where CICE's distribution is stated.")
-        distribution_type, processor_shape = group.get("distribution_type"), group.get("processor_shape")
-        if distribution_type is None or processor_shape is None:
-            raise ValueError(
-                f"{path} states no distribution_type or no processor_shape, so what a search may choose about this "
-                "CICE cannot be told."
-            )
-        nx_global, ny_global = group.get("nx_global"), group.get("ny_global")
-        if nx_global is not None and ny_global is not None:
-            grid, grid_is_runtime = (nx_global, ny_global), True
+        group = _namelist_group(directory, namelist_path, namelist_group)
+        if group.get("nx_global") is not None:
+            grid, grid_is_runtime = (group["nx_global"], group["ny_global"]), True
         elif grid is not None:
             grid_is_runtime = False
         else:
@@ -234,18 +221,38 @@ class CICEPartitioning:
                 f"{path} states no grid, and none was given: this CICE is built for a grid nothing here can tell."
             )
         block_size_x, block_size_y = group.get("block_size_x"), group.get("block_size_y")
-        if (block_size_x is None) != (block_size_y is None):
-            raise ValueError(f"{path} states one block extent and not the other.")
         return cls(
             grid=grid,
-            distribution_type=distribution_type,
-            processor_shape=processor_shape,
+            distribution_type=group["distribution_type"],
+            processor_shape=group["processor_shape"],
             block_shape=None if block_size_x is None else (block_size_x, block_size_y),
             writes_nprocs=group.get("nprocs") is not None,
             grid_is_runtime=grid_is_runtime,
             namelist_path=namelist_path,
             namelist_group=namelist_group,
         )
+
+    @staticmethod
+    def states_grid(directory: Path, namelist_path: str, namelist_group: str = "domain_nml") -> bool:
+        """Returns whether a control's namelist states the grid, as the runtime-grid builds' does.
+
+        A build whose grid is compiled in states none, so `from_control` reads its partitioning only where it is
+        given the grid. The namelist is checked as `from_control` checks it, so one that states no grid is one it
+        reads, given the grid.
+
+        Args:
+            directory (Path): The control directory.
+            namelist_path (str): Path of the namelist file, relative to the control directory.
+            namelist_group (str): Namelist group the entries belong to.
+
+        Returns:
+            bool: Whether the namelist states `nx_global` and `ny_global`, rather than neither.
+
+        Raises:
+            ValueError: If the namelist or the group is missing, if it states no distribution type or
+                processor shape, or if it states one extent of the grid or of the blocks but not the other.
+        """
+        return _namelist_group(directory, namelist_path, namelist_group).get("nx_global") is not None
 
     @property
     def mode(self) -> CICEPartitioningMode:
@@ -474,6 +481,42 @@ class CICEBlocksPerRankConstraint(LocalConstraint):
 
     def is_satisfied(self, layout: ComponentLayout) -> bool:
         return self.partitioning.blocks(layout.n_ranks) is not None
+
+
+def _namelist_group(directory: Path, namelist_path: str, namelist_group: str) -> dict:
+    """Returns the group of a control's namelist that states how CICE divides its grid, once it is checked.
+
+    Args:
+        directory (Path): The control directory.
+        namelist_path (str): Path of the namelist file, relative to the control directory.
+        namelist_group (str): Namelist group the entries belong to.
+
+    Returns:
+        dict: The group's entries, stating the distribution type and the processor shape, and both extents of the
+            grid and of the blocks or neither.
+
+    Raises:
+        ValueError: If the namelist or the group is missing, if it states no distribution type or processor shape,
+            or if it states one extent of the grid or of the blocks but not the other.
+    """
+    path = directory / namelist_path
+    if not path.is_file():
+        raise ValueError(
+            f"The control at {directory} has no {namelist_path}: nothing states how CICE divides its grid."
+        )
+    group = FortranNMLParser().parse(path.read_text()).get(namelist_group)
+    if group is None:
+        raise ValueError(f"{path} has no {namelist_group} group, which is where CICE's distribution is stated.")
+    if group.get("distribution_type") is None or group.get("processor_shape") is None:
+        raise ValueError(
+            f"{path} states no distribution_type or no processor_shape, so what a search may choose about this "
+            "CICE cannot be told."
+        )
+    if (group.get("nx_global") is None) != (group.get("ny_global") is None):
+        raise ValueError(f"{path} states one grid extent and not the other.")
+    if (group.get("block_size_x") is None) != (group.get("block_size_y") is None):
+        raise ValueError(f"{path} states one block extent and not the other.")
+    return group
 
 
 def _ceil_div(numerator: int, denominator: int) -> int:
