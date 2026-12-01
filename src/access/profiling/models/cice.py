@@ -211,13 +211,7 @@ class CICEPartitioning:
                 none is given.
         """
         path = directory / namelist_path
-        if not path.is_file():
-            raise ValueError(
-                f"The control at {directory} has no {namelist_path}: nothing states how CICE divides its grid."
-            )
-        group = FortranNMLParser().parse(path.read_text()).get(namelist_group)
-        if group is None:
-            raise ValueError(f"{path} has no {namelist_group} group, which is where CICE's distribution is stated.")
+        group = _namelist_group(directory, namelist_path, namelist_group)
         distribution_type, processor_shape = group.get("distribution_type"), group.get("processor_shape")
         if distribution_type is None or processor_shape is None:
             raise ValueError(
@@ -246,6 +240,27 @@ class CICEPartitioning:
             namelist_path=namelist_path,
             namelist_group=namelist_group,
         )
+
+    @staticmethod
+    def states_grid(directory: Path, namelist_path: str, namelist_group: str = "domain_nml") -> bool:
+        """Returns whether a control's namelist states the grid, as the runtime-grid builds' does.
+
+        A build whose grid is compiled in states none, so `from_control` reads its partitioning only where it is
+        given the grid.
+
+        Args:
+            directory (Path): The control directory.
+            namelist_path (str): Path of the namelist file, relative to the control directory.
+            namelist_group (str): Namelist group the entries belong to.
+
+        Returns:
+            bool: Whether the namelist states both `nx_global` and `ny_global`.
+
+        Raises:
+            ValueError: If the namelist or the group is missing.
+        """
+        group = _namelist_group(directory, namelist_path, namelist_group)
+        return group.get("nx_global") is not None and group.get("ny_global") is not None
 
     @property
     def mode(self) -> CICEPartitioningMode:
@@ -474,6 +489,31 @@ class CICEBlocksPerRankConstraint(LocalConstraint):
 
     def is_satisfied(self, layout: ComponentLayout) -> bool:
         return self.partitioning.blocks(layout.n_ranks) is not None
+
+
+def _namelist_group(directory: Path, namelist_path: str, namelist_group: str) -> dict:
+    """Returns the group of a control's namelist that states how CICE divides its grid.
+
+    Args:
+        directory (Path): The control directory.
+        namelist_path (str): Path of the namelist file, relative to the control directory.
+        namelist_group (str): Namelist group the entries belong to.
+
+    Returns:
+        dict: The group's entries.
+
+    Raises:
+        ValueError: If the namelist or the group is missing.
+    """
+    path = directory / namelist_path
+    if not path.is_file():
+        raise ValueError(
+            f"The control at {directory} has no {namelist_path}: nothing states how CICE divides its grid."
+        )
+    group = FortranNMLParser().parse(path.read_text()).get(namelist_group)
+    if group is None:
+        raise ValueError(f"{path} has no {namelist_group} group, which is where CICE's distribution is stated.")
+    return group
 
 
 def _ceil_div(numerator: int, denominator: int) -> int:

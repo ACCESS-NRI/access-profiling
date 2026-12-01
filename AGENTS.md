@@ -374,7 +374,9 @@ guide with the change.
   decomposes, writes and logs, once, in `models/components.py`, and a configuration arranges components, deriving
   them from its fields (`ESM16Configuration.submodels`). `SubmodelsConfiguration` writes and reads the layout of
   every model Payu couples as submodels, so a model adds no code for that. A component's `name` and `token` are
-  user-facing: the first keys allocation strategies, the second appears in every layout key.
+  user-facing: the first keys allocation strategies, the second appears in every layout key. A component given no
+  grid (`MOM5Component`) or no partitioning (`CICEComponent`) is read but not searched for, as a Rose one is: its
+  `domain` raises, and its logs are what they always are.
 - **A Rose suite is put together from components of its own** (`RoseComponent`: `RoseProcessGrid`, `RoseRanks`),
   since what one knows is which variables of `[jinja2:suite.rc]` in `rose-suite.conf` state its layout.
   `RoseSuiteConfiguration` writes and reads the layout of every suite from them, so a suite is a value, never a
@@ -420,7 +422,10 @@ guide with the change.
   the submodel models, `nuopc.runconfig` and `ice_in` for OM3, by the Payu model types the control
   names, and `app/um/rose-app.conf` for `am3_from_control`, with the optional configuration that `EXPT_HORIZ_ATM`
   in `rose-suite.conf` selects (N512e states its grid there). It reproduces the preset of the same control (the OM3
-  readers after the blocks `replace`), which the tests check.
+  readers after the blocks `replace`), which the tests check, wherever the control states its grid. An ACCESS-OM2
+  control whose CICE5 is compiled for its grid (the `-4.1` and `_bgc` releases) states none, and nothing is read out
+  of the executable's name or the paths of the inputs, so `OM2Configuration.from_control` reads it as a configuration
+  stating no grid, read but not searched for, rather than refusing it: the logs and the layouts of its runs need none.
 - **Logging** is `logging.getLogger(__name__)` in each module that logs, with no handlers and no `warnings.warn`: a
   warning to the user is a `logger.warning`. Tests assert on `caplog.text`, so rewording a message can fail one.
   `show_versions` and `__main__.main` are the only functions that print, since printing is all they do.

@@ -240,6 +240,15 @@ RUNTIME_CICE_IN = """&domain_nml
     processor_shape = 'slenderX1'
 /
 """
+# The domain_nml of release-1deg_jra55_ryf-4.1, whose CICE5 is compiled for its grid and its blocks.
+COMPILED_CICE_IN = """&domain_nml
+    distribution_type = 'cartesian'
+    distribution_wght = 'latitude'
+    nprocs = 24
+    processor_shape = 'slenderX1'
+/
+"""
+STATING_NO_GRID = OM2Configuration(name="1deg_jra55_ryf", ocean=None, sea_ice=None)
 
 
 def _om2_control(path: Path, cice_in: str, types: tuple[str, str, str] = ("yatm", "mom", "cice5")) -> Path:
@@ -263,15 +272,18 @@ class TestOM2FromControl:
         assert OM2Configuration.from_control(control, name="1deg") == OM2_1DEG
         assert OM2Configuration.from_control(control).name == "1deg_jra55_ryf", "the jobname, with no name given"
 
-    def test_a_control_whose_cice5_is_built_for_its_grid_is_refused(self, tmp_path):
-        """The -4.1 and _bgc releases: their namelist states no grid, so nothing here can tell it."""
+    def test_a_control_whose_cice5_is_built_for_its_grid_reads_as_one_stating_none(self, tmp_path):
+        """The -4.1 and _bgc releases: no setting of their control states the grid, so nothing here can tell it."""
 
-        control = _om2_control(
-            tmp_path,
-            "&domain_nml\n    distribution_type = 'cartesian'\n    nprocs = 24\n    processor_shape = 'slenderX1'\n/\n",
-        )
+        control = _om2_control(tmp_path, COMPILED_CICE_IN)
 
-        with pytest.raises(ValueError, match="access-om2/2026.08.002"):
+        assert OM2Configuration.from_control(control) == STATING_NO_GRID
+
+    def test_a_control_without_its_namelist_is_refused(self, tmp_path):
+        control = _om2_control(tmp_path, RUNTIME_CICE_IN)
+        (control / "ice" / "cice_in.nml").unlink()
+
+        with pytest.raises(ValueError, match="has no ice/cice_in.nml"):
             OM2Configuration.from_control(control)
 
     def test_a_control_of_another_model_is_refused(self, tmp_path):
@@ -279,6 +291,36 @@ class TestOM2FromControl:
 
         with pytest.raises(ValueError, match="where ACCESS-OM2 runs yatm, mom and cice5"):
             OM2Configuration.from_control(control)
+
+
+class TestOM2StatingNoGrid:
+    """A configuration stating no grid, as a control whose CICE5 is compiled for it gives, is read, not searched for."""
+
+    def test_its_runs_write_the_logs_of_every_resolution(self, tmp_path):
+        """No log depends on the grid, so they are found as the presets find them."""
+
+        output = TestOM2Logs._output(tmp_path)
+
+        found = {name: (log.filepath, type(log.parser)) for name, log in STATING_NO_GRID.component_logs(output).items()}
+
+        assert set(found) == {"MOM5", "CICE5"}
+        assert found == {
+            name: (log.filepath, type(log.parser)) for name, log in OM2_1DEG.component_logs(output).items()
+        }
+        assert STATING_NO_GRID.component_for_log("CICE5") == OM2_CICE5_NAME
+
+    def test_its_runs_are_read_for_their_layouts(self, tmp_path):
+        layout = layout_of(STATING_NO_GRID.parse_layout(_om2_control(tmp_path, COMPILED_CICE_IN)))
+
+        assert {sub.name: sub.n_cores for sub in layout.sub_layouts} == OM2_1DEG_CORES
+
+    def test_its_layouts_are_not_searched_for(self):
+        with pytest.raises(ValueError, match=r"states no grid, so its layouts cannot.*access-om2/2026\.08\.002"):
+            _ = STATING_NO_GRID.parallel_component
+
+    def test_no_layout_is_written_for_it(self, one_degree_layout):
+        with pytest.raises(ValueError, match="CICE5 states no partitioning"):
+            STATING_NO_GRID.config_changes(one_degree_layout)
 
 
 def test_om2_ships_a_control_for_every_released_configuration():

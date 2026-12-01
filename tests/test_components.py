@@ -128,6 +128,13 @@ class TestMOM5Component:
         with pytest.raises(ValueError, match="'MOM5' states no decomposition"):
             MOM5Component(ONE_DEGREE).config_changes(_undecomposed("MOM5", 240))
 
+    def test_without_a_grid_it_is_read_but_not_searched(self):
+        unknown = MOM5Component(None)
+
+        with pytest.raises(ValueError, match="MOM5 states no grid, so its process grids cannot be searched for"):
+            _ = unknown.domain
+        assert [spec.name for spec in unknown.logs] == ["MOM5"]
+
 
 class TestMOM6Component:
     """MOM6, working its own decomposition out from the ranks it is given, under AUTO_MASKTABLE."""
@@ -219,3 +226,14 @@ class TestCICEComponent:
 
         with mock.patch.object(CICEPartitioning, "namelist_changes", return_value={}):
             assert silent.config_changes(_undecomposed("ice", 24)) == {}
+
+    def test_without_a_partitioning_it_is_read_but_neither_searched_nor_written(self):
+        unknown = CICEComponent(None)
+
+        assert [spec.name for spec in unknown.logs] == ["CICE5"]
+        with pytest.raises(ValueError, match="CICE5 states no partitioning, so its layouts can be neither searched"):
+            _ = unknown.domain
+        with pytest.raises(ValueError, match="CICE5 states no partitioning"):
+            _ = unknown.local_constraints
+        with pytest.raises(ValueError, match="CICE5 states no partitioning"):
+            unknown.config_changes(_undecomposed("CICE5", 24))

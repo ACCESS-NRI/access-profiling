@@ -17,11 +17,17 @@ sets the `mask` option of the ocean submodel with a reference table for every la
 count runs. CICE5 is the runtime-grid build of `access-om2/2026.08.002` and later, `cice_auscom.exe`, which reads
 its grid and its blocks from `ice/cice_in.nml`; the `-4.1` and `_bgc` releases run executables compiled for their
 layout, and a study of one of them loads that module through `control_options`.
+
+No setting in the control of such a release states the grid its CICE5 is compiled for, which only the name of the
+executable and the paths of the inputs hint at, so a configuration read from one states none. The logs and the
+layouts of its runs are read all the same, since neither depends on the grid, but no layout of it is searched for or
+written.
 """
 
 from dataclasses import dataclass
 from pathlib import Path
 
+from access.config.parallel_component import ParallelComponent
 from access.config.parallel_domain import Domain
 
 from access.profiling.control import GitControlSource
@@ -94,12 +100,16 @@ Sectrobin forms no process grid either, so the search chooses the rank count and
 class OM2Configuration(SubmodelsConfiguration):
     """One configuration of ACCESS-OM2: the grid its ocean and its sea ice run on, and how the sea ice divides it.
 
+    A configuration without the ocean's grid or the sea ice's partitioning is read but not searched for, as one
+    read from a control whose CICE5 is compiled for its grid is: see the module docstring.
+
     Args:
         name (str): Identifies the configuration in the names of the experiments generated for it.
-        ocean (Domain): MOM5's grid. The search decomposes it over a two-dimensional process grid, which
-            input.nml states, unmasked: see the module docstring on the mask table.
-        sea_ice (CICEPartitioning): How CICE5 divides its grid, the ocean's. What the search may choose about it
-            follows from the partitioning rather than being assumed here.
+        ocean (Domain | None): MOM5's grid, or None where it is not known. The search decomposes it over a
+            two-dimensional process grid, which input.nml states, unmasked: see the module docstring on the mask
+            table.
+        sea_ice (CICEPartitioning | None): How CICE5 divides its grid, the ocean's, or None where it is not known.
+            What the search may choose about it follows from the partitioning rather than being assumed here.
         sea_ice_executable (str | None): The executable the sea ice submodel is to run: the runtime-grid build,
             since the partitioning writes the grid and the blocks into the namelist. None leaves the control's own.
         model_type (str): The model type identifier, as Payu defines it.
@@ -111,8 +121,8 @@ class OM2Configuration(SubmodelsConfiguration):
     """
 
     name: str
-    ocean: Domain
-    sea_ice: CICEPartitioning
+    ocean: Domain | None
+    sea_ice: CICEPartitioning | None
     sea_ice_executable: str | None = "cice_auscom.exe"
     model_type: str = "access-om2"
     model_name: str = "ACCESS-OM2"
@@ -130,13 +140,36 @@ class OM2Configuration(SubmodelsConfiguration):
             PayuSubmodel("ice", "cice5", CICEComponent(self.sea_ice), exe=self.sea_ice_executable),
         )
 
+    @property
+    def parallel_component(self) -> ParallelComponent:
+        """Returns the component tree describing how this configuration is parallelised.
+
+        Returns:
+            ParallelComponent: Root of the component tree, as `SubmodelsConfiguration.parallel_component` builds it.
+
+        Raises:
+            ValueError: If the configuration states no grid, as one read from a control whose CICE5 is compiled for
+                its grid does.
+        """
+        if self.ocean is None or self.sea_ice is None:
+            raise ValueError(
+                f"{self.model_name} configuration {self.name!r} states no grid, so its layouts cannot be searched "
+                "for. A configuration read from a control whose CICE5 is compiled for its grid, as in the -4.1 and "
+                "_bgc releases, states none: such a release is profiled with the preset of its resolution, loading "
+                "access-om2/2026.08.002 through control_options."
+            )
+        return super().parallel_component
+
     @classmethod
     def from_control(cls, directory: Path, name: str | None = None) -> "OM2Configuration":
         """Returns the configuration a control directory holds, read from its own files.
 
         The submodels `config.yaml` declares have to be YATM, MOM5 and CICE5, by their Payu model types. The sea
-        ice comes from `ice/cice_in.nml`, which has to state the grid, as the runtime-grid build's does; the ocean
-        runs on the same grid.
+        ice comes from `ice/cice_in.nml`, and the ocean runs on the grid it states, as the runtime-grid build's
+        does. The namelist of a CICE5 compiled for its grid, as in the `-4.1` and `_bgc` releases, states none, and
+        no other setting of the control does. The configuration read from it then states neither the ocean's grid
+        nor the sea ice's partitioning, so it is read but not searched for. Such a release is profiled with the
+        preset of its resolution, with `access-om2/2026.08.002` loaded through `control_options`.
 
         Args:
             directory (Path): The control directory, as `clone_control` returns it or as an
@@ -147,10 +180,8 @@ class OM2Configuration(SubmodelsConfiguration):
             OM2Configuration: The configuration.
 
         Raises:
-            ValueError: If the control is not an ACCESS-OM2 one, or if its CICE5 is built for its grid rather
-                than reading it from the namelist, as the `-4.1` and `_bgc` releases' are: such a release is
-                profiled with the preset of its resolution, with `access-om2/2026.08.002` loaded through
-                `control_options`.
+            ValueError: If the control is not an ACCESS-OM2 one, or if its `ice/cice_in.nml` is missing or does not
+                state how CICE5 divides its grid.
         """
         types = sorted(submodel.model for submodel in read_submodels(directory))
         if types != ["cice5", "mom", "yatm"]:
@@ -158,14 +189,9 @@ class OM2Configuration(SubmodelsConfiguration):
                 f"The control at {directory} declares submodels of types {types}, where ACCESS-OM2 runs yatm, mom "
                 "and cice5."
             )
-        try:
-            sea_ice = CICEPartitioning.from_control(directory, "ice/cice_in.nml")
-        except ValueError as error:
-            raise ValueError(
-                f"{error} An ACCESS-OM2 control whose CICE5 is built for its grid, as the -4.1 and _bgc releases "
-                "are, is profiled with the preset of its resolution, loading access-om2/2026.08.002 through "
-                "control_options."
-            ) from error
+        if not CICEPartitioning.states_grid(directory, "ice/cice_in.nml"):
+            return cls(name=control_name(directory, name), ocean=None, sea_ice=None)
+        sea_ice = CICEPartitioning.from_control(directory, "ice/cice_in.nml")
         return cls(name=control_name(directory, name), ocean=Domain(shape=sea_ice.grid), sea_ice=sea_ice)
 
 

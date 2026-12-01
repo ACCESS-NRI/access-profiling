@@ -484,6 +484,19 @@ class TestFromControl:
         with pytest.raises(ValueError, match="states no grid"):
             CICEPartitioning.from_control(tmp_path, "ice/cice_in.nml")
 
+    def test_whether_a_namelist_states_its_grid_is_told(self, tmp_path):
+        """As `from_control` reads it, where one extent is no grid."""
+
+        (tmp_path / "ice_in").write_text(RUNTIME_ICE_IN)
+        (tmp_path / "cice_in.nml").write_text(COMPILED_CICE_IN)
+        (tmp_path / "half_in").write_text("&domain_nml\n    nx_global = 360\n/\n")
+
+        assert CICEPartitioning.states_grid(tmp_path, "ice_in")
+        assert not CICEPartitioning.states_grid(tmp_path, "cice_in.nml")
+        assert not CICEPartitioning.states_grid(tmp_path, "half_in")
+        with pytest.raises(ValueError, match="has no missing_in"):
+            CICEPartitioning.states_grid(tmp_path, "missing_in")
+
     def test_a_missing_namelist_or_group_is_refused(self, tmp_path):
         with pytest.raises(ValueError, match="has no ice_in"):
             CICEPartitioning.from_control(tmp_path, "ice_in")
