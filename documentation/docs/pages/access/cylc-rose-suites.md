@@ -77,7 +77,8 @@ section. Rose applies those first, from `app/um/opt/rose-app-<key>.conf` for `ro
 resolution. `am3_from_control` reads them in the same order. It also reads `EXPT_HORIZ_ATM` with the optional
 configurations that the `opts=` of `rose-suite.conf` names, from `opt/rose-suite-<key>.conf`. A key of `opts=` must
 have its file, unless it is written in brackets, as `(key)`. Otherwise Rose stops with an error, and
-`am3_from_control` raises `FileNotFoundError`.
+`am3_from_control` raises `FileNotFoundError`. Rose splits `opts=` into keys as a shell splits words, so a quote left
+open stops it with an error too, and `am3_from_control` raises `ValueError`.
 
 `am3_from_control` reads the files as Rose applies them, as if each optional configuration were written after the
 files before it. This means that a section or a size that an optional configuration ignores is ignored, even where a

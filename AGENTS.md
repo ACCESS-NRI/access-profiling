@@ -88,7 +88,8 @@ src/access/profiling/
   payu_configuration.py PayuConfiguration, SubmodelsConfiguration, PayuComponent, PlainComponent, PayuSubmodel,
                         FixedRanksConstraint, payu_model_stdout
   payu_manager.py       PayuManager: experiment-generator, experiment-runner and Payu's job files
-  rose_configuration.py RoseSuiteConfiguration, RoseComponent, RoseProcessGrid, RoseRanks, read_section
+  rose_configuration.py RoseSuiteConfiguration, RoseComponent, RoseProcessGrid, RoseRanks, read_section,
+                        opt_conf_paths
   cylc_manager.py       CylcRoseManager: copies of the control suite, rose suite-run and the Cylc suite database
 
   ── models/: the ACCESS models, as data ──

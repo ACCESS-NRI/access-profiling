@@ -97,11 +97,20 @@ def opt_conf_paths(conf_path: Path, opt_keys: Sequence[str] = ()) -> list[Path]:
     Raises:
         FileNotFoundError: If the file does not exist, or the optional configuration of a key not in brackets does
             not, which Rose refuses too.
+        ValueError: If the file's `opts=` cannot be split into keys, such as where it leaves a quote open, which Rose
+            refuses too.
     """
     head = _HEADER.split(conf_path.read_text(encoding="utf-8"), maxsplit=1)[0]
     opts = _parse(head, conf_path).active().get("opts")
+    try:
+        # As Rose splits it.
+        keys = shlex.split(opts or "")
+    except ValueError as error:
+        raise ValueError(
+            f"{conf_path} states opts as {opts}, which cannot be split into keys ({error}). Rose refuses it too."
+        ) from error
     paths = []
-    for key in [*shlex.split(opts or ""), *opt_keys]:
+    for key in [*keys, *opt_keys]:
         name = key[1:-1] if key.startswith("(") and key.endswith(")") else key
         path = conf_path.parent / "opt" / f"{conf_path.stem}-{name}{conf_path.suffix}"
         if path.is_file():

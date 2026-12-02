@@ -285,6 +285,16 @@ class TestOptConfPaths:
         with pytest.raises(FileNotFoundError, match=r"There is no .*opt/rose-app-a.conf.*Write the key as \(a\)"):
             opt_conf_paths(conf, keys)
 
+    def test_an_opts_that_cannot_be_split_is_refused(self, tmp_path):
+        """Named with the file, which Rose refuses too, rather than as `shlex.split`'s bare error."""
+        conf = self.app(tmp_path, "opts='a\n", ["a"])
+
+        with pytest.raises(
+            ValueError,
+            match=rf"^{re.escape(str(conf))} states opts as 'a, which cannot be split into keys \(No closing",
+        ):
+            opt_conf_paths(conf)
+
     def test_those_of_a_suite_are_named_after_its_file(self, tmp_path):
         """`opt/rose-suite-<key>.conf`, as Rose names them, which `read_section` then reads over the file."""
         (tmp_path / "opt").mkdir()
