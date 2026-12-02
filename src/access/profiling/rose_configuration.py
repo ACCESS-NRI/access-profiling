@@ -16,7 +16,8 @@ than new code.
 The files are read and written with `RoseConfParser` from access-config-utils. A setting Rose is told to ignore,
 written `!KEY=VALUE` or `!!KEY=VALUE`, is one the suite does not run with, so it is never read as the setting. A
 setting written both in use and ignored is in the state written last, as Rose reads it, which `RoseConfig.active`
-gives.
+gives. So is a section whose header is written both in use and ignored, and it holds the settings under every header
+of its name.
 """
 
 from abc import ABC, abstractmethod
@@ -51,9 +52,11 @@ def read_section(conf_path: Path, section: str) -> dict[str, str]:
     """Returns the settings of one section of a Rose configuration file that Rose uses.
 
     A setting Rose is told to ignore is left out, since the suite does not run with it. A setting written both in
-    use and ignored is in the state written last, as Rose reads it. A setting with nothing after its `=` reads as
-    the empty string, as Rose reads it. A value continued over several lines is one string, its lines joined by
-    newlines.
+    use and ignored is in the state written last, as Rose reads it. A section whose header is written both in use
+    and ignored is read as Rose reads it too: it is in the state of the header written last, and holds the settings
+    under every header of its name, a setting written under more than one of them as it is written last. A setting
+    with nothing after its `=` reads as the empty string, as Rose reads it. A value continued over several lines is
+    one string, its lines joined by newlines.
 
     Args:
         conf_path (Path): The file, such as a suite's `rose-suite.conf` or an app's `rose-app.conf`.
