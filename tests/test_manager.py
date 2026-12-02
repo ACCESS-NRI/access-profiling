@@ -536,6 +536,37 @@ def test_archive_experiments(mock_archive, mock_mkdir):
     assert manager.experiments["exp1"].record(manager.work_dir)["ncpus"] == 4
 
 
+def test_archive_experiments_says_what_became_of_every_experiment(tmp_path):
+    """In the order of the study, those it left as they were included, so that a call that archives nothing says why."""
+    statuses = {
+        "done": ProfilingExperimentStatus.DONE,
+        "new": ProfilingExperimentStatus.NEW,
+        "running": ProfilingExperimentStatus.RUNNING,
+        "failed": ProfilingExperimentStatus.FAILED,
+        "archived": ProfilingExperimentStatus.ARCHIVED,
+    }
+    paths = [tmp_path / name for name in statuses]
+    manager = MockProfilingManager(paths, ncpus=[4] * len(paths), work_dir=tmp_path, archive_dir=tmp_path / "archive")
+    for path, status in zip(paths, statuses.values(), strict=True):
+        path.mkdir()
+        manager.experiments[path.name].status = status
+
+    table = manager.archive_experiments()
+
+    assert table["outcome"].to_dict() == {
+        "done": "archived",
+        "new": "skipped: not yet run",
+        "running": "skipped: still running",
+        "failed": "skipped: its run failed",
+        "archived": "skipped: already archived",
+    }
+    assert list(table.index) == list(statuses)
+    assert list(table["status"]) == ["ARCHIVED", "NEW", "RUNNING", "FAILED", "ARCHIVED"]
+    assert (tmp_path / "archive" / "done.tar.gz").is_file()
+    empty = MockProfilingManager([], work_dir=tmp_path / "empty", archive_dir=tmp_path / "empty-archive")
+    assert list(empty.archive_experiments().columns) == ["outcome", "status", "ncpus", "layout"]
+
+
 def test_add_experiment_from_directory(tmp_path):
     """Test the add_experiment_from_directory method of ProfilingManager."""
 

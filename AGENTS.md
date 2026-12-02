@@ -329,10 +329,14 @@ guide with the change.
 - **Regenerating leaves a FAILED experiment FAILED**: the failure is the run's record, and
   `run_experiments(retry_failed=True)` is what clears it.
 - **A call that acts on the study returns what it did**: `generate`, `run_experiments` and `archive_experiments` return
-  the experiments they created, submitted or archived, as `status()` shows them (`_table`), with no rows where there
-  were none. A label named as a column of a table, such as `status`, is shown as `"<key> (label)"` (`_with_labels`), in
-  the plan's table too. `status()` asks the engine first. How a run is submitted is an argument of the call that submits
-  it, never an attribute set in another cell: Payu's `nruns` and `startfrom_restart` are `run_experiments`'.
+  every experiment they looked at, as `status()` shows them and in the order of the study, with a first column,
+  `outcome`, saying what each call did with it or why it skipped it (`_table`). `generate` looks at the experiments of
+  its plan, held ones included, and the others at every experiment. A call that did nothing therefore says why, since a
+  notebook shows no INFO message. Every engine's `run_experiments` skips what `_not_submitted` says, for the reason it
+  gives. A label named as a column of a table, such as `status` or `outcome`, is shown as `"<key> (label)"`
+  (`_with_labels`), in the plan's table too. `status()` asks the engine first. How a run is submitted is an argument of
+  the call that submits it, never an attribute set in another cell: Payu's `nruns` and `startfrom_restart` are
+  `run_experiments`'.
 - **The control is changed by what the application needs, under what the study asks.** `Application.control_changes`
   (`{}` by default) is what every experiment of the application needs of the control, such as OM3's ESMF summary.
   `control_options` is the study's, given to the manager and deep-copied there. `_control_options` merges the second

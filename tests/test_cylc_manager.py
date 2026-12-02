@@ -485,16 +485,17 @@ def test_a_dry_run_of_a_suite_without_a_run_directory(tmp_path, caplog):
 
 @mock.patch("access.profiling.cylc_manager.subprocess.run")
 def test_run_experiments_skips_when_no_new_experiments(mock_subprocess, caplog, manager):
-    """run_experiments should do nothing when there are no NEW experiments."""
+    """run_experiments should do nothing when there are no NEW experiments, and say why in what it returns."""
 
     manager.experiments["u-aa123"] = ProfilingExperiment(path=Path("/fake/path"))
     manager.experiments["u-aa123"].status = ProfilingExperimentStatus.DONE
 
     with caplog.at_level(logging.INFO):
-        manager.run_experiments()
+        table = manager.run_experiments()
 
     mock_subprocess.assert_not_called()
     assert "No new experiments to run" in caplog.text
+    assert table["outcome"].to_dict() == {"u-aa123": "skipped: already run"}
 
 
 @mock.patch("access.profiling.cylc_manager.subprocess.run")
@@ -543,13 +544,15 @@ def test_run_experiments_retries_failed_when_asked(mock_subprocess, manager):
     manager.experiments["done"] = ProfilingExperiment(path=Path("/fake/done"))
     manager.experiments["done"].status = ProfilingExperimentStatus.DONE
 
-    manager.run_experiments(retry_failed=True)
+    table = manager.run_experiments(retry_failed=True)
 
     assert mock_subprocess.call_args_list == [
         mock.call(["rose", "suite-run", "--new"], cwd=Path("/fake/failed"), check=True, capture_output=True, text=True),
         mock.call(["rose", "suite-run"], cwd=Path("/fake/new"), check=True, capture_output=True, text=True),
     ]
     assert manager.experiments["failed"].status == ProfilingExperimentStatus.RUNNING
+    assert table["outcome"].to_dict() == {"failed": "submitted", "new": "submitted", "done": "skipped: already run"}
+    assert list(table["status"]) == ["RUNNING", "RUNNING", "DONE"]
 
 
 @mock.patch("access.profiling.cylc_manager.subprocess.run")
@@ -557,10 +560,11 @@ def test_run_experiments_leaves_failed_alone_by_default(mock_subprocess, manager
     manager.experiments["failed"] = ProfilingExperiment(path=Path("/fake/failed"))
     manager.experiments["failed"].status = ProfilingExperimentStatus.FAILED
 
-    manager.run_experiments()
+    table = manager.run_experiments()
 
     mock_subprocess.assert_not_called()
     assert manager.experiments["failed"].status == ProfilingExperimentStatus.FAILED
+    assert table.loc["failed", "outcome"] == "skipped: its run failed (retry_failed=False)"
 
 
 @mock.patch("access.profiling.cylc_manager.subprocess.run")

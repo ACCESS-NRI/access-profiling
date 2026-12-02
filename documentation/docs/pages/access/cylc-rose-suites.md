@@ -317,6 +317,10 @@ the files that the changes name, and the files keep their permissions.
 manager.run_experiments()
 ```
 
+This returns a table of the experiments, as
+[Running the experiments](../user-guide/experiments.md#running-the-experiments) describes, which says `submitted` for
+each suite it ran.
+
 The manager then checks how each suite is going by reading the database in its run directory, as described in
 [Experiments and their statuses](../user-guide/index.md#experiments-and-their-statuses). A suite fails as soon as
 one of its tasks fails and Cylc does not run it again. Some suites retry a task that failed, as those of ACCESS-AM3
@@ -325,8 +329,9 @@ retry the UM once: the suite is RUNNING until the retry ends. You can also run a
 
 ## Running failed suites again
 
-To run the failed suites again, use `run_experiments(retry_failed=True)`. A failed suite is run with
-`rose suite-run --new`, which first deletes its run directory, as `rose suite-clean` does. This means that the
+To run the failed suites again, use `run_experiments(retry_failed=True)`. Without it, the table that
+`run_experiments` returns says `skipped: its run failed (retry_failed=False)` for each failed suite. A failed suite is
+run with `rose suite-run --new`, which first deletes its run directory, as `rose suite-clean` does. This means that the
 suite starts again from the beginning, and that the logs and the database of the failed run are lost. Look at them
 before you run the suite again.
 

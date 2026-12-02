@@ -1134,14 +1134,29 @@ class TestRunOptions:
         assert manager.experiments == {}
 
     @mock.patch("access.profiling.payu_manager.ExperimentRunner")
-    def test_the_experiments_submitted_are_returned(self, mock_experiment_runner, manager):
-        """As status() shows them, so that the cell that runs them says what it did."""
-        with mock.patch.dict(manager.experiments, self.experiments()):
+    def test_every_experiment_is_returned_with_what_became_of_it(self, mock_experiment_runner, manager):
+        """As status() shows them, so that the cell that runs them says what it did, and why it left the others."""
+        experiments = {
+            **self.experiments(),
+            "branch3": _experiment(Path("branch3"), ProfilingExperimentStatus.RUNNING),
+            "branch4": _experiment(Path("branch4"), ProfilingExperimentStatus.FAILED),
+            "branch5": _experiment(Path("branch5"), ProfilingExperimentStatus.ARCHIVED),
+        }
+        with mock.patch.dict(manager.experiments, experiments):
             submitted = manager.run_experiments()
 
-            assert list(submitted.index) == ["branch1"]
+            assert submitted["outcome"].to_dict() == {
+                "branch1": "submitted",
+                "branch2": "skipped: already run",
+                "branch3": "skipped: still running",
+                "branch4": "skipped: its run failed (retry_failed=False)",
+                "branch5": "skipped: already archived",
+            }
+            assert list(submitted.columns) == ["outcome", "status", "ncpus", "layout"]
             assert submitted.loc["branch1", "status"] == "RUNNING"
-            assert manager.run_experiments().empty, "nothing is left to submit"
+            again = manager.run_experiments()
+            assert again.loc["branch1", "outcome"] == "skipped: still running", "nothing is left to submit"
+            assert len(again) == 5
 
 
 class TestRetryFailed:
@@ -2212,9 +2227,10 @@ class TestPlans:
             again = manager.generate(plan)
 
         mock_experiment_generator.assert_called_once()
-        assert list(created.index) == ["exp-0001", "exp-0002", "exp-0003", "exp-0004"]
+        names = ["exp-0001", "exp-0002", "exp-0003", "exp-0004"]
+        assert created["outcome"].to_dict() == dict.fromkeys(names, "created")
         assert set(created["status"]) == {"NEW"}
-        assert again.empty
+        assert again["outcome"].to_dict() == dict.fromkeys(names, "skipped: already in the study")
         assert "Experiment exp-0001 has been created for this configuration since the plan was made." in caplog.text
         assert repr(self.plan(manager)) == (
             "<StudyPlan of plan_scaling_experiments: 0 new experiments, 0 to regenerate, 4 already held>"
@@ -2277,8 +2293,40 @@ class TestPlans:
             created = manager.generate(plan)
 
         mock_experiment_generator.assert_not_called()
-        assert created.empty
+        assert created["outcome"].to_dict() == {
+            "exp-0001": "skipped: already in the study",
+            "exp-0002": "skipped: no longer failed",
+            "exp-0003": "skipped: already in the study",
+            "exp-0004": "skipped: already in the study",
+        }
+        assert created.loc["exp-0002", "status"] == "DONE"
         assert "Experiment exp-0002 is DONE now, not FAILED, so it is left as it is." in caplog.text
+
+    @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
+    def test_generating_says_what_became_of_every_experiment_of_the_plan(self, mock_experiment_generator, manager):
+        """In the order of the study, those left as they were included, so that a call that creates nothing says why.
+
+        An experiment the plan found held and that the study has forgotten since is not one of them, and a label
+        named as the column of outcomes has a column of its own.
+        """
+        manager.generate(self.plan(manager))
+        manager.experiments["exp-0002"].status = ProfilingExperimentStatus.FAILED
+        plan = self.plan(manager, allocations=None, regenerate_failed=True, labels={"outcome": "mine"})
+        manager.forget_experiment("exp-0003")
+
+        table = manager.generate(plan)
+
+        created = [name for name in manager.experiments if name > "exp-0004"]
+        assert created, "without the allocations, the plan has layouts that the study did not hold"
+        assert table["outcome"].to_dict() == {
+            "exp-0001": "skipped: already in the study",
+            "exp-0002": "regenerated",
+            "exp-0004": "skipped: already in the study",
+            **dict.fromkeys(created, "created"),
+        }
+        assert list(table.index) == list(manager.experiments)
+        assert list(table.columns) == ["outcome", "status", "ncpus", "layout", "outcome (label)"]
+        assert table.loc[created[0], "outcome (label)"] == "mine"
 
     def test_the_plan_of_another_study_is_refused(self, manager, tmp_path):
         """Its changes are what another application, or another study's, comes to."""

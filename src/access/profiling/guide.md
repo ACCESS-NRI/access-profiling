@@ -21,8 +21,8 @@ else is the package's to work out. In particular:
 - Set no attribute of the manager in a cell of its own. What a call needs is an argument of that call, such as the
   `nruns` of `run_experiments`, or of the manager, such as its `control_options`.
 - Configure no logging, and use no `%autoreload` and no loop that waits for jobs. Generating, running and archiving
-  return a table of the experiments they acted on, warnings are shown without any configuration, and
-  `manager.status()` says how the runs are going whenever you ask.
+  return a table that says what they did with each experiment, or why they skipped it, warnings are shown without any
+  configuration, and `manager.status()` says how the runs are going whenever you ask.
 - Do not repeat a change that the application already makes to the control. Printing the manager shows these
   changes, and the control options win where both change the same setting.
 
@@ -184,8 +184,8 @@ manager.archive_experiments()
 
 A new session runs the cells of the imports, the manager, the strategy and the plan again. These create nothing,
 and the plan then counts the experiments that the study already has. Generating the plan again creates nothing twice,
-and running the experiments again submits only those that have not run. Parsing, and the tables and plots after it,
-can be run again whenever more runs have finished.
+and running the experiments again submits only those that have not run. The table that each of them returns says why
+it skipped the others. Parsing, and the tables and plots after it, can be run again whenever more runs have finished.
 
 ## Cells that act on the study
 

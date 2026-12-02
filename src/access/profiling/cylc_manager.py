@@ -642,8 +642,9 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
                 False (the default) runs only the new ones.
 
         Returns:
-            pd.DataFrame: The experiments run, one row each, as status() shows them. It has no rows when there was
-                nothing to run.
+            pd.DataFrame: Every experiment, as status() shows them, with a first column, `outcome`, saying what became
+                of each: `submitted`, `skipped: still running`, `skipped: already run`, `skipped: already archived`,
+                or `skipped: its run failed (retry_failed=False)`.
 
         Raises:
             subprocess.CalledProcessError: If `rose suite-run` fails, as for a failed suite still running, once what
@@ -654,15 +655,12 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         # one generated and run in an earlier session comes back NEW. Ask before deciding what to submit.
         self.update_statuses()
 
-        wanted = {ProfilingExperimentStatus.NEW}
-        if retry_failed:
-            wanted.add(ProfilingExperimentStatus.FAILED)
-
-        to_run = {name: exp for name, exp in self.experiments.items() if exp.status in wanted}
+        outcomes = self._not_submitted(retry_failed)
+        to_run = {name: exp for name, exp in self.experiments.items() if name not in outcomes}
 
         if not to_run:
             logger.info("No new experiments to run. Will skip execution.")
-            return self._table([])
+            return self._table(outcomes)
 
         for name, exp in to_run.items():
             # The database of a failed run records the task that failed, and a run over it would still read as
@@ -684,7 +682,8 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
             for line in result.stderr.splitlines():
                 logger.warning(f"[{name}] {line}")
             exp.status = ProfilingExperimentStatus.RUNNING
-        return self._table(list(to_run))
+            outcomes[name] = "submitted"
+        return self._table(outcomes)
 
     def _delete_experiments(self, names: list[str], dry_run: bool, **kwargs) -> None:
         """Deletes the experiment and run directories of Rose Cylc experiments.
@@ -748,7 +747,8 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
             overwrite (bool): Whether to overwrite existing archives. Defaults to False.
 
         Returns:
-            pd.DataFrame: The experiments archived by this call, one row each, as status() shows them.
+            pd.DataFrame: Every experiment, as status() shows them, with a first column, `outcome`, saying what became
+                of each: `archived`, or why it was skipped, as `ProfilingManager.archive_experiments` says.
         """
         if exclude_dirs is None:
             exclude_dirs = [".svn", "share"]
