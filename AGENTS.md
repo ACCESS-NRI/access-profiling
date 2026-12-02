@@ -60,8 +60,8 @@ src/access/profiling/
   experiment.py         ProfilingLog (one log -> one xr.Dataset), ConfigurationChoice (one configuration a study
                         asks an experiment for), ExperimentPlan, StudyPlan (what planning returns, and generating
                         creates), ExperimentCoordinate (a quantity of a layout that tables and plots are arranged by),
-                        find_component, component_cores, ProfilingExperimentStatus, ProfilingExperiment (its record,
-                        and its archive to and from a tarball)
+                        component_cores, ProfilingExperimentStatus, ProfilingExperiment (its record, and its archive
+                        to and from a tarball)
   manager.py            ProfilingManager[AppT]: planning and generation, records and the study file, statuses,
                         parsing
   results.py            ProfilingResults (what parsing returns: selection, reductions, tables and plotting),
@@ -286,11 +286,12 @@ guide with the change.
   experiment's `run_path`. `_edits` works out the text of every file a call changes and writes nothing: it is what
   `_refuse_plans` checks and what `_create_experiments` writes, so the two cannot disagree, and `_refuse_plans` keeps it
   (`_checked`) for `_create_experiments` to write, since a large `.conf` takes seconds to read. A `.conf` file is edited
-  with `RoseConfParser` (`{section: {key: value}}`, `""` for no section, an ignored setting enabled), any other by text
-  replacement, refused where the text does not occur. A regenerated experiment's `.conf` files are edited in its copy,
-  so that a correction made there by hand survives, and its other files are taken from the control again, since
-  replacing a text twice can apply it twice. A plan's walltime goes into the application's `walltime_variable`, and is
-  refused where there is none, or where the plan's changes set that variable.
+  with `RoseConfParser` (`{section: {key: value}}`, `""` for no section, an ignored setting enabled where it stands,
+  with `RoseConfig.enable`), any other by text replacement, refused where the text does not occur. A regenerated
+  experiment's `.conf` files are edited in its copy, so that a correction made there by hand survives, and its other
+  files are taken from the control again, since replacing a text twice can apply it twice. A plan's walltime goes into
+  the application's `walltime_variable`, and is refused where there is none, or where the plan's changes set that
+  variable.
 - **No status is stored.** A new manager finds the experiments of `work_dir` again from their records, as NEW, or
   DONE where the record says `complete`, and the tarballs in `archive_dir`, as ARCHIVED, an archive replacing the
   experiment found in `work_dir`. A tarball it cannot read is skipped with a warning. Every other status is read
@@ -383,8 +384,9 @@ guide with the change.
   class. Its `parse_layout` is a true inverse of `config_changes`, process grids included, where a component states
   its `grid`; one without a grid is read but not searched for (CM3). A component lists every variable it reads
   (`suite_variables`), and a configuration refuses a variable used for two settings, its `walltime_variable`
-  included, which would overwrite each other. Rose files are read with `RoseConfParser` from access-config-utils, through `read_section`, which leaves out
-  what Rose ignores (`!KEY`, `!!KEY`) and refuses a setting written both in use and ignored.
+  included, which would overwrite each other. Rose files are read with `RoseConfParser` from access-config-utils,
+  through `read_section`, which keeps what Rose uses (`RoseConfig.active`): it leaves out what Rose ignores (`!KEY`,
+  `!!KEY`), and reads a setting or a section written both in use and ignored in the state written last, as Rose does.
 - **Presets are module-level values with a docstring on the line after**, which is what puts them in the API
   reference. A model ships a preset per distinct layout, and a control source per configuration, beside the presets
   rather than on them: at the configuration's latest release tag, or at its `dev-*` branch while it has no release,
@@ -473,12 +475,12 @@ same second leaves the mutant's `.pyc` loaded.
   an attribute named `autospec`.
 - **Sample logs are inline**, as triple-quoted strings in module-scoped fixtures; there is no `tests/data/`. Module
   scope is for immutable data and parsers, function scope for anything mutable, such as a manager or a dataset.
-- **`conftest.py` has one fixture**, `close_figures`, which closes the figures every test drew. The rest are
-  helpers, imported with `from conftest import ...`: those that narrow an optional result with an assertion message
-  rather than an `AttributeError` (`component_of`, `layout_of`, `decomposition_of`, `grid_of`, `legend_labels`), and
-  those more than one module needs (`fake_parser`, `select_layouts` for a Payu application, `write_suite_conf`
-  for the variables of a Rose suite, `leaf_layout` and `layout_with` for a layout built by hand, and
-  `MockApplication`). The import works because `tests/` has no `__init__.py`: don't add one.
+- **`conftest.py` has one fixture**, `close_figures`, which closes the figures every test drew. The rest are helpers,
+  imported with `from conftest import ...`: those that narrow an optional result with an assertion message rather than
+  an `AttributeError` (`layout_of`, `decomposition_of`, `grid_of`, `legend_labels`), and those more than one module
+  needs (`fake_parser`, `select_layouts` for a Payu application, `write_suite_conf` for the variables of a Rose suite,
+  `leaf_layout` and `layout_with` for a layout built by hand, and `MockApplication`). The import works because `tests/`
+  has no `__init__.py`: don't add one.
 - **The tests of `results.py` describe a study by changing it**, through `ParsedStudy` in `test_results.py`, which
   keeps the parts of each experiment and makes a `ProfilingResults` of them for every call. A test of what the
   results themselves do, such as not changing, calls `.results()` and holds on to what it returns.
@@ -564,6 +566,8 @@ top as its reader would before calling a change done.
   of the package is the one without it.
 - ruff, line length 120, rules `E,F,B,C4,SIM,PTH,UP,I,N,C901`. `PTH` keeps the code on `pathlib`. `C901` is
   enforced: split the function rather than silencing it.
+- What comes from access-config-utils is imported from `access.config`, never from its submodules, in the code, the
+  tests and the pages alike. It exports the parsers, the layout search, the strategies and the constraints.
 - Parameters and return values are annotated, with `X | None` and built-in generics and without
   `from __future__ import annotations`. Tests are the exception.
 - Data types are `@dataclass(frozen=True)`; `__post_init__` validates, and normalises with `object.__setattr__`.

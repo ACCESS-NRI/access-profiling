@@ -11,10 +11,8 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
-from access.config.parallel_component import ComponentLayout, CoreSharing
-from access.config.parallel_domain import Domain, DomainDecompositionSpec
-from access.config.parallel_mpi_grid import MPICartesianGrid
-from conftest import component_of, layout_with, leaf_layout
+from access.config import ComponentLayout, CoreSharing, Domain, DomainDecompositionSpec, MPICartesianGrid
+from conftest import layout_with, leaf_layout
 
 from access.profiling.experiment import (
     RECORD_FILENAME,
@@ -23,11 +21,8 @@ from access.profiling.experiment import (
     ProfilingExperiment,
     ProfilingExperimentStatus,
     ProfilingLog,
-    _layout_from_record,
-    _layout_record,
     component_cores,
     experiment_directory_walker,
-    find_component,
     read_archived_record,
     read_record,
     read_versioned,
@@ -741,23 +736,84 @@ def recorded_layout():
     )
 
 
+RECORDED_LAYOUT = {
+    "name": "model",
+    "n_cores": 10,
+    "n_ranks": 8,
+    "threads_per_rank": None,
+    "decomposition": None,
+    "sub_layouts": [
+        {
+            "name": "atm",
+            "n_cores": 4,
+            "n_ranks": 4,
+            "threads_per_rank": 1,
+            "decomposition": {"domain": [8, 6], "grid": [2, 2]},
+            "sub_layouts": [],
+            "core_sharing": "PARTITIONED",
+            "core_offset": 0,
+        },
+        {
+            "name": "shared",
+            "n_cores": 4,
+            "n_ranks": 4,
+            "threads_per_rank": None,
+            "decomposition": None,
+            "sub_layouts": [
+                {
+                    "name": "cpl",
+                    "n_cores": 4,
+                    "n_ranks": 4,
+                    "threads_per_rank": 1,
+                    "decomposition": None,
+                    "sub_layouts": [],
+                    "core_sharing": "PARTITIONED",
+                    "core_offset": 0,
+                },
+                {
+                    "name": "ice",
+                    "n_cores": 2,
+                    "n_ranks": 2,
+                    "threads_per_rank": 1,
+                    "decomposition": None,
+                    "sub_layouts": [],
+                    "core_sharing": "PARTITIONED",
+                    "core_offset": 2,
+                },
+            ],
+            "core_sharing": "SHARED",
+            "core_offset": 0,
+        },
+    ],
+    "core_sharing": "PARTITIONED",
+    "core_offset": 0,
+}
+"""`recorded_layout()` as a record of version 1 holds it, written out, so that the format cannot change unnoticed."""
+
+
 class TestLayoutRecord:
-    """A layout written into a record, and built again from it."""
+    """A layout written into a record, and built again from it, by access-config-utils."""
 
-    def test_it_comes_back_as_it_was_through_json(self):
-        layout = recorded_layout()
+    def test_it_is_written_in_the_format_of_the_record(self, tmp_path):
+        """`ComponentLayout.to_dict` writes the layout, so a change to its format would need a new record version."""
+        experiment = ProfilingExperiment(tmp_path / "exp-0001", layout=recorded_layout())
 
-        record = json.loads(json.dumps(_layout_record(layout)))
+        assert experiment.record(tmp_path)["layout"] == RECORDED_LAYOUT
 
-        assert _layout_from_record(record) == layout
+    def test_it_comes_back_as_it_was_through_json(self, tmp_path):
+        record = json.loads(
+            json.dumps(ProfilingExperiment(tmp_path / "exp-0001", layout=recorded_layout()).record(tmp_path))
+        )
 
-    def test_one_stated_wrongly_is_refused(self):
+        assert ProfilingExperiment.from_record(record, tmp_path / "exp-0001").layout == recorded_layout()
+
+    def test_one_stated_wrongly_is_refused(self, tmp_path):
         """The layout is built again, so a record edited into something that is no layout does not get through."""
-        record = _layout_record(recorded_layout())
-        record["sub_layouts"][0]["n_ranks"] = 3
+        record = ProfilingExperiment(tmp_path / "exp-0001", layout=recorded_layout()).record(tmp_path)
+        record["layout"]["sub_layouts"][0]["n_ranks"] = 3
 
         with pytest.raises(ValueError, match="n_ranks"):
-            _layout_from_record(record)
+            ProfilingExperiment.from_record(record, tmp_path / "exp-0001")
 
 
 class TestRecord:
@@ -779,7 +835,7 @@ class TestRecord:
             "path": "exp-0001/config",
             "run_path": "/runs/exp-0001",
             "complete": False,
-            "layout": _layout_record(layout),
+            "layout": RECORDED_LAYOUT,
             "changes": {"ice_in": {"domain_nml": {"block_size_x": "15"}}},
             "labels": {"blocks per rank": "5-8"},
             "ncpus": 104,
@@ -1108,16 +1164,21 @@ class TestExperimentCoordinate:
             coordinate.name = "ranks"
 
 
-class TestFindComponent:
-    """Looking a component up in a layout, which access.config offers no way to do."""
+class TestComponentCores:
+    """The cores a layout gives one component, as a coordinate of the experiments."""
 
-    def test_it_finds_a_component_beside_the_others(self):
-        layout = layout_with(ocn=240, ice=120)
-        assert component_of(layout, "ice").n_cores == 120
+    def test_it_is_named_after_the_component(self):
+        assert component_cores("ice").name == "ice cores"
 
-    def test_it_finds_the_layout_itself(self):
-        layout = layout_with(ocn=240)
-        assert find_component(layout, "model") is layout
+    def test_its_value_is_the_cores_the_layout_gives_the_component(self):
+        assert component_cores("ice").value(layout_with(ocn=240, ice=120)) == 120
+
+    def test_cores_are_not_ranks(self):
+        """A component with two threads on each rank occupies twice as many cores as it has ranks."""
+
+        threaded = ComponentLayout(name="atm", n_cores=96, n_ranks=48, threads_per_rank=2, decomposition=None)
+
+        assert component_cores("atm").value(threaded) == 96
 
     def test_it_looks_at_any_depth(self):
         """A tree groups components as the model runs them, not as a reader asks about them."""
@@ -1138,27 +1199,7 @@ class TestFindComponent:
             decomposition=None,
             sub_layouts=(shared, leaf_layout("ocn", 240)),
         )
-        assert component_of(layout, "ice").n_cores == 120
-
-    def test_a_component_that_is_not_there(self):
-        assert find_component(layout_with(ocn=240), "atm") is None
-
-
-class TestComponentCores:
-    """The cores a layout gives one component, as a coordinate of the experiments."""
-
-    def test_it_is_named_after_the_component(self):
-        assert component_cores("ice").name == "ice cores"
-
-    def test_its_value_is_the_cores_the_layout_gives_the_component(self):
-        assert component_cores("ice").value(layout_with(ocn=240, ice=120)) == 120
-
-    def test_cores_are_not_ranks(self):
-        """A component with two threads on each rank occupies twice as many cores as it has ranks."""
-
-        threaded = ComponentLayout(name="atm", n_cores=96, n_ranks=48, threads_per_rank=2, decomposition=None)
-
-        assert component_cores("atm").value(threaded) == 96
+        assert component_cores("ice").value(layout) == 120
 
     def test_a_layout_without_the_component(self):
         with pytest.raises(ValueError, match="The layout holds no component 'atm'. It holds \\['model', 'ocn'\\]"):

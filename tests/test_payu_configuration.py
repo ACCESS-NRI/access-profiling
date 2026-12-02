@@ -4,11 +4,17 @@
 from dataclasses import dataclass
 
 import pytest
-from access.config.parallel_allocation_strategies import FixedAllocation, FreeAllocation, RootAllocation
-from access.config.parallel_component import ComponentLayout
-from access.config.parallel_constraints import FixedThreadsPerRankConstraint, MaxWastedCoreFractionConstraint
-from access.config.parallel_domain import Domain, DomainDecompositionSpec
-from access.config.parallel_mpi_grid import MPICartesianGrid
+from access.config import (
+    ComponentLayout,
+    Domain,
+    DomainDecompositionSpec,
+    FixedAllocation,
+    FixedThreadsPerRankConstraint,
+    FreeAllocation,
+    MaxWastedCoreFractionConstraint,
+    MPICartesianGrid,
+    RootAllocation,
+)
 from conftest import fake_parser, grid_of, layout_of, select_layouts
 
 from access.profiling.application import LogSpec, log_at

@@ -6,13 +6,16 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
-from access.config.parallel_allocation_strategies import FixedAllocation, FreeAllocation, RootAllocation
-from access.config.parallel_component import ComponentLayout
-from access.config.parallel_constraints import (
+from access.config import (
+    ComponentLayout,
+    Domain,
+    DomainDecompositionSpec,
+    FixedAllocation,
+    FreeAllocation,
+    MPICartesianGrid,
+    RootAllocation,
     SubdomainAspectRatioConstraint,
 )
-from access.config.parallel_domain import Domain, DomainDecompositionSpec
-from access.config.parallel_mpi_grid import MPICartesianGrid
 from conftest import decomposition_of, grid_of, select_layouts
 
 from access.profiling.cice5_parser import CICE5ProfilingParser
@@ -274,17 +277,6 @@ def test_esm16_generate_scaling_experiments(mock_experiment_generator, manager):
     assert block["config.yaml"]["walltime"] == "2:00:00"
 
 
-def _config_text(submodels: list[dict]) -> str:
-    """A Payu configuration declaring the given submodels."""
-
-    lines = ["model: access", "submodels:"]
-    for submodel in submodels:
-        lines.append(f"  - name: {submodel['name']}")
-        if "ncpus" in submodel:
-            lines.append(f"    ncpus: {submodel['ncpus']}")
-    return "\n".join(lines) + "\n"
-
-
 class TestESM16ParseLayout:
     """Reading back what an ACCESS-ESM1.6 experiment gave each of its components."""
 
@@ -319,7 +311,7 @@ class TestESM16ParseLayout:
         assert layout.n_cores == 508
         assert layout.idle_cores == 0
 
-    def test_the_cores_agree_with_what_generation_wrote(self, esm16, pi_control_layout):
+    def test_the_cores_agree_with_what_generation_wrote(self, esm16, pi_control_layout, tmp_path):
         """The round trip that matters: what config_changes writes is what this reads back.
 
         Over the configuration's own declaration of the control's submodels, which is what both sides use:
@@ -335,8 +327,7 @@ class TestESM16ParseLayout:
         ]
         assert len(written) == 3, "the three components, with OASIS's slot preserved rather than written"
 
-        with mock.patch.object(Path, "read_text", return_value=_config_text(written)):
-            layout = esm16.parse_layout(Path("/fake/expt"))
+        layout = esm16.parse_layout(self._config(tmp_path, written))
 
         assert {sub.name: sub.n_cores for sub in layout.sub_layouts} == {
             sub.name: sub.n_cores for sub in pi_control_layout.sub_layouts

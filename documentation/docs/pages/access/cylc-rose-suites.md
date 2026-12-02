@@ -143,7 +143,7 @@ gives the UM every core then leaves the process grid as the only choice. We sear
 cores:
 
 ```python
-from access.config.parallel_allocation_strategies import FixedAllocation, RootAllocation
+from access.config import FixedAllocation, RootAllocation
 
 allocations = RootAllocation(subcomponents={"UM": FixedAllocation(core_fraction=1.0)})
 layouts = manager.select_layouts(576, allocations=allocations)
@@ -178,7 +178,8 @@ This prints:
 
 The ranks of the I/O server are never part of a layout, so every copy keeps those of the control. For ACCESS-rAM3,
 each of the two nests is a component of its own, `UM rs01` and `UM rs02`. Each nest runs as a job of its own, so
-each can take every core: give both a `WholeRangeAllocation()`. The layouts of ACCESS-CM3 cannot be searched for,
+each can take every core. The two nests share the cores of the suite. A nest that an allocation strategy does not
+name takes all of them, so the search needs no strategy at all. The layouts of ACCESS-CM3 cannot be searched for,
 since its preset does not state the grid of its UM.
 
 ## Generating the experiments
@@ -223,8 +224,9 @@ state it. The variables of `[jinja2:suite.rc]` are Jinja2 values, which the `sui
 with, so a string carries its own quotes, as in `"'tm70'"`. These are the rules of a Rose configuration:
 
 - A setting that the section does not have is added at the end of the section.
-- A setting that the suite ignores, written `!KEY=` or `!!KEY=`, is enabled. This is what `rose suite-run -D` does
-  with such a setting.
+- A setting that the suite ignores, written `!KEY=` or `!!KEY=`, is enabled where it stands. This is what
+  `rose suite-run -D` does with such a setting.
+- A setting named with its marks, such as `!KEY`, is refused. Name the setting without them.
 - A section that the file does not have is refused, and so is one that the file ignores.
 - The rest of the file is kept as it is, comments included.
 
@@ -260,8 +262,6 @@ returns. The walltime is then a text to replace, among the control options. For 
 as in [Getting the control suite](#getting-the-control-suite):
 
 ```python
-from access.config.parallel_allocation_strategies import WholeRangeAllocation
-
 from access.profiling import ConfigurationChoice, ExistingDirectoryControlSource
 from access.profiling.models.um_suites import RAM3
 
@@ -272,8 +272,7 @@ ram3 = CylcRoseManager(
     control=ExistingDirectoryControlSource(Path.home() / "roses" / "u-by395"),
     control_options={"site/nci-gadi/suite-adds.rc": {"-l walltime = 3600": "-l walltime = 6:0:0"}},
 )
-allocations = RootAllocation(subcomponents={"UM rs01": WholeRangeAllocation(), "UM rs02": WholeRangeAllocation()})
-layouts = ram3.select_layouts(576, allocations=allocations)
+layouts = ram3.select_layouts(576)
 ram3.generate(ram3.plan_experiments([ConfigurationChoice(layout=layout) for layout in layouts]))
 ```
 
@@ -502,7 +501,7 @@ points, and sets its process grid with `ATM_PROCX` and `ATM_PROCY`, its OpenMP t
 walltime with `ATM_CLOCK`:
 
 ```python
-from access.config.parallel_domain import Domain
+from access.config import Domain
 
 from access.profiling import RoseProcessGrid, RoseSuiteConfiguration
 from access.profiling.models.components import UM_CONSTRAINTS
@@ -552,5 +551,5 @@ A code that is given a number of ranks and nothing else is a
 [`CM3_O25KM`][access.profiling.models.um_suites.CM3_O25KM] gives their cores to the ocean and the sea ice of
 ACCESS-CM3. The components of a suite run side by side, each on cores of its own, and their cores add up. If they
 run instead as jobs of their own, one after the other, they share the cores: pass
-`core_sharing=CoreSharing.SHARED`, with `CoreSharing` from `access.config.parallel_component`, as
+`core_sharing=CoreSharing.SHARED`, with `CoreSharing` from `access.config`, as
 [`RAM3`][access.profiling.models.um_suites.RAM3] does for its two nests.

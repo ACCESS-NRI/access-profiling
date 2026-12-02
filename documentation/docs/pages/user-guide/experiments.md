@@ -101,14 +101,14 @@ and pass a different [`GitControlSource`][access.profiling.control.GitControlSou
 Next we have to decide which parallelisation layouts we want to run. This is done with an allocation strategy, which
 says how many cores each component of the application may get. It can also add other constraints. Without an allocation
 strategy, the manager would find every layout the application can run, and there are a lot of them: 2,677,528 for
-ACCESS-ESM1.6 on 520 cores! The limits of a strategy can be given as fractions of the total number of cores, so the same
-strategy usually works for all the sizes of a study. These are the strategies we use:
+ACCESS-ESM1.6 on 520 cores! Where components take turns on the same cores, as in ACCESS-OM3, it finds only the layouts
+in which each of them uses all of those cores. The limits of a strategy can be given as fractions of the total number of
+cores, so the same strategy usually works for all the sizes of a study. These are the strategies we use:
 
 === "ACCESS-ESM1.6"
 
     ```python
-    from access.config.parallel_allocation_strategies import FreeAllocation, RootAllocation
-    from access.config.parallel_constraints import SubdomainAspectRatioConstraint
+    from access.config import FreeAllocation, RootAllocation, SubdomainAspectRatioConstraint
 
     from access.profiling.models.esm16 import ESM16_PI_CONTROL_CORES
 
@@ -144,8 +144,12 @@ strategy usually works for all the sizes of a study. These are the strategies we
 === "ACCESS-OM3"
 
     ```python
-    from access.config.parallel_allocation_strategies import FreeAllocation, RootAllocation, WholeRangeAllocation
-    from access.config.parallel_constraints import MaxWastedCoreFractionConstraint, RankRatioGroupConstraint
+    from access.config import (
+        FreeAllocation,
+        MaxWastedCoreFractionConstraint,
+        RankRatioGroupConstraint,
+        RootAllocation,
+    )
 
 
     def allocations(num_nodes):
@@ -154,16 +158,7 @@ strategy usually works for all the sizes of a study. These are the strategies we
         return RootAllocation(
             subcomponents={
                 "ocn": FreeAllocation(min_core_fraction=0.85, core_step=step),
-                "shared": FreeAllocation(
-                    min_core_fraction=0.05,
-                    core_step=step,
-                    subcomponents={
-                        "cpl": WholeRangeAllocation(),
-                        "atm": WholeRangeAllocation(),
-                        "ice": WholeRangeAllocation(),
-                        "rof": WholeRangeAllocation(),
-                    },
-                ),
+                "shared": FreeAllocation(min_core_fraction=0.05, core_step=step),
             },
             local_constraints=(MaxWastedCoreFractionConstraint(max_fraction=0.01),),
             group_constraints=(
@@ -176,8 +171,10 @@ strategy usually works for all the sizes of a study. These are the strategies we
     In ACCESS-OM3, the mediator, the data atmosphere, the sea ice and the data runoff take turns on the same
     cores, which are called `shared` here. The ocean runs next to them on cores of its own. With this strategy,
     the ocean gets at least 85% of the cores, and nine to ten times as many as the shared components. Each shared
-    component uses all the shared cores, and at most 1% of the cores are left idle. `core_step` only allows
-    numbers of cores that are multiples of 2, 5 or 15, which reduces the number of layouts for the larger sizes.
+    component uses all the shared cores, and at most 1% of the cores are left idle. The shared components need no
+    strategy of their own for this, since a component under `shared` that the strategy does not name takes all the
+    shared cores. `core_step` only allows numbers of cores that are multiples of 2, 5 or 15, which reduces the
+    number of layouts for the larger sizes.
     Note that the step depends on the number of nodes, which is why the strategy is a function.
 
 The models set no limit of their own on the number of cores a layout leaves idle. If you want one, add a

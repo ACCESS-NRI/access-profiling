@@ -25,8 +25,7 @@ from contextlib import closing
 from pathlib import Path
 
 import pandas as pd
-from access.config import RoseConfParser
-from access.config.parallel_component import ComponentLayout
+from access.config import ComponentLayout, RoseConfig, RoseConfParser
 
 from access.profiling.control import ExistingDirectoryControlSource
 from access.profiling.cylc_parser import CylcDBReader, CylcProfilingParser
@@ -129,35 +128,33 @@ def _source_file(directory: Path, file: str) -> Path:
     return path
 
 
-def _set_setting(settings: dict, key: str, value: object, where: str) -> None:
+def _set_setting(settings: RoseConfig, key: str, value: object, where: str) -> None:
     """Sets one setting of a Rose configuration, enabling it where the file ignores it.
 
     Args:
-        settings (dict): The settings of the section, or of no section, as `RoseConfParser` reads them.
+        settings (RoseConfig): The settings of the section, or of no section, as `RoseConfParser` reads them.
         key (str): The setting.
         value (object): Its value, which has to be one line of text with nothing to trim.
         where (str): The section and the file, for a message.
 
     Raises:
-        ValueError: If the value is not one line of text with nothing to trim, or if the key cannot be a setting
-            there, as a section's name cannot.
+        ValueError: If the key carries ignore marks, if the value is not one line of text with nothing to trim, or if
+            the key cannot be a setting there, as a section's name cannot.
     """
+    # A key with marks would be enabled by `enable`, which drops them: the opposite of what the marks ask for.
+    if key.startswith("!"):
+        raise ValueError(
+            f"The changes set {key} in {where}, a setting named with its ignore marks. Name the setting without them: "
+            "a setting the file ignores is enabled when it is set."
+        )
     if not isinstance(value, str):
         raise ValueError(
             f"The changes set {key} in {where} to {value!r}, which is not a string. A Rose setting is given as the "
             "file is to state it, such as '16', or \"'PT2H'\" for a Jinja2 string."
         )
-    # A setting the file ignores, `!KEY` or `!!KEY`, is enabled, as `rose suite-run -D` overrides it. It cannot be
-    # given its value in place, since its marks are part of its key, and neither can a setting with nothing after its
-    # `=`, whose value has another type: both are written anew, at the end of the section.
-    replaced = [f"!{key}", f"!!{key}"]
-    if key in settings and settings[key] is None:
-        replaced.append(key)
-    for old in replaced:
-        if old in settings:
-            del settings[old]
+    # A setting the file ignores, `!KEY` or `!!KEY`, is enabled where it stands, as `rose suite-run -D` overrides it.
     try:
-        settings[key] = value
+        settings.enable(key, value)
     except (TypeError, ValueError) as error:
         raise ValueError(f"Cannot set {key} in {where} to {value!r}: {error}") from error
 
@@ -167,8 +164,8 @@ def _edit_conf(text: str, layers: list[dict], file: str) -> str:
 
     A layer gives the settings of each section, `{section: {setting: value}}`, with the settings of no section under
     `""`. A value is a string, written as given: a Jinja2 string carries its quotes. A setting the section lacks is
-    added at its end, and so is a setting the file ignores, which is enabled. The rest of the file is kept as it is,
-    comments included.
+    added at its end. A setting the file ignores is enabled where it stands, and so is given its value there, as is a
+    setting with nothing after its `=`. The rest of the file is kept as it is, comments included.
 
     Args:
         text (str): The file.
@@ -180,7 +177,8 @@ def _edit_conf(text: str, layers: list[dict], file: str) -> str:
 
     Raises:
         ValueError: If a layer is not of that shape, if the file has no section a layer names, other than one it
-            ignores, or if a value is not one line of text with nothing to trim.
+            ignores, if a setting is named with its ignore marks, or if a value is not one line of text with nothing
+            to trim.
     """
     conf = RoseConfParser().parse(text)
     for layer in layers:
@@ -190,7 +188,7 @@ def _edit_conf(text: str, layers: list[dict], file: str) -> str:
                     f"The changes to {file} give {settings!r} for {section!r}. A Rose configuration takes the "
                     "settings of each section, {section: {setting: value}}, with those of no section under ''."
                 )
-            target = conf if section == "" else conf.get(section)
+            target = conf if section == "" else conf.active().get(section)
             if not isinstance(target, dict):
                 raise ValueError(
                     f"{file} has no section [{section}] in use, so its settings cannot be changed. Name a section the "

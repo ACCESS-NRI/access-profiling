@@ -10,7 +10,7 @@ reads it. A `ConfigurationChoice` is one configuration a study asks an experimen
 an experiment a manager has decided to create, before any workflow engine has touched it. A `StudyPlan` holds the
 experiments one call planned, which a notebook shows before it creates them. An `ExperimentCoordinate`
 is a quantity of an experiment's layout that a table or a plot puts the experiments side by side by, such as the
-cores of one component, which `component_cores` reads with the help of `find_component`.
+cores of one component, which `component_cores` reads with `ComponentLayout.find`.
 
 An experiment's name says nothing about it, so what it is has to be written down. Each experiment has a record, a
 small JSON file named `RECORD_FILENAME`: in its directory under the working directory, and as the first member of
@@ -38,9 +38,7 @@ from pathlib import Path
 
 import pandas as pd
 import xarray as xr
-from access.config.parallel_component import ComponentLayout, CoreSharing
-from access.config.parallel_domain import Domain, DomainDecompositionSpec
-from access.config.parallel_mpi_grid import MPICartesianGrid
+from access.config import ComponentLayout
 
 from access.profiling.parser import ProfilingParser, flatten_hierarchical
 
@@ -321,34 +319,11 @@ class ExperimentCoordinate:
     value: Callable[[ComponentLayout], Hashable]
 
 
-def find_component(layout: ComponentLayout, name: str) -> ComponentLayout | None:
-    """Returns the part of a layout belonging to the named component, wherever it sits in it.
-
-    A component is looked for at any depth, since a tree groups its components as the application runs them
-    rather than as a reader asks about them: a component that takes its turn on a range of cores shared with
-    others sits under that range, not beside the components running concurrently with it.
-
-    Args:
-        layout (ComponentLayout): Layout to look in, itself included.
-        name (str): Name of the component to look for.
-
-    Returns:
-        ComponentLayout | None: The layout of that component, or None if it holds no such component.
-    """
-    if layout.name == name:
-        return layout
-    for sub_layout in layout.sub_layouts:
-        found = find_component(sub_layout, name)
-        if found is not None:
-            return found
-    return None
-
-
 def component_cores(name: str) -> ExperimentCoordinate:
     """Returns the coordinate that is the number of cores a layout gives the named component.
 
-    The component is looked for at any depth of the layout, as `find_component` looks for it, and the coordinate is
-    named `"<name> cores"`.
+    The component is looked for at any depth of the layout, as `ComponentLayout.find` looks for it, and the
+    coordinate is named `"<name> cores"`.
 
     Args:
         name (str): Name of the component, as the layout names it.
@@ -359,10 +334,12 @@ def component_cores(name: str) -> ExperimentCoordinate:
     """
 
     def cores(layout: ComponentLayout) -> int:
-        found = find_component(layout, name)
-        if found is None:
-            raise ValueError(f"The layout holds no component '{name}'. It holds {sorted(_component_names(layout))}.")
-        return found.n_cores
+        try:
+            return layout.find(name).n_cores
+        except KeyError:
+            raise ValueError(
+                f"The layout holds no component '{name}'. It holds {sorted(_component_names(layout))}."
+            ) from None
 
     return ExperimentCoordinate(f"{name} cores", cores)
 
@@ -501,61 +478,6 @@ def experiment_directory_walker(path: Path, arcname: Path, root: Path, follow_sy
             )
     else:
         yield path, arcname
-
-
-def _layout_record(layout: ComponentLayout) -> dict:
-    """Returns a layout as JSON values, field by field, its sub-layouts included.
-
-    Args:
-        layout (ComponentLayout): The layout.
-
-    Returns:
-        dict: What `_layout_from_record` builds the same layout from.
-    """
-    decomposition = layout.decomposition
-    return {
-        "name": layout.name,
-        "n_cores": layout.n_cores,
-        "n_ranks": layout.n_ranks,
-        "threads_per_rank": layout.threads_per_rank,
-        "decomposition": None
-        if decomposition is None
-        else {"domain": list(decomposition.domain.shape), "grid": list(decomposition.grid.shape)},
-        "sub_layouts": [_layout_record(sub_layout) for sub_layout in layout.sub_layouts],
-        "core_sharing": layout.core_sharing.name,
-        "core_offset": layout.core_offset,
-    }
-
-
-def _layout_from_record(record: dict) -> ComponentLayout:
-    """Returns the layout a record holds, the inverse of `_layout_record`.
-
-    The layout is built again rather than trusted, so one a record states wrongly is refused as any other is.
-
-    Args:
-        record (dict): The layout, as `_layout_record` wrote it.
-
-    Returns:
-        ComponentLayout: The layout.
-
-    Raises:
-        ValueError: If what the record states is not a layout.
-    """
-    decomposition = record["decomposition"]
-    return ComponentLayout(
-        name=record["name"],
-        n_cores=record["n_cores"],
-        n_ranks=record["n_ranks"],
-        threads_per_rank=record["threads_per_rank"],
-        decomposition=None
-        if decomposition is None
-        else DomainDecompositionSpec(
-            Domain(shape=tuple(decomposition["domain"])), MPICartesianGrid(shape=tuple(decomposition["grid"]))
-        ),
-        sub_layouts=tuple(_layout_from_record(sub_layout) for sub_layout in record["sub_layouts"]),
-        core_sharing=CoreSharing[record["core_sharing"]],
-        core_offset=record["core_offset"],
-    )
 
 
 def read_versioned(text: str | bytes, source: Path, what: str, version: int, keys: Iterable[str]) -> dict:
@@ -735,7 +657,7 @@ class ProfilingExperiment:
             ValueError: If the layout the record states is not a layout, or if the record has both a label of a
                 reserved key and one of the key it would be read under.
         """
-        layout = None if record["layout"] is None else _layout_from_record(record["layout"])
+        layout = None if record["layout"] is None else ComponentLayout.from_dict(record["layout"])
         labels = {}
         for key, value in record["labels"].items():
             if key in RESERVED_LABELS:
@@ -776,7 +698,7 @@ class ProfilingExperiment:
             "complete": self.complete,
             # A layout read back from the configuration is left out: it says less than the one the experiment
             # was given, and is not what identifies it.
-            "layout": _layout_record(self.layout) if self.layout is not None and self.layout_given else None,
+            "layout": self.layout.to_dict() if self.layout is not None and self.layout_given else None,
             "changes": self.changes,
             "labels": self.labels,
             "ncpus": self.ncpus,

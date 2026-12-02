@@ -45,7 +45,7 @@ experiment, `ParsedExperiment`. They also include the configurations a study ask
 `ConfigurationChoice`, the plans that planning returns, `StudyPlan`, and the logs and how an application declares
 them, `ProfilingLog`, `LogSpec` and `log_at`.
 `ExperimentCoordinate`, a quantity of a layout that tables and plots are arranged by, is exported too, with
-`component_cores`, the cores of one component, and `find_component`, which finds a component in a layout.
+`component_cores`, the cores of one component.
 `show_versions` prints the versions of the packages a study runs with. It also exports the application types, the
 control sources, `ProfilingMetric` and the parsers, and, for the ACCESS models, the configuration types, the component
 types and the CICE partitioning types.

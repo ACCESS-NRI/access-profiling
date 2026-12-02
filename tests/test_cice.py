@@ -4,10 +4,14 @@
 import dataclasses
 
 import pytest
-from access.config.parallel_component import ComponentLayout
-from access.config.parallel_constraints import DomainDivisibleByRanksConstraint, MinSubdomainSizeConstraint
-from access.config.parallel_domain import Domain, DomainDecompositionSpec
-from access.config.parallel_mpi_grid import MPICartesianGrid
+from access.config import (
+    ComponentLayout,
+    Domain,
+    DomainDecompositionSpec,
+    DomainDivisibleByRanksConstraint,
+    MinSubdomainSizeConstraint,
+    MPICartesianGrid,
+)
 
 from access.profiling.models.cice import (
     CICEBlocks,

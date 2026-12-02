@@ -30,7 +30,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from access.config.parallel_component import ComponentLayout, ParallelComponent
+from access.config import ComponentLayout, ParallelComponent
 
 from access.profiling.experiment import ProfilingLog
 from access.profiling.parser import ProfilingParser

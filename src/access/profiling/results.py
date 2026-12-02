@@ -35,7 +35,7 @@ from typing import Any
 
 import pandas as pd
 import xarray as xr
-from access.config.parallel_component import ComponentLayout
+from access.config import ComponentLayout
 from matplotlib.axes import Axes
 
 from access.profiling.application import Application

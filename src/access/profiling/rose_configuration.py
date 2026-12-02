@@ -14,7 +14,9 @@ nothing else. A configuration arranges components, so a new suite is a new value
 than new code.
 
 The files are read and written with `RoseConfParser` from access-config-utils. A setting Rose is told to ignore,
-written `!KEY=VALUE` or `!!KEY=VALUE`, is one the suite does not run with, so it is never read as the setting.
+written `!KEY=VALUE` or `!!KEY=VALUE`, is one the suite does not run with, so it is never read as the setting. A
+setting written both in use and ignored is in the state written last, as Rose reads it, which `RoseConfig.active`
+gives.
 """
 
 from abc import ABC, abstractmethod
@@ -22,11 +24,18 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from access.config import RoseConfParser
-from access.config.parallel_component import ComponentLayout, CoreSharing, LocalConstraint, ParallelComponent
-from access.config.parallel_constraints import FixedThreadsPerRankConstraint
-from access.config.parallel_domain import Domain, DomainDecompositionSpec
-from access.config.parallel_mpi_grid import MPICartesianGrid
+from access.config import (
+    ComponentLayout,
+    CoreSharing,
+    Domain,
+    DomainDecompositionSpec,
+    FixedThreadsPerRankConstraint,
+    LocalConstraint,
+    MPICartesianGrid,
+    ParallelComponent,
+    RoseConfig,
+    RoseConfParser,
+)
 
 from access.profiling.application import Application, LogSpec
 from access.profiling.parser import ProfilingParser
@@ -41,12 +50,10 @@ SUITE_VARIABLES: str = "jinja2:suite.rc"
 def read_section(conf_path: Path, section: str) -> dict[str, str]:
     """Returns the settings of one section of a Rose configuration file that Rose uses.
 
-    A setting Rose is told to ignore is left out, since the suite does not run with it. A setting with nothing after
-    its `=` reads as the empty string, as Rose reads it. A value continued over several lines is one string, its
-    lines joined by newlines.
-
-    A setting written both in use and ignored is refused. Rose uses the one written last, but `RoseConfParser`
-    reads the two as two keys, so which one that is cannot be told here.
+    A setting Rose is told to ignore is left out, since the suite does not run with it. A setting written both in
+    use and ignored is in the state written last, as Rose reads it. A setting with nothing after its `=` reads as
+    the empty string, as Rose reads it. A value continued over several lines is one string, its lines joined by
+    newlines.
 
     Args:
         conf_path (Path): The file, such as a suite's `rose-suite.conf` or an app's `rose-app.conf`.
@@ -57,21 +64,12 @@ def read_section(conf_path: Path, section: str) -> dict[str, str]:
 
     Raises:
         FileNotFoundError: If the file does not exist.
-        ValueError: If the file holds no such section, or only an ignored one, or if the section holds a setting
-            both in use and ignored.
+        ValueError: If the file holds no such section, or ignores it where it writes it last.
     """
-    conf = RoseConfParser().parse(conf_path.read_text())
-    if section not in conf:
+    settings = RoseConfParser().load(conf_path).active().get(section)
+    if not isinstance(settings, RoseConfig):
         raise ValueError(f"The Rose configuration {conf_path} has no section [{section}] in use.")
-    settings = conf[section]
-    in_use = {key for key in settings if not key.startswith("!")}
-    both = sorted(in_use & {key.lstrip("!") for key in settings if key.startswith("!")})
-    if both:
-        raise ValueError(
-            f"[{section}] of {conf_path} holds {both} both in use and ignored. Rose uses the one written last, which "
-            "cannot be told here: keep one of the two."
-        )
-    return {key: "" if value is None else value for key, value in settings.items() if key in in_use}
+    return {key: "" if value is None else value for key, value in settings.active().items()}
 
 
 def _integers(variables: Mapping[str, str], name: str, source: str, count: int = 1) -> tuple[int, ...]:

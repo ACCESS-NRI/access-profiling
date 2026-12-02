@@ -115,17 +115,9 @@ First we need the layout. We take the one of the control, which gives the ocean 
 the data atmosphere, the sea ice and the data runoff take turns on 24 more:
 
 ```python
-from access.config.parallel_allocation_strategies import FixedAllocation, RootAllocation, WholeRangeAllocation
+from access.config import FixedAllocation, RootAllocation
 
-released = RootAllocation(
-    subcomponents={
-        "ocn": FixedAllocation(288),
-        "shared": FixedAllocation(
-            24,
-            subcomponents={name: WholeRangeAllocation() for name in ("cpl", "atm", "ice", "rof")},
-        ),
-    }
-)
+released = RootAllocation(subcomponents={"ocn": FixedAllocation(288), "shared": FixedAllocation(24)})
 (layout,) = manager.select_layouts(3 * 104, allocations=released)
 print(manager.application.layout_key(layout))
 ```
@@ -143,10 +135,8 @@ in a choice:
 ```python
 from dataclasses import replace
 
-from access.profiling import find_component
-
 sea_ice = manager.application.sea_ice
-ice_ranks = find_component(layout, "ice").n_ranks
+ice_ranks = layout.find("ice").n_ranks
 
 block_sizes = []
 for blocks_per_rank in ((1, 1), (2, 4), (5, 8), (9, 16)):
@@ -173,7 +163,7 @@ This prints the label and the block size of each choice:
 {'blocks per rank': 12} 15 x 27
 ```
 
-Here `find_component` gives the part of the layout that belongs to the sea ice, which has 24 ranks. `replace` makes
+Here `layout.find` gives the part of the layout that belongs to the sea ice, which has 24 ranks. `replace` makes
 a copy of the sea ice settings of the application with another range of blocks per rank. The ranks then hold 1, 4,
 6 or 12 blocks each. The entries of a choice also state the grid again, and leave `max_blocks` for CICE6 to work
 out, as the application does for every layout.

@@ -17,7 +17,7 @@ is the slot OASIS takes.
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from access.config.parallel_domain import Domain
+from access.config import Domain
 
 from access.profiling.application import LogSpec, log_at
 from access.profiling.cice5_parser import CICE5ProfilingParser

@@ -10,10 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
-from access.config.parallel_allocation_strategies import FixedAllocation, RootAllocation
-from access.config.parallel_component import ParallelComponent
-from access.config.parallel_constraints import FixedThreadsPerRankConstraint
-from access.config.parallel_domain import Domain
+from access.config import Domain, FixedAllocation, FixedThreadsPerRankConstraint, ParallelComponent, RootAllocation
 from conftest import grid_of
 
 from access.profiling.control import GitControlSource
@@ -141,20 +138,19 @@ def test_generation_needs_the_control_to_state_a_start_point(mock_experiment_gen
 
 
 @mock.patch("access.profiling.payu_manager.YAMLParser")
-@mock.patch("access.profiling.payu_manager.Path.read_text", return_value="mock config content")
-def test_ncpus(mock_read_text, mock_yaml_parser, manager):
+def test_ncpus(mock_yaml_parser, manager):
     """Test the parse_ncpus method of PayuManager."""
 
     # Mock the YAMLParser to return the number of cpus
-    mock_yaml_parser().parse.return_value = {"ncpus": 4}
+    mock_yaml_parser().load.return_value = {"ncpus": 4}
     ncpus = manager.parse_ncpus(Path("/fake/path"))
-    assert mock_read_text.call_count == 1
+    mock_yaml_parser().load.assert_called_with(Path("/fake/path/config.yaml"))
     assert ncpus == 4
 
     # Mock the YAMLParser to return dictionary of submodels
-    mock_yaml_parser().parse.return_value = {"submodels": [{"ncpus": 2}, {"ncpus": 3}]}
+    mock_yaml_parser().load.return_value = {"submodels": [{"ncpus": 2}, {"ncpus": 3}]}
     ncpus = manager.parse_ncpus(Path("/fake/path"))
-    assert mock_read_text.call_count == 2
+    assert mock_yaml_parser().load.call_count == 2
     assert ncpus == 5
 
 

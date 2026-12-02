@@ -268,7 +268,7 @@ def um_stdout() -> LogLocator:
         um_env_path = output_dir / "atmosphere" / "um_env.yaml"
         if not um_env_path.is_file():
             return None
-        um_env = YAMLParser().parse(um_env_path.read_text())
+        um_env = YAMLParser().load(um_env_path)
         stem = um_env.get("UM_STDOUT_FILE")
         return None if stem is None else output_dir / "atmosphere" / f"{stem}0"
 

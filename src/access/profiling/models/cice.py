@@ -34,14 +34,15 @@ from enum import Enum
 from functools import cache
 from pathlib import Path
 
-from access.config import FortranNMLParser
-from access.config.parallel_component import ComponentLayout
-from access.config.parallel_constraints import (
+from access.config import (
+    ComponentLayout,
+    Domain,
+    DomainDecompositionSpec,
     DomainDivisibleByRanksConstraint,
+    FortranNMLParser,
     LocalConstraint,
     MinSubdomainSizeConstraint,
 )
-from access.config.parallel_domain import Domain, DomainDecompositionSpec
 
 # The distribution types that form a process grid, by searching for a factorisation of the rank count that
 # suits processor_shape. Every other scheme - roundrobin, sectrobin, sectcart, spacecurve, blkrobin, blkcart -
@@ -504,7 +505,7 @@ def _namelist_group(directory: Path, namelist_path: str, namelist_group: str) ->
         raise ValueError(
             f"The control at {directory} has no {namelist_path}: nothing states how CICE divides its grid."
         )
-    group = FortranNMLParser().parse(path.read_text()).get(namelist_group)
+    group = FortranNMLParser().load(path).get(namelist_group)
     if group is None:
         raise ValueError(f"{path} has no {namelist_group} group, which is where CICE's distribution is stated.")
     if group.get("distribution_type") is None or group.get("processor_shape") is None:

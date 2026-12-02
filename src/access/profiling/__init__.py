@@ -35,7 +35,6 @@ from access.profiling.experiment import (
     ProfilingLog,
     StudyPlan,
     component_cores,
-    find_component,
 )
 from access.profiling.fms_parser import FMSProfilingParser
 from access.profiling.manager import ProfilingManager
@@ -79,7 +78,6 @@ __all__ = [
     "ESMFSummaryProfilingParser",
     "ExistingDirectoryControlSource",
     "ExperimentCoordinate",
-    "find_component",
     "FixedRanksConstraint",
     "FMSProfilingParser",
     "GitControlSource",

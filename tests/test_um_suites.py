@@ -4,10 +4,7 @@
 from dataclasses import replace
 
 import pytest
-from access.config.parallel_allocation_strategies import FixedAllocation, RootAllocation, WholeRangeAllocation
-from access.config.parallel_component import CoreSharing
-from access.config.parallel_domain import Domain
-from access.config.parallel_layouts import iter_layouts
+from access.config import CoreSharing, Domain, FixedAllocation, RootAllocation, WholeRangeAllocation, iter_layouts
 from conftest import grid_of, write_suite_conf
 
 from access.profiling.models import um_suites
@@ -144,13 +141,21 @@ class TestSearches:
             }
         }
 
+    @pytest.mark.parametrize(
+        "allocations",
+        [
+            None,
+            RootAllocation(),
+            RootAllocation(subcomponents={"UM rs01": WholeRangeAllocation(), "UM rs02": WholeRangeAllocation()}),
+        ],
+        ids=["no strategy", "no nest named", "whole ranges"],
+    )
     @pytest.mark.parametrize(("total_cores", "count"), [(48, 16), (576, 49)])
-    def test_ram3_runs_each_nest_on_the_whole_budget(self, total_cores, count):
-        """Each nest is offered every process grid of the budget, so the two choose theirs independently."""
+    def test_ram3_runs_each_nest_on_the_whole_budget(self, allocations, total_cores, count):
+        """Each nest is offered every process grid of the budget, so the two choose theirs independently.
 
-        allocations = RootAllocation(
-            subcomponents={"UM rs01": WholeRangeAllocation(), "UM rs02": WholeRangeAllocation()}
-        )
+        A nest that no strategy names takes the whole budget, which the search of the Cylc Rose suites page relies on.
+        """
 
         layouts = list(iter_layouts(RAM3.parallel_component, total_cores, allocations=allocations))
 
@@ -215,8 +220,12 @@ class TestAM3FromControl:
 
     @pytest.mark.parametrize(
         "opt",
-        ["[namelist:run_gwd]\nussp_launch_factor=1.2\n", "[!namelist:nlsizes]\nglobal_row_length=1024\n"],
-        ids=["no sizes", "sizes it ignores"],
+        [
+            "[namelist:run_gwd]\nussp_launch_factor=1.2\n",
+            "[!namelist:nlsizes]\nglobal_row_length=1024\n",
+            "[namelist:nlsizes]\nglobal_row_length=1024\n\n[!namelist:nlsizes]\nglobal_row_length=1024\n",
+        ],
+        ids=["no sizes", "sizes it ignores", "sizes it ignores where it writes them last"],
     )
     def test_an_optional_configuration_that_states_no_sizes_changes_none(self, tmp_path, opt):
         suite = self.suite(tmp_path, self.N96E_SIZES, resolution="'n512e'", opt=opt)
