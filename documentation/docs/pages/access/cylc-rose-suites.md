@@ -226,8 +226,11 @@ with, so a string carries its own quotes, as in `"'tm70'"`. These are the rules 
 - A setting that the section does not have is added at the end of the section.
 - A setting that the suite ignores, written `!KEY=` or `!!KEY=`, is enabled where it stands. This is what
   `rose suite-run -D` does with such a setting.
+- A setting written more than once, such as under two headers of its section, is set where it is written last.
+  This is the line that Rose reads. The other lines of the setting are deleted.
 - A setting named with its marks, such as `!KEY`, is refused. Name the setting without them.
-- A section that the file does not have is refused, and so is one that the file ignores.
+- A section that the file does not have is refused, and so is one that the file ignores. Where the header of a
+  section is written more than once, the header written last says whether the file ignores the section.
 - The rest of the file is kept as it is, comments included.
 
 For example, the setting `root-dir` of `rose-suite.conf` says where Rose puts the run directory of a suite. It
@@ -489,7 +492,7 @@ These are the messages you may see when you generate and run the experiments of 
 | `The control suite is not in ...: there is no rose-suite.conf there. ...` | The manager has no suite to copy. Check the suite out into the directory that the message names, and try again. |
 | `... states its walltime in no variable of rose-suite.conf, ...` | The suite states its walltime in another file, as ACCESS-rAM3 does. Plan its experiments with `plan_experiments`, as in [The changes of an experiment](#the-changes-of-an-experiment). |
 | `The changes of a scaling study set <variable> in rose-suite.conf, ...` | The `changes` of `plan_scaling_experiments` set the variable that states the walltime, which its `walltime` argument gives. Remove it from the changes. |
-| `... has no section [...] in use, ...` | The file has no such section, or ignores it. Check the name of the section in the file. |
+| `... has no section [...] in use, ...` | The file has no such section, or ignores it where it writes its header last. Check the name of the section in the file. |
 | `The changes to ... replace '...', which does not occur in it. ...` | The control writes the text in another way, or an earlier change has replaced it already. Copy the text from the file. |
 | `The changes set ... to ..., which is not a string. ...` | A value of a Rose configuration is given as a number. Give it as a string, as the file is to state it. |
 | `The changes name the file ..., which is reached through the symbolic link ... to a directory. ...` | Writing the file would change a file in the directory that the link leads to. Name the file through that directory instead, if it is in the suite. |

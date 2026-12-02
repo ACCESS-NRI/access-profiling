@@ -94,20 +94,29 @@ class TestReadSection:
         assert read_section(conf, "jinja2:suite.rc") == expected
 
     @pytest.mark.parametrize(
-        "text",
+        ("text", "expected"),
         [
-            "[!jinja2:suite.rc]\nPROCX=6\n[jinja2:suite.rc]\nPROCY=4\n",
-            "[jinja2:suite.rc]\nPROCX=6\nIOS=48\n[!jinja2:suite.rc]\n!!IOS=0\n[jinja2:suite.rc]\nPROCY=4\n",
+            ("[!jinja2:suite.rc]\nPROCX=6\n[jinja2:suite.rc]\nPROCY=4\n", {"PROCX": "6", "PROCY": "4"}),
+            (
+                "[jinja2:suite.rc]\nPROCX=6\nIOS=48\n[!jinja2:suite.rc]\n!!IOS=0\n[jinja2:suite.rc]\nPROCY=4\n",
+                {"PROCX": "6", "PROCY": "4"},
+            ),
+            (
+                "[jinja2:suite.rc]\n!!IOS=0\n[!jinja2:suite.rc]\nIOS=48\n[jinja2:suite.rc]\nPROCY=4\n",
+                {"IOS": "48", "PROCY": "4"},
+            ),
+            ("[!jinja2:suite.rc]\nPROCX=6\n[jinja2:suite.rc]\nPROCX=8\n", {"PROCX": "8"}),
         ],
-        ids=["ignored, then in use", "in use, ignored, in use"],
+        ids=["ignored, then in use", "a setting ignored last", "a setting in use last", "a setting given two values"],
     )
-    def test_a_section_both_in_use_and_ignored_holds_the_settings_under_every_header(self, tmp_path, text):
-        """As Rose reads it. Reading only the last header would lose PROCX, and taking IOS would count the 48 ranks of
-        an I/O server that Rose ignores."""
+    def test_a_section_both_in_use_and_ignored_holds_the_settings_under_every_header(self, tmp_path, text, expected):
+        """As Rose reads it, a setting as it is written last. Reading only the last header would lose PROCX, taking
+        IOS where it is ignored last would count the 48 ranks of an I/O server that Rose ignores, and leaving it out
+        where it is in use last, or keeping the first value of PROCX, would give a wrong layout."""
         conf = tmp_path / "rose-suite.conf"
         conf.write_text(text)
 
-        assert read_section(conf, "jinja2:suite.rc") == {"PROCX": "6", "PROCY": "4"}
+        assert read_section(conf, "jinja2:suite.rc") == expected
 
     def test_a_setting_ignored_twice_is_left_out(self, tmp_path):
         """Both forms are ignored, so Rose uses neither, whichever is written last."""

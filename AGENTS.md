@@ -286,12 +286,12 @@ guide with the change.
   experiment's `run_path`. `_edits` works out the text of every file a call changes and writes nothing: it is what
   `_refuse_plans` checks and what `_create_experiments` writes, so the two cannot disagree, and `_refuse_plans` keeps it
   (`_checked`) for `_create_experiments` to write, since a large `.conf` takes seconds to read. A `.conf` file is edited
-  with `RoseConfParser` (`{section: {key: value}}`, `""` for no section, an ignored setting enabled where it stands,
-  with `RoseConfig.enable`), any other by text replacement, refused where the text does not occur. A regenerated
-  experiment's `.conf` files are edited in its copy, so that a correction made there by hand survives, and its other
-  files are taken from the control again, since replacing a text twice can apply it twice. A plan's walltime goes into
-  the application's `walltime_variable`, and is refused where there is none, or where the plan's changes set that
-  variable.
+  with `RoseConfParser` (`{section: {key: value}}`, `""` for no section, an ignored setting enabled where it stands, and
+  one written more than once set where it is written last, with `RoseConfig.enable`), any other by text replacement,
+  refused where the text does not occur. A regenerated experiment's `.conf` files are edited in its copy, so that a
+  correction made there by hand survives, and its other files are taken from the control again, since replacing a text
+  twice can apply it twice. A plan's walltime goes into the application's `walltime_variable`, and is refused where
+  there is none, or where the plan's changes set that variable.
 - **No status is stored.** A new manager finds the experiments of `work_dir` again from their records, as NEW, or
   DONE where the record says `complete`, and the tarballs in `archive_dir`, as ARCHIVED, an archive replacing the
   experiment found in `work_dir`. A tarball it cannot read is skipped with a warning. Every other status is read

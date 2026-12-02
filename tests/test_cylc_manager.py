@@ -878,6 +878,22 @@ class TestGeneratingSuites:
         assert "[jinja2:suite.rc]\nEMPTY=1\nCLOCK=" in text
         assert text.count("EMPTY") == 1
 
+    def test_a_setting_written_under_several_headers_is_set_where_it_is_written_last(self, tmp_path, home):
+        """Where Rose reads it, so that the copy is read back with the value it was given. Setting it under the first
+        header would leave the I/O server ignored under a later one, and the layout written would not be the one run.
+        """
+        manager = generating_manager(tmp_path)
+        (manager.work_dir / "config/rose-suite.conf").write_text(
+            "[jinja2:suite.rc]\nPROCX=6\nIOS=48\n[!jinja2:suite.rc]\n!!IOS=0\n[jinja2:suite.rc]\nPROCY=4\n"
+        )
+
+        manager.generate(
+            manager.plan_experiments([ConfigurationChoice({"rose-suite.conf": {"jinja2:suite.rc": {"IOS": "16"}}})])
+        )
+
+        conf = manager.experiments["exp-0001"].path / "rose-suite.conf"
+        assert read_section(conf, "jinja2:suite.rc") == {"PROCX": "6", "IOS": "16", "PROCY": "4"}
+
     def test_a_control_on_disk_is_copied_from_where_it_is(self, tmp_path, home):
         control = write_control(tmp_path / "roses" / "u-by395")
         manager = CylcRoseManager(

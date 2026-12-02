@@ -153,6 +153,8 @@ def _set_setting(settings: RoseConfig, key: str, value: object, where: str) -> N
             "file is to state it, such as '16', or \"'PT2H'\" for a Jinja2 string."
         )
     # A setting the file ignores, `!KEY` or `!!KEY`, is enabled where it stands, as `rose suite-run -D` overrides it.
+    # One written more than once, as under several headers of its section, is set where it is written last, which
+    # is where Rose reads it.
     try:
         settings.enable(key, value)
     except (TypeError, ValueError) as error:
@@ -165,7 +167,9 @@ def _edit_conf(text: str, layers: list[dict], file: str) -> str:
     A layer gives the settings of each section, `{section: {setting: value}}`, with the settings of no section under
     `""`. A value is a string, written as given: a Jinja2 string carries its quotes. A setting the section lacks is
     added at its end. A setting the file ignores is enabled where it stands, and so is given its value there, as is a
-    setting with nothing after its `=`. The rest of the file is kept as it is, comments included.
+    setting with nothing after its `=`. A setting written more than once, as under several headers of its section, is
+    set where it is written last, which is where Rose reads it, and its other lines are deleted. The rest of the file
+    is kept as it is, comments included.
 
     Args:
         text (str): The file.
@@ -176,9 +180,9 @@ def _edit_conf(text: str, layers: list[dict], file: str) -> str:
         str: The file with the changes made.
 
     Raises:
-        ValueError: If a layer is not of that shape, if the file has no section a layer names, other than one it
-            ignores, if a setting is named with its ignore marks, or if a value is not one line of text with nothing
-            to trim.
+        ValueError: If a layer is not of that shape, if the file has no section a layer names, or ignores it where it
+            writes its header last, if a setting is named with its ignore marks, or if a value is not one line of
+            text with nothing to trim.
     """
     conf = RoseConfParser().parse(text)
     for layer in layers:
