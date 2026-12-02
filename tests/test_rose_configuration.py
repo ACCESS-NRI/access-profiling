@@ -93,6 +93,22 @@ class TestReadSection:
 
         assert read_section(conf, "jinja2:suite.rc") == expected
 
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "[!jinja2:suite.rc]\nPROCX=6\n[jinja2:suite.rc]\nPROCY=4\n",
+            "[jinja2:suite.rc]\nPROCX=6\nIOS=48\n[!jinja2:suite.rc]\n!!IOS=0\n[jinja2:suite.rc]\nPROCY=4\n",
+        ],
+        ids=["ignored, then in use", "in use, ignored, in use"],
+    )
+    def test_a_section_both_in_use_and_ignored_holds_the_settings_under_every_header(self, tmp_path, text):
+        """As Rose reads it. Reading only the last header would lose PROCX, and taking IOS would count the 48 ranks of
+        an I/O server that Rose ignores."""
+        conf = tmp_path / "rose-suite.conf"
+        conf.write_text(text)
+
+        assert read_section(conf, "jinja2:suite.rc") == {"PROCX": "6", "PROCY": "4"}
+
     def test_a_setting_ignored_twice_is_left_out(self, tmp_path):
         """Both forms are ignored, so Rose uses neither, whichever is written last."""
         conf = tmp_path / "rose-suite.conf"

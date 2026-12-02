@@ -398,6 +398,7 @@ guide with the change.
   included, which would overwrite each other. Rose files are read with `RoseConfParser` from access-config-utils,
   through `read_section`, which keeps what Rose uses (`RoseConfig.active`): it leaves out what Rose ignores (`!KEY`,
   `!!KEY`), and reads a setting or a section written both in use and ignored in the state written last, as Rose does.
+  A section written so holds the settings under every header of its name, in the order of the file.
 - **Presets are module-level values with a docstring on the line after**, which is what puts them in the API
   reference. A model ships a preset per distinct layout, and a control source per configuration, beside the presets
   rather than on them: at the configuration's latest release tag, or at its `dev-*` branch while it has no release,
