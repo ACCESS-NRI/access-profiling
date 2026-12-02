@@ -218,19 +218,43 @@ class TestAM3FromControl:
 
         assert am3_from_control(suite).components[0].grid == Domain((192, 768))
 
-    @pytest.mark.parametrize(
-        "opt",
-        [
-            "[namelist:run_gwd]\nussp_launch_factor=1.2\n",
-            "[!namelist:nlsizes]\nglobal_row_length=1024\n",
-            "[namelist:nlsizes]\nglobal_row_length=1024\n\n[!namelist:nlsizes]\nglobal_row_length=1024\n",
-        ],
-        ids=["no sizes", "sizes it ignores", "sizes it ignores where it writes them last"],
-    )
-    def test_an_optional_configuration_that_states_no_sizes_changes_none(self, tmp_path, opt):
+    def test_an_optional_configuration_that_states_no_sizes_changes_none(self, tmp_path):
+        opt = "[namelist:run_gwd]\nussp_launch_factor=1.2\n"
         suite = self.suite(tmp_path, self.N96E_SIZES, resolution="'n512e'", opt=opt)
 
         assert am3_from_control(suite) == AM3_N96E
+
+    @pytest.mark.parametrize(
+        "opt",
+        [
+            "[!namelist:nlsizes]\nglobal_row_length=1024\n",
+            "[namelist:nlsizes]\nglobal_row_length=1024\n\n[!namelist:nlsizes]\nglobal_row_length=1024\n",
+        ],
+        ids=["ignored", "ignored where it writes its header last"],
+    )
+    def test_sizes_the_optional_configuration_ignores_are_refused(self, tmp_path, opt):
+        """Rose ignores the whole section, so the UM is not run with the sizes of rose-app.conf either."""
+        suite = self.suite(tmp_path, self.N96E_SIZES, resolution="'n512e'", opt=opt)
+
+        with pytest.raises(ValueError, match=r"rose-app-n512e.conf has no section \[namelist:nlsizes\] in use"):
+            am3_from_control(suite)
+
+    def test_a_size_the_optional_configuration_ignores_is_refused(self, tmp_path):
+        """Rose ignores the setting, so the UM is not run with the value of rose-app.conf either."""
+        suite = self.suite(
+            tmp_path, self.N96E_SIZES, resolution="'n512e'", opt="[namelist:nlsizes]\n!!global_rows=768\n"
+        )
+
+        with pytest.raises(ValueError, match=r"rose-app-n512e.conf states no \['global_rows'\]"):
+            am3_from_control(suite)
+
+    def test_sizes_rose_app_conf_ignores_are_read_where_the_optional_configuration_uses_them(self, tmp_path):
+        """Rose uses the section, its header in the optional configuration being written last."""
+        suite = self.suite(tmp_path, self.N96E_SIZES, resolution="'n512e'", opt="[namelist:nlsizes]\nglobal_rows=768\n")
+        conf = suite / "app/um/rose-app.conf"
+        conf.write_text(conf.read_text().replace("[namelist:nlsizes]", "[!namelist:nlsizes]"))
+
+        assert am3_from_control(suite).components[0].grid == Domain((192, 768))
 
     def test_a_suite_that_names_no_resolution(self, tmp_path):
         """A fork may select its optional configurations otherwise: the grid is that of rose-app.conf."""
@@ -270,5 +294,7 @@ class TestAM3FromControl:
             am3_from_control(suite)
 
     def test_a_suite_without_a_um_app_is_refused(self, tmp_path):
+        write_suite_conf(tmp_path, {"EXPT_HORIZ_ATM": "'n96e'"})
+
         with pytest.raises(FileNotFoundError, match="app/um/rose-app.conf"):
             am3_from_control(tmp_path)

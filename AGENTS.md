@@ -435,7 +435,8 @@ guide with the change.
 - **`from_control` reads the application's own files, never the engine's**: `config.yaml` and the CICE namelist for
   the submodel models, `nuopc.runconfig` and `ice_in` for OM3, by the Payu model types the control
   names, and `app/um/rose-app.conf` for `am3_from_control`, with the optional configuration that `EXPT_HORIZ_ATM`
-  in `rose-suite.conf` selects (N512e states its grid there). It reproduces the preset of the same control (the OM3
+  in `rose-suite.conf` selects (N512e states its grid there), read over it as Rose applies it (`read_section`'s
+  `opt_path`). It reproduces the preset of the same control (the OM3
   readers after the blocks `replace`), which the tests check, wherever the control states its grid. An ACCESS-OM2
   control whose CICE5 is compiled for its grid (the `-4.1` and `_bgc` releases) states none, and nothing is read out
   of the executable's name or the paths of the inputs, so `OM2Configuration.from_control` reads it as a configuration

@@ -70,8 +70,10 @@ sizes that the UM reads itself, `global_row_length` and `global_rows` in the `[n
 `app/um/rose-app.conf`. A suite can change these sizes in an optional configuration, which is a file of settings that
 Rose applies over `rose-app.conf` when the suite asks for it. The suite picks the one of its resolution by the
 variable `EXPT_HORIZ_ATM` of `rose-suite.conf`, as `app/um/opt/rose-app-<resolution>.conf`. The N512e release states
-its grid there, so `am3_from_control` reads that file too, where it exists. For example, we read the configuration
-of the release that we cloned above:
+its grid there, so `am3_from_control` reads that file too, where it exists. It reads the two files as Rose applies
+them, as if the optional configuration were written after `rose-app.conf`. This means that a section or a size that
+the optional configuration ignores is ignored, even where `rose-app.conf` uses it. For example, we read the
+configuration of the release that we cloned above:
 
 ```python
 from pathlib import Path

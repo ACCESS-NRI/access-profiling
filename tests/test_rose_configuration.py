@@ -1,6 +1,8 @@
 # Copyright 2025 ACCESS-NRI and contributors. See the top-level COPYRIGHT file for details.
 # SPDX-License-Identifier: Apache-2.0
 
+import re
+
 import pytest
 from access.config import (
     ComponentLayout,
@@ -124,6 +126,80 @@ class TestReadSection:
         conf.write_text("[jinja2:suite.rc]\nPROCX=6\n!OMPTHR=2\n!!OMPTHR=1\n")
 
         assert read_section(conf, "jinja2:suite.rc") == {"PROCX": "6"}
+
+
+class TestReadSectionWithAnOptionalConfiguration:
+    """An optional configuration is read over the file it changes, as Rose applies it: as if written after the file."""
+
+    @staticmethod
+    def files(directory, conf, opt):
+        """Writes an app's `rose-app.conf` and an optional configuration of it, and returns their paths."""
+        (directory / "opt").mkdir()
+        conf_path, opt_path = directory / "rose-app.conf", directory / "opt/rose-app-n512e.conf"
+        conf_path.write_text(conf)
+        opt_path.write_text(opt)
+        return conf_path, opt_path
+
+    @pytest.mark.parametrize(
+        ("opt", "expected"),
+        [
+            (
+                "[namelist:nlsizes]\nglobal_rows=768\nmodel_levels=85\n",
+                {"global_row_length": "192", "global_rows": "768", "model_levels": "85"},
+            ),
+            ("[namelist:nlsizes]\n!!global_rows=768\n", {"global_row_length": "192"}),
+            ("[namelist:run_gwd]\nglobal_rows=768\n", {"global_row_length": "192", "global_rows": "144"}),
+            (
+                "meta=um-atmos/vn13.9\nglobal_rows=768\n\n[namelist:run_gwd]\nl_gwd=.true.\n",
+                {"global_row_length": "192", "global_rows": "144"},
+            ),
+        ],
+        ids=["a setting changed and one added", "a setting ignored", "another section", "settings of no section"],
+    )
+    def test_its_section_of_the_same_name_changes_the_file_s(self, tmp_path, opt, expected):
+        """A setting it ignores is ignored, though the file uses it. Its settings before its first header are of no
+        section, as Rose reads them, though the section read is the last of the file."""
+        conf, opt = self.files(tmp_path, "[namelist:nlsizes]\nglobal_row_length=192\nglobal_rows=144\n", opt)
+
+        assert read_section(conf, "namelist:nlsizes", opt) == expected
+
+    @pytest.mark.parametrize(
+        "conf",
+        ["[!namelist:nlsizes]\nglobal_row_length=192\nglobal_rows=144\n", "[namelist:nlsizes]\n!global_rows=144\n"],
+        ids=["a section the file ignores", "a setting the file ignores"],
+    )
+    def test_what_it_uses_is_used_though_the_file_ignores_it(self, tmp_path, conf):
+        conf, opt = self.files(tmp_path, conf, "[namelist:nlsizes]\nglobal_row_length=192\nglobal_rows=768\n")
+
+        assert read_section(conf, "namelist:nlsizes", opt) == {"global_row_length": "192", "global_rows": "768"}
+
+    @pytest.mark.parametrize(
+        "opt",
+        ["[!namelist:nlsizes]\nglobal_rows=768\n", "[namelist:nlsizes]\nglobal_rows=768\n\n[!namelist:nlsizes]\n"],
+        ids=["ignored", "ignored where its header is written last"],
+    )
+    def test_a_section_it_ignores_is_refused_though_the_file_uses_it(self, tmp_path, opt):
+        """Rose does not use it, and the message names both files, since neither alone ignores the section."""
+        conf, opt = self.files(tmp_path, "[namelist:nlsizes]\nglobal_rows=144\n", opt)
+
+        with pytest.raises(
+            ValueError, match=r"rose-app.conf with .*rose-app-n512e.conf has no section \[namelist:nlsiz"
+        ):
+            read_section(conf, "namelist:nlsizes", opt)
+
+    def test_one_that_cannot_be_read_is_named_with_the_file(self, tmp_path):
+        """As a file read alone is, since the two are read as one text. It names neither file otherwise."""
+        conf, opt = self.files(tmp_path, "[namelist:nlsizes]\nglobal_rows=144\n", "[]\nglobal_rows=768\n")
+
+        with pytest.raises(Exception, match=re.escape(f"while reading {conf} with {opt}")):
+            read_section(conf, "namelist:nlsizes", opt)
+
+    def test_one_that_is_not_there_is_refused(self, tmp_path):
+        conf = tmp_path / "rose-app.conf"
+        conf.write_text("[namelist:nlsizes]\nglobal_rows=144\n")
+
+        with pytest.raises(FileNotFoundError, match="rose-app-n512e.conf"):
+            read_section(conf, "namelist:nlsizes", tmp_path / "opt/rose-app-n512e.conf")
 
 
 class TestRoseProcessGrid:
