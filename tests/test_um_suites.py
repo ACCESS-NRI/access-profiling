@@ -256,6 +256,48 @@ class TestAM3FromControl:
 
         assert am3_from_control(suite).components[0].grid == Domain((192, 768))
 
+    def test_the_optional_configurations_of_opts_are_read_first(self, tmp_path):
+        """Those that the `opts=` of rose-app.conf names, and then that of the resolution, each over the one before."""
+        opt = "[namelist:nlsizes]\nglobal_rows=768\n"
+        suite = self.suite(tmp_path, self.N96E_SIZES, resolution="'n512e'", opt=opt)
+        conf = suite / "app/um/rose-app.conf"
+        conf.write_text(conf.read_text().replace("meta=um-atmos/vn13.8\n", "meta=um-atmos/vn13.8\nopts=amip\n"))
+        (suite / "app/um/opt/rose-app-amip.conf").write_text(
+            "[namelist:nlsizes]\nglobal_row_length=1024\nglobal_rows=7\n"
+        )
+
+        assert am3_from_control(suite) == AM3_N512E
+
+    def test_the_grid_may_be_stated_in_one_of_opts(self, tmp_path):
+        """Whatever resolution the suite names, such as one it has no optional configuration for."""
+        opt = "[namelist:nlsizes]\nglobal_row_length=1024\nglobal_rows=768\n"
+        suite = self.suite(tmp_path, self.N96E_SIZES, resolution="'n96e'", opt=opt)
+        conf = suite / "app/um/rose-app.conf"
+        conf.write_text(conf.read_text().replace("meta=um-atmos/vn13.8\n", "meta=um-atmos/vn13.8\nopts=n512e\n"))
+
+        assert am3_from_control(suite) == AM3_N512E
+
+    def test_the_resolution_may_be_stated_in_an_optional_configuration_of_the_suite(self, tmp_path):
+        """One that the `opts=` of rose-suite.conf names, which Rose reads the suite's variables with."""
+        opt = "[namelist:nlsizes]\nglobal_row_length=1024\nglobal_rows=768\n"
+        suite = self.suite(tmp_path, self.N96E_SIZES, resolution="'n96e'", opt=opt)
+        conf = suite / "rose-suite.conf"
+        conf.write_text("opts=hires\n" + conf.read_text())
+        (suite / "opt").mkdir()
+        (suite / "opt/rose-suite-hires.conf").write_text("[jinja2:suite.rc]\nEXPT_HORIZ_ATM='n512e'\n")
+
+        assert am3_from_control(suite) == AM3_N512E
+
+    @pytest.mark.parametrize("conf", ["app/um/rose-app.conf", "rose-suite.conf"])
+    def test_an_optional_configuration_of_opts_that_is_not_there_is_refused(self, tmp_path, conf):
+        """Rose refuses to run the suite, so the grid it would run cannot be told."""
+        suite = self.suite(tmp_path, self.N96E_SIZES)
+        path = suite / conf
+        path.write_text("opts=amip\n" + path.read_text())
+
+        with pytest.raises(FileNotFoundError, match=r"There is no .*opt/rose-(app|suite)-amip.conf"):
+            am3_from_control(suite)
+
     def test_a_suite_that_names_no_resolution(self, tmp_path):
         """A fork may select its optional configurations otherwise: the grid is that of rose-app.conf."""
         suite = self.suite(tmp_path, self.N96E_SIZES, resolution=None, opt="[namelist:nlsizes]\nglobal_rows=768\n")

@@ -70,12 +70,20 @@ sizes that the UM reads itself, `global_row_length` and `global_rows` in the `[n
 `app/um/rose-app.conf`. A suite can change these sizes in an optional configuration, which is a file of settings that
 Rose applies over `rose-app.conf` when the suite asks for it. The suite picks the one of its resolution by the
 variable `EXPT_HORIZ_ATM` of `rose-suite.conf`, as `app/um/opt/rose-app-<resolution>.conf`. The N512e release states
-its grid there, so `am3_from_control` reads that file too, where it exists. It reads the two files as Rose applies
-them, as if the optional configuration were written after `rose-app.conf`. This means that a section or a size that
-the optional configuration ignores is ignored, even where `rose-app.conf` uses it. `am3_from_control` then raises
-`ValueError`, because it finds no `[namelist:nlsizes]` section in use, or no value in use for a size. The reverse
-holds too: a section or a size that `rose-app.conf` ignores is read where the optional configuration uses it. For
-example, we read the configuration of the release that we cloned above:
+its grid there, so `am3_from_control` reads that file too, where it exists.
+
+A Rose configuration file can also name optional configurations of its own, in an `opts=` setting before its first
+section. Rose applies those first, from `app/um/opt/rose-app-<key>.conf` for `rose-app.conf`, and then that of the
+resolution. `am3_from_control` reads them in the same order. It also reads `EXPT_HORIZ_ATM` with the optional
+configurations that the `opts=` of `rose-suite.conf` names, from `opt/rose-suite-<key>.conf`. A key of `opts=` must
+have its file, unless it is written in brackets, as `(key)`. Otherwise Rose stops with an error, and
+`am3_from_control` raises `FileNotFoundError`.
+
+`am3_from_control` reads the files as Rose applies them, as if each optional configuration were written after the
+files before it. This means that a section or a size that an optional configuration ignores is ignored, even where a
+file before it uses it. `am3_from_control` then raises `ValueError`, because it finds no `[namelist:nlsizes]` section
+in use, or no value in use for a size. The reverse holds too: a section or a size that a file ignores is read where an
+optional configuration after it uses it. For example, we read the configuration of the release that we cloned above:
 
 ```python
 from pathlib import Path
