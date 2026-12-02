@@ -38,9 +38,7 @@ reads from its namelist, and writes FMS timers into a log of its own:
 ```python
 from dataclasses import dataclass
 
-from access.config.parallel_component import ComponentLayout
-from access.config.parallel_constraints import LocalConstraint
-from access.config.parallel_domain import Domain
+from access.config import ComponentLayout, Domain, LocalConstraint
 
 from access.profiling import FMSProfilingParser, LogSpec, PayuComponent, log_at
 from access.profiling.payu_configuration import require_process_grid

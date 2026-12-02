@@ -4,10 +4,7 @@
 from dataclasses import replace
 
 import pytest
-from access.config.parallel_allocation_strategies import FixedAllocation, RootAllocation, WholeRangeAllocation
-from access.config.parallel_component import CoreSharing
-from access.config.parallel_domain import Domain
-from access.config.parallel_layouts import iter_layouts
+from access.config import CoreSharing, Domain, FixedAllocation, RootAllocation, WholeRangeAllocation, iter_layouts
 from conftest import grid_of, write_suite_conf
 
 from access.profiling.models import um_suites

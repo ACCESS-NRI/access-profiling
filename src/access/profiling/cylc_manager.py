@@ -25,8 +25,7 @@ from contextlib import closing
 from pathlib import Path
 
 import pandas as pd
-from access.config import RoseConfParser
-from access.config.parallel_component import ComponentLayout
+from access.config import ComponentLayout, RoseConfParser
 
 from access.profiling.control import ExistingDirectoryControlSource
 from access.profiling.cylc_parser import CylcDBReader, CylcProfilingParser

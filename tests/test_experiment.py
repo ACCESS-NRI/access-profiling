@@ -11,9 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
-from access.config.parallel_component import ComponentLayout, CoreSharing
-from access.config.parallel_domain import Domain, DomainDecompositionSpec
-from access.config.parallel_mpi_grid import MPICartesianGrid
+from access.config import ComponentLayout, CoreSharing, Domain, DomainDecompositionSpec, MPICartesianGrid
 from conftest import component_of, layout_with, leaf_layout
 
 from access.profiling.experiment import (

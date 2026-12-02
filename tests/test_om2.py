@@ -5,8 +5,7 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
-from access.config.parallel_allocation_strategies import FixedAllocation, FreeAllocation, RootAllocation
-from access.config.parallel_constraints import SubdomainAspectRatioConstraint
+from access.config import FixedAllocation, FreeAllocation, RootAllocation, SubdomainAspectRatioConstraint
 from conftest import grid_of, layout_of, select_layouts
 
 from access.profiling.cice5_parser import CICE5ProfilingParser

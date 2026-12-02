@@ -10,10 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
-from access.config.parallel_allocation_strategies import FixedAllocation, RootAllocation
-from access.config.parallel_component import ParallelComponent
-from access.config.parallel_constraints import FixedThreadsPerRankConstraint
-from access.config.parallel_domain import Domain
+from access.config import Domain, FixedAllocation, FixedThreadsPerRankConstraint, ParallelComponent, RootAllocation
 from conftest import grid_of
 
 from access.profiling.control import GitControlSource

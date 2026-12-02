@@ -24,7 +24,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import xarray as xr  # noqa: E402
-from access.config.parallel_component import ComponentLayout  # noqa: E402
+from access.config import ComponentLayout  # noqa: E402
 
 from access.profiling import ParsedExperiment, ProfilingResults, Region  # noqa: E402
 from access.profiling.metrics import tmax  # noqa: E402

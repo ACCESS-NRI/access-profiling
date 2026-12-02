@@ -500,7 +500,7 @@ points, and sets its process grid with `ATM_PROCX` and `ATM_PROCY`, its OpenMP t
 walltime with `ATM_CLOCK`:
 
 ```python
-from access.config.parallel_domain import Domain
+from access.config import Domain
 
 from access.profiling import RoseProcessGrid, RoseSuiteConfiguration
 from access.profiling.models.components import UM_CONSTRAINTS
@@ -550,5 +550,5 @@ A code that is given a number of ranks and nothing else is a
 [`CM3_O25KM`][access.profiling.models.um_suites.CM3_O25KM] gives their cores to the ocean and the sea ice of
 ACCESS-CM3. The components of a suite run side by side, each on cores of its own, and their cores add up. If they
 run instead as jobs of their own, one after the other, they share the cores: pass
-`core_sharing=CoreSharing.SHARED`, with `CoreSharing` from `access.config.parallel_component`, as
+`core_sharing=CoreSharing.SHARED`, with `CoreSharing` from `access.config`, as
 [`RAM3`][access.profiling.models.um_suites.RAM3] does for its two nests.

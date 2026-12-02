@@ -6,13 +6,16 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
-from access.config.parallel_allocation_strategies import FixedAllocation, FreeAllocation, RootAllocation
-from access.config.parallel_component import ComponentLayout
-from access.config.parallel_constraints import (
+from access.config import (
+    ComponentLayout,
+    Domain,
+    DomainDecompositionSpec,
+    FixedAllocation,
+    FreeAllocation,
+    MPICartesianGrid,
+    RootAllocation,
     SubdomainAspectRatioConstraint,
 )
-from access.config.parallel_domain import Domain, DomainDecompositionSpec
-from access.config.parallel_mpi_grid import MPICartesianGrid
 from conftest import decomposition_of, grid_of, select_layouts
 
 from access.profiling.cice5_parser import CICE5ProfilingParser

@@ -27,8 +27,7 @@ written.
 from dataclasses import dataclass
 from pathlib import Path
 
-from access.config.parallel_component import ComponentLayout, ParallelComponent
-from access.config.parallel_domain import Domain
+from access.config import ComponentLayout, Domain, ParallelComponent
 
 from access.profiling.control import GitControlSource
 from access.profiling.models.cice import CICEPartitioning

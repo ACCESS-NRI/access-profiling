@@ -26,10 +26,14 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from access.config import YAMLParser
-from access.config.parallel_component import ComponentLayout, ParallelComponent
-from access.config.parallel_constraints import FixedThreadsPerRankConstraint, LocalConstraint
-from access.config.parallel_domain import Domain
+from access.config import (
+    ComponentLayout,
+    Domain,
+    FixedThreadsPerRankConstraint,
+    LocalConstraint,
+    ParallelComponent,
+    YAMLParser,
+)
 
 from access.profiling.application import Application, LogLocator, LogSpec
 

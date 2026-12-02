@@ -34,14 +34,15 @@ from enum import Enum
 from functools import cache
 from pathlib import Path
 
-from access.config import FortranNMLParser
-from access.config.parallel_component import ComponentLayout
-from access.config.parallel_constraints import (
+from access.config import (
+    ComponentLayout,
+    Domain,
+    DomainDecompositionSpec,
     DomainDivisibleByRanksConstraint,
+    FortranNMLParser,
     LocalConstraint,
     MinSubdomainSizeConstraint,
 )
-from access.config.parallel_domain import Domain, DomainDecompositionSpec
 
 # The distribution types that form a process grid, by searching for a factorisation of the rank count that
 # suits processor_shape. Every other scheme - roundrobin, sectrobin, sectcart, spacecurve, blkrobin, blkcart -

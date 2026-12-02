@@ -38,9 +38,7 @@ from pathlib import Path
 
 import pandas as pd
 import xarray as xr
-from access.config.parallel_component import ComponentLayout, CoreSharing
-from access.config.parallel_domain import Domain, DomainDecompositionSpec
-from access.config.parallel_mpi_grid import MPICartesianGrid
+from access.config import ComponentLayout, CoreSharing, Domain, DomainDecompositionSpec, MPICartesianGrid
 
 from access.profiling.parser import ProfilingParser, flatten_hierarchical
 

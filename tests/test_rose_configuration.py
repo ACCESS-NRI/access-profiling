@@ -2,11 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import pytest
-from access.config.parallel_allocation_strategies import FreeAllocation, RootAllocation
-from access.config.parallel_component import ComponentLayout, CoreSharing
-from access.config.parallel_constraints import FixedThreadsPerRankConstraint, ProcessGridDimEvenConstraint
-from access.config.parallel_domain import Domain
-from access.config.parallel_layouts import iter_layouts
+from access.config import (
+    ComponentLayout,
+    CoreSharing,
+    Domain,
+    FixedThreadsPerRankConstraint,
+    FreeAllocation,
+    ProcessGridDimEvenConstraint,
+    RootAllocation,
+    iter_layouts,
+)
 from conftest import fake_parser, write_suite_conf
 
 from access.profiling.rose_configuration import (

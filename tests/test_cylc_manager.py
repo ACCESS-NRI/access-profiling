@@ -13,8 +13,7 @@ from unittest import mock
 
 import pytest
 import xarray as xr
-from access.config.parallel_allocation_strategies import FixedAllocation, RootAllocation
-from access.config.parallel_domain import Domain
+from access.config import Domain, FixedAllocation, RootAllocation
 from conftest import write_suite_conf
 
 from access.profiling.control import ExistingDirectoryControlSource, GitControlSource

@@ -22,11 +22,17 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from access.config import RoseConfParser
-from access.config.parallel_component import ComponentLayout, CoreSharing, LocalConstraint, ParallelComponent
-from access.config.parallel_constraints import FixedThreadsPerRankConstraint
-from access.config.parallel_domain import Domain, DomainDecompositionSpec
-from access.config.parallel_mpi_grid import MPICartesianGrid
+from access.config import (
+    ComponentLayout,
+    CoreSharing,
+    Domain,
+    DomainDecompositionSpec,
+    FixedThreadsPerRankConstraint,
+    LocalConstraint,
+    MPICartesianGrid,
+    ParallelComponent,
+    RoseConfParser,
+)
 
 from access.profiling.application import Application, LogSpec
 from access.profiling.parser import ProfilingParser

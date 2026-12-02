@@ -6,10 +6,15 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
-from access.config.parallel_allocation_strategies import FixedAllocation, FreeAllocation, RootAllocation
-from access.config.parallel_component import ComponentLayout
-from access.config.parallel_constraints import DomainDivisibleByRanksConstraint, EqualCoresGroupConstraint
-from access.config.parallel_domain import Domain
+from access.config import (
+    ComponentLayout,
+    Domain,
+    DomainDivisibleByRanksConstraint,
+    EqualCoresGroupConstraint,
+    FixedAllocation,
+    FreeAllocation,
+    RootAllocation,
+)
 from conftest import component_of, layout_of, select_layouts
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 

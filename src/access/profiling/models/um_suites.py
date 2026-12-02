@@ -14,9 +14,7 @@ None of that is code, so no suite has any.
 import re
 from pathlib import Path
 
-from access.config import RoseConfParser
-from access.config.parallel_component import CoreSharing
-from access.config.parallel_domain import Domain
+from access.config import CoreSharing, Domain, RoseConfParser
 
 from access.profiling.control import GitControlSource
 from access.profiling.models.components import UM_CONSTRAINTS

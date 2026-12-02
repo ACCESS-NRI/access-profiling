@@ -564,6 +564,8 @@ top as its reader would before calling a change done.
   of the package is the one without it.
 - ruff, line length 120, rules `E,F,B,C4,SIM,PTH,UP,I,N,C901`. `PTH` keeps the code on `pathlib`. `C901` is
   enforced: split the function rather than silencing it.
+- What comes from access-config-utils is imported from `access.config`, never from its submodules, in the code, the
+  tests and the pages alike. It exports the parsers, the layout search, the strategies and the constraints.
 - Parameters and return values are annotated, with `X | None` and built-in generics and without
   `from __future__ import annotations`. Tests are the exception.
 - Data types are `@dataclass(frozen=True)`; `__post_init__` validates, and normalises with `object.__setattr__`.

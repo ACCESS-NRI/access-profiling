@@ -24,8 +24,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from access.config import NUOPCParser
-from access.config.parallel_component import ComponentLayout, CoreSharing, ParallelComponent
+from access.config import ComponentLayout, CoreSharing, NUOPCParser, ParallelComponent
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
 from access.profiling.application import LogSpec, log_at

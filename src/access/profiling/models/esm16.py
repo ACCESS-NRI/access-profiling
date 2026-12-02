@@ -17,7 +17,7 @@ CICE5, each the Payu submodel the control declares it as, with OASIS as a slot t
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from access.config.parallel_domain import Domain
+from access.config import Domain
 
 from access.profiling.control import GitControlSource
 from access.profiling.models.cice import CICEPartitioning

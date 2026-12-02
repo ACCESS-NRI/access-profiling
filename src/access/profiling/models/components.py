@@ -16,13 +16,13 @@ What every layout of the UM meets, `UM_CONSTRAINTS`, is stated here once too, an
 
 from dataclasses import dataclass
 
-from access.config.parallel_component import ComponentLayout
-from access.config.parallel_constraints import (
+from access.config import (
+    ComponentLayout,
+    Domain,
     LocalConstraint,
     ProcessGridDimEvenConstraint,
     SubdomainAspectRatioConstraint,
 )
-from access.config.parallel_domain import Domain
 
 from access.profiling.application import LogSpec, log_at
 from access.profiling.cice5_parser import CICE5ProfilingParser

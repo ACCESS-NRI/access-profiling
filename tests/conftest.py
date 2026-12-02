@@ -22,8 +22,7 @@ from unittest import mock
 
 import matplotlib.pyplot as plt
 import pytest
-from access.config.parallel_component import ComponentLayout
-from access.config.parallel_domain import DomainDecompositionSpec
+from access.config import ComponentLayout, DomainDecompositionSpec
 
 from access.profiling.application import Application, LogSpec
 from access.profiling.experiment import find_component

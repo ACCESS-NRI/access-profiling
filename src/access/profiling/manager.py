@@ -35,9 +35,7 @@ from typing import Generic, TypeVar
 
 import pandas as pd
 import xarray as xr
-from access.config.parallel_allocation_strategies import RootAllocation
-from access.config.parallel_component import ComponentLayout, ParallelComponent
-from access.config.parallel_layouts import iter_layouts
+from access.config import ComponentLayout, ParallelComponent, RootAllocation, iter_layouts
 
 from access.profiling.application import Application
 from access.profiling.control import ControlSource
