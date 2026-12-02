@@ -17,7 +17,8 @@ The files are read and written with `RoseConfParser` from access-config-utils. A
 written `!KEY=VALUE` or `!!KEY=VALUE`, is one the suite does not run with, so it is never read as the setting. A
 setting written both in use and ignored is in the state written last, as Rose reads it, which `RoseConfig.active`
 gives. So is a section whose header is written both in use and ignored, and it holds the settings under every header
-of its name.
+of its name. An optional configuration, such as an app's `opt/rose-app-<key>.conf`, is read over the file it changes,
+as Rose applies it.
 """
 
 from abc import ABC, abstractmethod
@@ -47,8 +48,14 @@ SUITE_CONF: str = "rose-suite.conf"
 SUITE_VARIABLES: str = "jinja2:suite.rc"
 """The section of `rose-suite.conf` holding the variables the suite's `suite.rc` is written with."""
 
+# Rose reads an optional configuration onto the file it changes, as if it were written after it, but with its settings
+# before its first header as settings of no section. Rose goes back to those with the empty header `[]`, which
+# `RoseConfParser` does not read, so a header of a name no Rose file uses stands for it between the two texts. Without
+# it, those settings would be read into the last section of the file.
+_NO_SECTION: str = "access-profiling:no-section"
 
-def read_section(conf_path: Path, section: str) -> dict[str, str]:
+
+def read_section(conf_path: Path, section: str, opt_path: Path | None = None) -> dict[str, str]:
     """Returns the settings of one section of a Rose configuration file that Rose uses.
 
     A setting Rose is told to ignore is left out, since the suite does not run with it. A setting written both in
@@ -58,20 +65,44 @@ def read_section(conf_path: Path, section: str) -> dict[str, str]:
     with nothing after its `=` reads as the empty string, as Rose reads it. A value continued over several lines is
     one string, its lines joined by newlines.
 
+    An optional configuration is read over the file as Rose applies it: as if it were written after the file. Its
+    section of the same name therefore adds its settings to those of the file, and replaces a setting of the file
+    with its own, in the state it writes it. A section or a setting that it ignores is ignored, even where the file
+    uses it, and one that it uses is used, even where the file ignores it.
+
     Args:
         conf_path (Path): The file, such as a suite's `rose-suite.conf` or an app's `rose-app.conf`.
         section (str): The section, as its header names it without the brackets, such as `jinja2:suite.rc`.
+        opt_path (Path | None): An optional configuration of the file, such as an app's
+            `opt/rose-app-<key>.conf`. None (the default) reads the file alone.
 
     Returns:
         dict[str, str]: The values, keyed by setting.
 
     Raises:
-        FileNotFoundError: If the file does not exist.
-        ValueError: If the file holds no such section, or ignores it where it writes it last.
+        FileNotFoundError: If the file, or the optional configuration, does not exist.
+        ValueError: If the file holds no such section, or ignores it where it writes it last, the optional
+            configuration being read after the file.
     """
-    settings = RoseConfParser().load(conf_path).active().get(section)
+    if opt_path is None:
+        source = str(conf_path)
+        conf = RoseConfParser().load(conf_path)
+    else:
+        source = f"{conf_path} with {opt_path}"
+        # The optional configuration is read alone first, so that `load` places an error in it at its own line and
+        # names it. The header between the two texts starts the parser afresh, so the text of both then fails only on
+        # an error in the file, whose lines come first and keep their numbers.
+        RoseConfParser().load(opt_path)
+        text = f"{conf_path.read_text(encoding='utf-8')}\n[{_NO_SECTION}]\n{opt_path.read_text(encoding='utf-8')}"
+        try:
+            conf = RoseConfParser().parse(text)
+        except Exception as error:
+            # As `load` names the file it cannot read.
+            error.add_note(f"while reading {conf_path}")
+            raise
+    settings = conf.active().get(section)
     if not isinstance(settings, RoseConfig):
-        raise ValueError(f"The Rose configuration {conf_path} has no section [{section}] in use.")
+        raise ValueError(f"The Rose configuration {source} has no section [{section}] in use.")
     return {key: "" if value is None else value for key, value in settings.active().items()}
 
 
