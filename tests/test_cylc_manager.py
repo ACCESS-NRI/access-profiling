@@ -824,8 +824,8 @@ class TestGeneratingSuites:
     def test_the_changes_of_each_file_in_layers(self, tmp_path, home):
         """The control options, then the choice's, over its layout, in both shapes of change.
 
-        The choice wins where both set a variable. An ignored setting is enabled, at the end of its section, and a
-        setting of no section goes above the first section, below the comment opening the file.
+        The choice wins where both set a variable. An ignored setting is enabled where it stands, and a setting of no
+        section goes above the first section, below the comment opening the file.
         """
         manager = generating_manager(tmp_path)
         layout = manager.select_layouts(4, allocations=WHOLE_BUDGET)[0]
@@ -852,25 +852,27 @@ class TestGeneratingSuites:
             "\n"
             "[jinja2:suite.rc]\n"
             "CLOCK='PT2H'\n"
+            "IOS_NPROC=2\n"
             "PROJECT='tm70'\n"
             "um_layout=1,4\n"
-            "IOS_NPROC=2\n"
         )
         assert (suite / "app/um/rose-app.conf").read_text() == CONTROL_UM_APP_CONF.replace(".false.", ".true.")
         assert (suite / "site/gadi.rc").read_text() == CONTROL_SITE_RC.replace("3600", "7200").replace("=2", "=4")
         assert manager.experiments["exp-0001"].changes == choice.changes, "what the study stated, not the options"
 
     def test_a_setting_with_no_value_is_given_one(self, tmp_path, home):
+        """In its own line, where it stands."""
         manager = generating_manager(tmp_path)
         conf = manager.work_dir / "config/rose-suite.conf"
-        conf.write_text(conf.read_text() + "EMPTY=\n")
+        conf.write_text(conf.read_text().replace("[jinja2:suite.rc]\n", "[jinja2:suite.rc]\nEMPTY=\n"))
 
         manager.generate(
             manager.plan_experiments([ConfigurationChoice({"rose-suite.conf": {"jinja2:suite.rc": {"EMPTY": "1"}}})])
         )
 
-        variables = read_section(manager.experiments["exp-0001"].path / "rose-suite.conf", "jinja2:suite.rc")
-        assert variables["EMPTY"] == "1"
+        text = (manager.experiments["exp-0001"].path / "rose-suite.conf").read_text()
+        assert "[jinja2:suite.rc]\nEMPTY=1\nCLOCK=" in text
+        assert text.count("EMPTY") == 1
 
     def test_a_control_on_disk_is_copied_from_where_it_is(self, tmp_path, home):
         control = write_control(tmp_path / "roses" / "u-by395")
@@ -1022,6 +1024,11 @@ class TestRefusedBeforeANumberIsTaken:
                 r"Cannot set PROJECT in \[jinja2:suite.rc\] of rose-suite.conf",
             ),
             ({"rose-suite.conf": {"": {"jinja2:suite.rc": "x"}}}, r"Cannot set jinja2:suite.rc in rose-suite.conf"),
+            (
+                {"rose-suite.conf": {"jinja2:suite.rc": {"!IOS_NPROC": "0"}}},
+                r"set !IOS_NPROC in \[jinja2:suite.rc\] of rose-suite.conf, a setting named with its ignore marks",
+            ),
+            ({"rose-suite.conf": {"": {"!root-dir": "x"}}}, r"set !root-dir in rose-suite.conf, a setting named with"),
             ({"site/gadi.rc": {"walltime = 7200": "x"}}, r"replace 'walltime = 7200', which does not occur in it"),
             ({"site/gadi.rc": {"": "x"}}, r"replace an empty text"),
             ({"site/gadi.rc": {"3600": 7200}}, r"by 7200, which is not a string"),
@@ -1041,6 +1048,8 @@ class TestRefusedBeforeANumberIsTaken:
             "a value that is not a string",
             "a value of two lines",
             "a section given a value as a setting",
+            "a setting named with its ignore marks",
+            "a setting of no section named with its ignore marks",
             "a text that does not occur",
             "an empty text",
             "a replacement that is not a string",
@@ -1055,6 +1064,18 @@ class TestRefusedBeforeANumberIsTaken:
         manager = generating_manager(tmp_path)
 
         with pytest.raises(ValueError, match=match):
+            manager.generate(manager.plan_experiments([ConfigurationChoice(changes)]))
+
+        self.assert_nothing_was_written(manager)
+
+    def test_a_section_ignored_where_it_is_written_last_is_refused(self, tmp_path, home):
+        """Rose reads a section written both in use and ignored in the state written last: here, ignored."""
+        manager = generating_manager(tmp_path)
+        conf = manager.work_dir / "config/app/um/rose-app.conf"
+        conf.write_text(conf.read_text() + "\n[!namelist:prnt_param]\nltimer=.false.\n")
+        changes = {"app/um/rose-app.conf": {"namelist:prnt_param": {"ltimer": ".true."}}}
+
+        with pytest.raises(ValueError, match=r"rose-app.conf has no section \[namelist:prnt_param\] in use"):
             manager.generate(manager.plan_experiments([ConfigurationChoice(changes)]))
 
         self.assert_nothing_was_written(manager)

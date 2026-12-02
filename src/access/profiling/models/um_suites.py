@@ -149,7 +149,7 @@ def am3_from_control(directory: Path, name: str | None = None) -> RoseSuiteConfi
             )
         opt_path = directory / _UM_OPT_CONF.format(quoted.group(2))
         # Rose skips an optional configuration the suite does not have, and one need not change the sizes.
-        if opt_path.is_file() and _UM_SIZES in RoseConfParser().load(opt_path):
+        if opt_path.is_file() and _UM_SIZES in RoseConfParser().load(opt_path).active():
             sizes |= read_section(opt_path, _UM_SIZES)
             source = f"{conf_path} with {opt_path}"
     missing = [setting for setting in _UM_GRID_SETTINGS if setting not in sizes]

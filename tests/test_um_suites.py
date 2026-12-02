@@ -220,8 +220,12 @@ class TestAM3FromControl:
 
     @pytest.mark.parametrize(
         "opt",
-        ["[namelist:run_gwd]\nussp_launch_factor=1.2\n", "[!namelist:nlsizes]\nglobal_row_length=1024\n"],
-        ids=["no sizes", "sizes it ignores"],
+        [
+            "[namelist:run_gwd]\nussp_launch_factor=1.2\n",
+            "[!namelist:nlsizes]\nglobal_row_length=1024\n",
+            "[namelist:nlsizes]\nglobal_row_length=1024\n\n[!namelist:nlsizes]\nglobal_row_length=1024\n",
+        ],
+        ids=["no sizes", "sizes it ignores", "sizes it ignores where it writes them last"],
     )
     def test_an_optional_configuration_that_states_no_sizes_changes_none(self, tmp_path, opt):
         suite = self.suite(tmp_path, self.N96E_SIZES, resolution="'n512e'", opt=opt)

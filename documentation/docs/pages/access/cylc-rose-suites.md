@@ -224,8 +224,9 @@ state it. The variables of `[jinja2:suite.rc]` are Jinja2 values, which the `sui
 with, so a string carries its own quotes, as in `"'tm70'"`. These are the rules of a Rose configuration:
 
 - A setting that the section does not have is added at the end of the section.
-- A setting that the suite ignores, written `!KEY=` or `!!KEY=`, is enabled. This is what `rose suite-run -D` does
-  with such a setting.
+- A setting that the suite ignores, written `!KEY=` or `!!KEY=`, is enabled where it stands. This is what
+  `rose suite-run -D` does with such a setting.
+- A setting named with its marks, such as `!KEY`, is refused. Name the setting without them.
 - A section that the file does not have is refused, and so is one that the file ignores.
 - The rest of the file is kept as it is, comments included.
 

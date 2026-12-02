@@ -61,7 +61,15 @@ class TestReadSection:
 
         assert read_section(conf, "jinja2:suite.rc") == {"PROCX": "6", "EMPTY": ""}
 
-    @pytest.mark.parametrize("text", ["[env]\nPROCX=6\n", "[!jinja2:suite.rc]\nPROCX=6\n"], ids=["absent", "ignored"])
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "[env]\nPROCX=6\n",
+            "[!jinja2:suite.rc]\nPROCX=6\n",
+            "[jinja2:suite.rc]\nPROCX=6\n[!jinja2:suite.rc]\nPROCX=6\n",
+        ],
+        ids=["absent", "ignored", "ignored where it is written last"],
+    )
     def test_a_section_not_in_use_is_refused(self, tmp_path, text):
         conf = tmp_path / "rose-suite.conf"
         conf.write_text(text)
@@ -73,16 +81,17 @@ class TestReadSection:
         with pytest.raises(FileNotFoundError, match="rose-suite.conf"):
             read_section(tmp_path / "rose-suite.conf", "jinja2:suite.rc")
 
-    def test_a_setting_both_in_use_and_ignored_is_refused(self, tmp_path):
-        """Rose uses whichever is written last, which the two keys the parser reads them as do not say.
-
-        Taking the one in use would count the 48 ranks of an I/O server that Rose ignores, here.
-        """
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [("[jinja2:suite.rc]\nIOS=48\n!!IOS=0\n", {}), ("[jinja2:suite.rc]\n!!IOS=0\nIOS=48\n", {"IOS": "48"})],
+        ids=["ignored last", "in use last"],
+    )
+    def test_a_setting_both_in_use_and_ignored_is_in_the_state_written_last(self, tmp_path, text, expected):
+        """As Rose reads it. Taking the one in use would count the 48 ranks of an I/O server that Rose ignores."""
         conf = tmp_path / "rose-suite.conf"
-        conf.write_text("[jinja2:suite.rc]\nIOS=48\n!!IOS=0\n!OMPTHR=2\n!!OMPTHR=1\n")
+        conf.write_text(text)
 
-        with pytest.raises(ValueError, match=r"holds \['IOS'\] both in use and ignored"):
-            read_section(conf, "jinja2:suite.rc")
+        assert read_section(conf, "jinja2:suite.rc") == expected
 
     def test_a_setting_ignored_twice_is_left_out(self, tmp_path):
         """Both forms are ignored, so Rose uses neither, whichever is written last."""

@@ -286,11 +286,12 @@ guide with the change.
   experiment's `run_path`. `_edits` works out the text of every file a call changes and writes nothing: it is what
   `_refuse_plans` checks and what `_create_experiments` writes, so the two cannot disagree, and `_refuse_plans` keeps it
   (`_checked`) for `_create_experiments` to write, since a large `.conf` takes seconds to read. A `.conf` file is edited
-  with `RoseConfParser` (`{section: {key: value}}`, `""` for no section, an ignored setting enabled), any other by text
-  replacement, refused where the text does not occur. A regenerated experiment's `.conf` files are edited in its copy,
-  so that a correction made there by hand survives, and its other files are taken from the control again, since
-  replacing a text twice can apply it twice. A plan's walltime goes into the application's `walltime_variable`, and is
-  refused where there is none, or where the plan's changes set that variable.
+  with `RoseConfParser` (`{section: {key: value}}`, `""` for no section, an ignored setting enabled where it stands,
+  with `RoseConfig.enable`), any other by text replacement, refused where the text does not occur. A regenerated
+  experiment's `.conf` files are edited in its copy, so that a correction made there by hand survives, and its other
+  files are taken from the control again, since replacing a text twice can apply it twice. A plan's walltime goes into
+  the application's `walltime_variable`, and is refused where there is none, or where the plan's changes set that
+  variable.
 - **No status is stored.** A new manager finds the experiments of `work_dir` again from their records, as NEW, or
   DONE where the record says `complete`, and the tarballs in `archive_dir`, as ARCHIVED, an archive replacing the
   experiment found in `work_dir`. A tarball it cannot read is skipped with a warning. Every other status is read
@@ -383,8 +384,9 @@ guide with the change.
   class. Its `parse_layout` is a true inverse of `config_changes`, process grids included, where a component states
   its `grid`; one without a grid is read but not searched for (CM3). A component lists every variable it reads
   (`suite_variables`), and a configuration refuses a variable used for two settings, its `walltime_variable`
-  included, which would overwrite each other. Rose files are read with `RoseConfParser` from access-config-utils, through `read_section`, which leaves out
-  what Rose ignores (`!KEY`, `!!KEY`) and refuses a setting written both in use and ignored.
+  included, which would overwrite each other. Rose files are read with `RoseConfParser` from access-config-utils,
+  through `read_section`, which keeps what Rose uses (`RoseConfig.active`): it leaves out what Rose ignores (`!KEY`,
+  `!!KEY`), and reads a setting or a section written both in use and ignored in the state written last, as Rose does.
 - **Presets are module-level values with a docstring on the line after**, which is what puts them in the API
   reference. A model ships a preset per distinct layout, and a control source per configuration, beside the presets
   rather than on them: at the configuration's latest release tag, or at its `dev-*` branch while it has no release,
