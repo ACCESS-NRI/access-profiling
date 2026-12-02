@@ -66,7 +66,7 @@ def read_section(conf_path: Path, section: str) -> dict[str, str]:
         ValueError: If the file holds no such section, or only an ignored one, or if the section holds a setting
             both in use and ignored.
     """
-    conf = RoseConfParser().parse(conf_path.read_text())
+    conf = RoseConfParser().load(conf_path)
     if section not in conf:
         raise ValueError(f"The Rose configuration {conf_path} has no section [{section}] in use.")
     settings = conf[section]

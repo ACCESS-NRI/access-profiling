@@ -57,7 +57,7 @@ def payu_model_stdout() -> LogLocator:
         config_path = output_dir / "config.yaml"
         if not config_path.is_file():
             return None
-        payu_config = YAMLParser().parse(config_path.read_text())
+        payu_config = YAMLParser().load(config_path)
         model = payu_config.get("model")
         return None if model is None else output_dir / f"{model}.out"
 
@@ -264,7 +264,7 @@ def _payu_config(directory: Path) -> dict:
     config_path = directory / "config.yaml"
     if not config_path.is_file():
         raise ValueError(f"The control at {directory} has no config.yaml, so it is not a Payu control.")
-    return YAMLParser().parse(config_path.read_text())
+    return YAMLParser().load(config_path)
 
 
 def read_submodels(directory: Path) -> tuple[ControlSubmodel, ...]:
@@ -570,7 +570,7 @@ class SubmodelsConfiguration(PayuConfiguration):
                 configuration.
         """
         config_path = output_dir / "config.yaml"
-        payu_config = YAMLParser().parse(config_path.read_text())
+        payu_config = YAMLParser().load(config_path)
         components = {
             submodel.name: submodel.component for submodel in self.submodels if submodel.component is not None
         }

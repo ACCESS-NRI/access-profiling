@@ -157,7 +157,7 @@ class OM3Configuration(PayuConfiguration):
         runconfig_path = directory / "nuopc.runconfig"
         if not runconfig_path.is_file():
             raise ValueError(f"The control at {directory} has no nuopc.runconfig, so it is not an ACCESS-OM3 control.")
-        models = NUOPCParser().parse(runconfig_path.read_text()).get("ALLCOMP_attributes") or {}
+        models = NUOPCParser().load(runconfig_path).get("ALLCOMP_attributes") or {}
         ice_model, ocn_model, wav_model = (models.get(f"{realm}_model") for realm in ("ICE", "OCN", "WAV"))
         if ice_model != "cice":
             raise ValueError(
@@ -457,7 +457,7 @@ class OM3Configuration(PayuConfiguration):
             logger.debug(f"No NUOPC configuration at {runconfig_path}.")
             return None
 
-        pelayout = NUOPCParser().parse(runconfig_path.read_text()).get("PELAYOUT_attributes")
+        pelayout = NUOPCParser().load(runconfig_path).get("PELAYOUT_attributes")
         if not pelayout:
             logger.debug(f"The NUOPC configuration at {runconfig_path} states no PE layout.")
             return None

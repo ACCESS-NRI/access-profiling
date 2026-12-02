@@ -694,7 +694,7 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
             return recorded
 
         config_path = path / "config.yaml"
-        return self._requested_ncpus(YAMLParser().parse(config_path.read_text()))
+        return self._requested_ncpus(YAMLParser().load(config_path))
 
     @staticmethod
     def _recorded_ncpus(path: Path) -> int | None:
