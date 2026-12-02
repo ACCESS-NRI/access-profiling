@@ -2304,11 +2304,13 @@ class TestPlans:
         assert "Experiment exp-0002 is DONE now, not FAILED, so it is left as it is." in caplog.text
 
     @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
-    def test_generating_says_what_became_of_every_experiment_of_the_plan(self, mock_experiment_generator, manager):
+    def test_generating_says_what_became_of_every_experiment_of_the_plan(
+        self, mock_experiment_generator, manager, caplog
+    ):
         """In the order of the study, those left as they were included, so that a call that creates nothing says why.
 
-        An experiment the plan found held and that the study has forgotten since is not one of them, and a label
-        named as the column of outcomes has a column of its own.
+        An experiment the plan found held and that the study has forgotten since is not one of them, since the study
+        no longer holds it, but a warning says so. A label named as the column of outcomes has a column of its own.
         """
         manager.generate(self.plan(manager))
         manager.experiments["exp-0002"].status = ProfilingExperimentStatus.FAILED
@@ -2328,6 +2330,7 @@ class TestPlans:
         assert list(table.index) == list(manager.experiments)
         assert list(table.columns) == ["outcome", "status", "ncpus", "layout", "outcome (label)"]
         assert table.loc[created[0], "outcome (label)"] == "mine"
+        assert "Experiment exp-0003, which the study held when the plan was made, is no longer held" in caplog.text
 
     def test_the_plan_of_another_study_is_refused(self, manager, tmp_path):
         """Its changes are what another application, or another study's, comes to."""

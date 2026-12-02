@@ -1029,7 +1029,9 @@ class ProfilingManager(ABC, Generic[AppT]):
         after it was built, so a study is generated from one manager at a time.
 
         An experiment the plan regenerates is regenerated only if its run is still FAILED, which the workflow engine
-        is asked again: one run again since the plan was made, or running now, is left as it is.
+        is asked again: one run again since the plan was made, or running now, is left as it is. An experiment the plan
+        found in the study, and that the study no longer holds, as one deleted since, has nothing created in its place,
+        and a warning says to make the plan again.
 
         A plan is the plan of the study that made it, whose application it was worked out for, so the plan of
         another study, as that of another manager in the same notebook, is refused.
@@ -1074,6 +1076,13 @@ class ProfilingManager(ABC, Generic[AppT]):
         named: list[ExperimentPlan] = []
         # The table says what became of every experiment of the plan, so that a call that creates nothing says why.
         outcomes = dict.fromkeys(plan.held, "skipped: already in the study")
+        for name in plan.held:
+            if name not in self.experiments:
+                # The plan left its configuration out, and the table shows only the experiments the study holds.
+                logger.warning(
+                    f"Experiment {name}, which the study held when the plan was made, is no longer held, so nothing is "
+                    "created for its configuration. Make the plan again to create it."
+                )
         for planned in plan.experiments:
             if planned.regenerating:
                 if planned.name not in self.experiments:
@@ -1224,8 +1233,8 @@ class ProfilingManager(ABC, Generic[AppT]):
         Every NEW experiment is submitted, and so is every FAILED one where retry_failed asks for it, and each is
         marked RUNNING once the engine has taken it. The statuses are brought up to date first, since a status does
         not outlive the session and an experiment held as NEW may have run in an earlier one. The method returns
-        once the experiments are submitted, without waiting for them to finish. `_not_submitted` says which
-        experiments are left as they are, and why.
+        once the experiments are submitted, without waiting for them to finish. Every other experiment is left as it
+        is: one running, one that has run, one archived, and one that failed where retry_failed does not ask for it.
 
         Args:
             retry_failed (bool): Whether to run the experiments whose runs failed as well as the new ones. False
@@ -1233,7 +1242,8 @@ class ProfilingManager(ABC, Generic[AppT]):
 
         Returns:
             pd.DataFrame: Every experiment, as status() shows them, with a first column, `outcome`, saying what became
-                of each: `submitted`, or why it was skipped, as `_not_submitted` says.
+                of each: `submitted`, or `skipped: still running`, `skipped: already run`, `skipped: already archived`
+                or `skipped: its run failed (retry_failed=False)`.
         """
 
     def _not_submitted(self, retry_failed: bool) -> dict[str, str]:

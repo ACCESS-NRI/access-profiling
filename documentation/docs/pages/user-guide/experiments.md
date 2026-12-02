@@ -380,9 +380,10 @@ the plan holds what that application writes into its files. A manager of another
 `ValueError`, so generate a plan with the manager that made it.
 
 Note that you can generate a plan again without any risk: the experiments that the study has by then are skipped,
-and the table says `skipped: already in the study` for each of them. The same is true of a new plan made with the
-same arguments, for example in a later session. This is useful to add more sizes to a study later, as only the new
-experiments are created.
+and the table says `skipped: already in the study` for each of them. If you delete one of these experiments before
+generating, nothing is created in its place, and a warning says to make the plan again. The same is true of a new plan
+made with the same arguments, for example in a later session. This is useful to add more sizes to a study later, as
+only the new experiments are created.
 
 ## Running the experiments
 
