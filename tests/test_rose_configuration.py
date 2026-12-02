@@ -187,11 +187,16 @@ class TestReadSectionWithAnOptionalConfiguration:
         ):
             read_section(conf, "namelist:nlsizes", opt)
 
-    def test_one_that_cannot_be_read_is_named_with_the_file(self, tmp_path):
-        """As a file read alone is, since the two are read as one text. It names neither file otherwise."""
-        conf, opt = self.files(tmp_path, "[namelist:nlsizes]\nglobal_rows=144\n", "[]\nglobal_rows=768\n")
+    @pytest.mark.parametrize("faulty", ["opt", "conf"], ids=["the optional configuration", "the file"])
+    def test_an_error_is_placed_in_the_file_holding_it(self, tmp_path, faulty):
+        """At its own line, and named with that file alone, as a file read alone is. Placed in the text of both, an
+        error of the optional configuration would be at line 8, after the lines of the file, in neither file."""
+        good = "[namelist:nlsizes]\nglobal_row_length=192\nglobal_rows=144\n"
+        bad = "[namelist:nlsizes]\nglobal_rows=768\n[]\n"
+        conf, opt = self.files(tmp_path, bad if faulty == "conf" else good, bad if faulty == "opt" else good)
+        path = conf if faulty == "conf" else opt
 
-        with pytest.raises(Exception, match=re.escape(f"while reading {conf} with {opt}")):
+        with pytest.raises(Exception, match=rf"(?s)at line 3 col 2\b.*\nwhile reading {re.escape(str(path))}$"):
             read_section(conf, "namelist:nlsizes", opt)
 
     def test_one_that_is_not_there_is_refused(self, tmp_path):

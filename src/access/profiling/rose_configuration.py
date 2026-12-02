@@ -89,12 +89,16 @@ def read_section(conf_path: Path, section: str, opt_path: Path | None = None) ->
         conf = RoseConfParser().load(conf_path)
     else:
         source = f"{conf_path} with {opt_path}"
+        # The optional configuration is read alone first, so that `load` places an error in it at its own line and
+        # names it. The header between the two texts starts the parser afresh, so the text of both then fails only on
+        # an error in the file, whose lines come first and keep their numbers.
+        RoseConfParser().load(opt_path)
         text = f"{conf_path.read_text(encoding='utf-8')}\n[{_NO_SECTION}]\n{opt_path.read_text(encoding='utf-8')}"
         try:
             conf = RoseConfParser().parse(text)
         except Exception as error:
             # As `load` names the file it cannot read.
-            error.add_note(f"while reading {source}")
+            error.add_note(f"while reading {conf_path}")
             raise
     settings = conf.active().get(section)
     if not isinstance(settings, RoseConfig):

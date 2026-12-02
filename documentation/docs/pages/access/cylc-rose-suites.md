@@ -72,8 +72,10 @@ Rose applies over `rose-app.conf` when the suite asks for it. The suite picks th
 variable `EXPT_HORIZ_ATM` of `rose-suite.conf`, as `app/um/opt/rose-app-<resolution>.conf`. The N512e release states
 its grid there, so `am3_from_control` reads that file too, where it exists. It reads the two files as Rose applies
 them, as if the optional configuration were written after `rose-app.conf`. This means that a section or a size that
-the optional configuration ignores is ignored, even where `rose-app.conf` uses it. For example, we read the
-configuration of the release that we cloned above:
+the optional configuration ignores is ignored, even where `rose-app.conf` uses it. `am3_from_control` then raises
+`ValueError`, because it finds no `[namelist:nlsizes]` section in use, or no value in use for a size. The reverse
+holds too: a section or a size that `rose-app.conf` ignores is read where the optional configuration uses it. For
+example, we read the configuration of the release that we cloned above:
 
 ```python
 from pathlib import Path
