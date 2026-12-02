@@ -332,14 +332,18 @@ guide with the change.
   every experiment they looked at, as `status()` shows them and in the order of the study, with a first column,
   `outcome`, saying what each call did with it or why it skipped it (`_table`). `generate` looks at the experiments of
   its plan, held ones included, and the others at every experiment. A call that did nothing therefore says why, since a
-  notebook shows no INFO message. Every engine's `run_experiments` skips what `_not_submitted` says, for the reason it
-  gives. A label named as a column of a table, such as `status` or `outcome`, is shown as `"<key> (label)"`
-  (`_with_labels`), in the plan's table too. **These tables and the plan's hold no NaN and no None**: `_frame` leaves a
-  cell empty where a row has no value, such as a label only some experiments have or CPUs not known yet, since pandas
-  would show NaN and turn the integers of the column into floats. The layout of an experiment planned or generated
-  without one is `_CONTROL_LAYOUT`, and that of one added by hand, which is not known, is empty. `status()` asks the
-  engine first. How a run is submitted is an argument of the call that submits it, never an attribute set in another
-  cell: Payu's `nruns` and `startfrom_restart` are `run_experiments`'.
+  notebook shows no INFO message. Every engine's `run_experiments` submits only NEW experiments, and FAILED ones with
+  `retry_failed`, and skips the rest for the reason `_not_submitted` gives. `_not_submitted` refuses a status it does
+  not know, as `archive_experiments` and `_ready_to_archive` do, so that a new one is never submitted by default. A
+  label named as a column of a table, such as `status` or `outcome`, is shown as `"<key> (label)"` (`_with_labels`), in
+  the plan's table too. **These tables and the plan's hold no NaN and no None**: `_frame` gives a column of numbers or
+  booleans the nullable type of pandas (`Int64`, `Float64`, `boolean`), whose missing value `<NA>` sorts and compares,
+  as `ncpus` and a plan's `cores` always are, and leaves a cell of text empty. NaN would turn the integers of a column
+  into floats, and an empty string beside numbers would make the column one of objects, which raises when sorted or
+  compared. The layout of an experiment planned or generated without one is `_CONTROL_LAYOUT`, and that of one added by
+  hand, which is not known, is empty. `status()` asks the engine first. How a run is submitted is an argument of the
+  call that submits it, never an attribute set in another cell: Payu's `nruns` and `startfrom_restart` are
+  `run_experiments`'.
 - **The control is changed by what the application needs, under what the study asks.** `Application.control_changes`
   (`{}` by default) is what every experiment of the application needs of the control, such as OM3's ESMF summary.
   `control_options` is the study's, given to the manager and deep-copied there. `_control_options` merges the second

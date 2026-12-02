@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 from unittest import mock
 
+import pandas as pd
 import pytest
 from access.config.parallel_allocation_strategies import FixedAllocation, RootAllocation
 from access.config.parallel_component import ParallelComponent
@@ -2626,8 +2627,10 @@ class TestConfigurationChoices:
         assert entry["engine"] == {"laboratory": str(manager.laboratory), "control_options": {"some": "option"}}
 
 
-class TestEmptyCells:
-    """A table shows an empty cell where an experiment has no value, never the NaN or the None pandas would show.
+class TestMissingValues:
+    """A table shows neither NaN nor None where an experiment has no value, and its numbers can still be sorted.
+
+    A number is missing as the `<NA>` of a nullable type, so that the numbers known stay integers, and text is empty.
 
     The study is one of block sizes with a spin-up, as a notebook makes it: two experiments with a layout and a label of
     their own, and a spin-up that keeps the layout of the control and has another label.
@@ -2654,17 +2657,14 @@ class TestEmptyCells:
 
         status = manager.status()
 
-        assert not status.isna().any().any()
-        assert status.loc["exp-0003", ["ncpus", "layout", "blocks per rank", "stage"]].tolist() == [
-            "",
-            "keeps the layout of the control",
-            "",
-            "spin-up",
-        ]
+        assert status.loc["exp-0003", ["layout", "stage"]].tolist() == ["keeps the layout of the control", "spin-up"]
+        assert status.loc["exp-0003", ["ncpus", "blocks per rank"]].isna().all()
         assert status.loc["exp-0001", ["ncpus", "blocks per rank", "stage"]].tolist() == [312, 5, ""]
-        numbers = [*status["ncpus"], *status["blocks per rank"]]
-        assert not any(isinstance(value, float) for value in numbers), "the numbers known stay integers"
+        assert {status[name].dtype for name in ("ncpus", "blocks per rank")} == {pd.Int64Dtype()}, "integers stay so"
         assert list(status.index[status["stage"] == "spin-up"]) == ["exp-0003"], "as a notebook picks it out"
+        assert status.sort_values("blocks per rank").index[-1] == "exp-0003", "a missing number sorts last"
+        assert list(status.index[status["ncpus"] > 0]) == ["exp-0001"], "a missing number compares as False"
+        assert status["blocks per rank"].max() == 8
 
     @mock.patch("access.profiling.payu_manager.ExperimentRunner")
     @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
@@ -2673,9 +2673,9 @@ class TestEmptyCells:
 
         assert spin_up.loc["exp-0003", "layout"] == "keeps the layout of the control", "alone in its column too"
         for table in (manager.run_experiments(), manager.archive_experiments()):
-            assert not table.isna().any().any()
-            assert table.loc["exp-0003", "blocks per rank"] == ""
+            assert table.loc["exp-0003", "blocks per rank"] is pd.NA
             assert table.loc["exp-0002", "stage"] == ""
+            assert table["blocks per rank"].dtype == pd.Int64Dtype()
 
     def test_a_plan_of_a_choice_without_a_layout(self, manager):
         """Says that the experiment keeps the layout of the control, whose number of cores it does not know."""
@@ -2683,10 +2683,10 @@ class TestEmptyCells:
 
         plan = manager.plan_experiments([self.SPIN_UP, ConfigurationChoice(layout=layout)])
 
-        assert not plan.table.isna().any().any()
         assert plan.table["layout"].tolist() == [
             "keeps the layout of the control",
             manager.application.layout_key(layout),
         ]
-        assert plan.table["cores"].tolist() == ["", 4]
+        assert plan.table["cores"].tolist() == [pd.NA, 4]
+        assert plan.table["cores"].dtype == pd.Int64Dtype()
         assert plan.table["stage"].tolist() == ["spin-up", ""]

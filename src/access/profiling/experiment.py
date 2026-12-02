@@ -273,7 +273,7 @@ class StudyPlan:
         experiments (tuple[ExperimentPlan, ...]): What to create, in order, unnamed but for an experiment being
             regenerated, which keeps its name.
         table (pd.DataFrame): One row for each experiment to create, saying what it is, which is what the plan shows.
-            A cell is empty where the experiment has no value, as for a label it does not have.
+            A number the experiment has no value for, as for a label it does not have, is `<NA>`, and text is empty.
         held (tuple[str, ...]): The experiments the study already has for what was asked, which are left as they are.
         study (str): Which study made the plan: its application and its working directory. Its changes are what that
             application comes to, so `generate` refuses the plan of another study.

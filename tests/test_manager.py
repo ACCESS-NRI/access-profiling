@@ -12,6 +12,7 @@ from importlib.metadata import PackageNotFoundError
 from pathlib import Path
 from unittest import mock
 
+import pandas as pd
 import pytest
 import xarray as xr
 from conftest import MockApplication, layout_of, layout_with
@@ -24,6 +25,7 @@ from access.profiling.manager import (
     ProfilingExperimentStatus,
     ProfilingLog,
     ProfilingManager,
+    _frame,
 )
 from access.profiling.metrics import count, tavg
 from access.profiling.results import Region
@@ -290,6 +292,33 @@ def test_status_asks_the_engine_and_shows_the_labels():
     assert MockProfilingManager([]).status().empty
 
 
+def test_a_table_types_each_column_by_its_values():
+    """A label can be any JSON value, so the values decide the type, and a missing one is neither NaN nor None.
+
+    Numbers and booleans take a nullable type, whose missing value sorts last and compares as False, and the rest is
+    text or a mix, left empty where a row has no value.
+    """
+    rows = [
+        {"experiment": "a", "blocks": 5, "dt": 900.0, "spin-up": True, "stage": "x", "grid": [12, 16]},
+        {"experiment": "b"},
+        {"experiment": "c", "blocks": 8, "dt": 1800, "spin-up": False, "stage": 3},
+    ]
+
+    table = _frame(rows, []).set_index("experiment")
+
+    assert table.dtypes.to_dict() == {
+        "blocks": pd.Int64Dtype(),
+        "dt": pd.Float64Dtype(),
+        "spin-up": pd.BooleanDtype(),
+        "stage": object,
+        "grid": object,
+    }
+    assert [table.loc["b", name] is pd.NA for name in ("blocks", "dt", "spin-up")] == [True, True, True]
+    assert [table.loc["b", "stage"], table.loc["c", "grid"]] == ["", ""]
+    assert list(table.sort_values("blocks", ascending=False).index) == ["c", "a", "b"]
+    assert list(table.index[table["spin-up"] == True]) == ["a"]  # noqa: E712
+
+
 def test_status_says_which_layout_an_experiment_keeps_where_it_knows(tmp_path):
     """One generated without a layout keeps that of the control, and the layout of one added by hand is not known.
 
@@ -303,7 +332,8 @@ def test_status_says_which_layout_an_experiment_keeps_where_it_knows(tmp_path):
     status = manager.status()
 
     assert status["layout"].to_dict() == {"exp-0001": "keeps the layout of the control", "by-hand": ""}
-    assert status["ncpus"].to_dict() == {"exp-0001": "", "by-hand": ""}
+    assert status["ncpus"].isna().all()
+    assert status["ncpus"].dtype == pd.Int64Dtype(), "a column of integers, even before any job has run"
 
 
 def test_archive_discovery(tmp_path):
@@ -581,6 +611,20 @@ def test_archive_experiments_says_what_became_of_every_experiment(tmp_path):
     assert (tmp_path / "archive" / "done.tar.gz").is_file()
     empty = MockProfilingManager([], work_dir=tmp_path / "empty", archive_dir=tmp_path / "empty-archive")
     assert list(empty.archive_experiments().columns) == ["outcome", "status", "ncpus", "layout"]
+
+
+@pytest.mark.parametrize("call", ["run", "archive"])
+def test_a_status_neither_submitted_nor_skipped_is_refused(tmp_path, call):
+    """Every member of the enum is accounted for, so this guards one added later without deciding what becomes of it.
+
+    run_experiments submits only NEW experiments, and FAILED ones on request, rather than every one it has no reason
+    to skip, so a new status is not submitted by default.
+    """
+    manager = MockProfilingManager([tmp_path / "exp"], work_dir=tmp_path, archive_dir=tmp_path / "archive")
+    manager.experiments["exp"].status = "not a status"  # pyright: ignore[reportAttributeAccessIssue]
+
+    with pytest.raises(ValueError, match="Experiment exp has an unknown status not a status"):
+        manager._not_submitted(retry_failed=True) if call == "run" else manager.archive_experiments()
 
 
 def test_add_experiment_from_directory(tmp_path):

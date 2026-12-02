@@ -166,25 +166,48 @@ def _with_labels(row: dict, labels: Mapping, columns: Collection[str] = ()) -> d
     return row | {f"{key} (label)" if key in row or key in columns else key: value for key, value in labels.items()}
 
 
-def _frame(rows: list[dict], columns: list[str]) -> pd.DataFrame:
-    """Returns a table for a notebook to show, with an empty cell wherever a row has no value.
+def _frame(rows: list[dict], columns: list[str], integers: Collection[str] = ()) -> pd.DataFrame:
+    """Returns a table for a notebook to show, in which a value that a row lacks is neither NaN nor None.
 
-    pandas would show a value that a row lacks, or that is None, as NaN, and would turn the integers of its column into
-    floats. A row lacks a label that only some experiments have, a number of CPUs that is not known yet, or the column
-    of the experiment a plan regenerates. The cell is an empty string instead, so that the other rows keep their values
-    as they are, and selecting rows by a value still works.
+    A row lacks a label that only some experiments have, a number of CPUs that is not known yet, or the column of the
+    experiment a plan regenerates. pandas would show the value as NaN and turn the integers of its column into floats,
+    and an empty string beside numbers would make the column one of objects, which raises when it is sorted or compared.
+    A column of numbers or of booleans therefore takes the nullable type of pandas, `Int64`, `Float64` or `boolean`,
+    whose missing value `<NA>` sorts last and is left out of comparisons and sums. Any other column, of text such as a
+    layout, holds an empty string where a row has no value, and selecting rows by a value works in both.
 
     Args:
         rows (list[dict]): The rows, keyed by column.
         columns (list[str]): The columns of a table without rows.
+        integers (Collection[str]): The columns that hold integers even where no row has a value yet, such as the CPUs
+            of jobs that have not run.
 
     Returns:
         pd.DataFrame: The table, with its columns in the order they first appear in the rows.
     """
     names = list(dict.fromkeys(name for row in rows for name in row)) if rows else columns
-    return pd.DataFrame(
-        [{name: "" if row.get(name) is None else row[name] for name in names} for row in rows], columns=names
-    )
+    return pd.DataFrame({name: _column([row.get(name) for row in rows], name in integers) for name in names})
+
+
+def _column(values: list, integers: bool) -> pd.Series:
+    """Returns one column of a table, in the type its values share, as `_frame` sets out.
+
+    Args:
+        values (list): The values of the column, None where a row has none.
+        integers (bool): Whether the column holds integers whatever its values.
+
+    Returns:
+        pd.Series: The column.
+    """
+    present = [value for value in values if value is not None]
+    if present and all(isinstance(value, bool) for value in present):
+        return pd.Series(values, dtype="boolean")
+    numbers = [value for value in present if isinstance(value, int | float) and not isinstance(value, bool)]
+    if integers or (present and len(numbers) == len(present) and all(isinstance(value, int) for value in numbers)):
+        return pd.Series(values, dtype="Int64")
+    if present and len(numbers) == len(present):
+        return pd.Series(values, dtype="Float64")
+    return pd.Series(["" if value is None else value for value in values], dtype=object)
 
 
 class ProfilingManager(ABC, Generic[AppT]):
@@ -803,7 +826,11 @@ class ProfilingManager(ABC, Generic[AppT]):
                 rows.append(_with_labels(row, labels, columns=("regenerates",)))
 
         return StudyPlan(
-            "plan_scaling_experiments", tuple(plans), _frame(rows, []), tuple(held_now), self._study_identity()
+            "plan_scaling_experiments",
+            tuple(plans),
+            _frame(rows, [], integers=("cores",)),
+            tuple(held_now),
+            self._study_identity(),
         )
 
     def plan_scaling_experiments(
@@ -928,7 +955,7 @@ class ProfilingManager(ABC, Generic[AppT]):
 
         Returns:
             StudyPlan: The experiments to create, with a table of their layouts, cores and labels. The layout of a
-                choice without one is `keeps the layout of the control`, and its cores are left empty.
+                choice without one is `keeps the layout of the control`, and its cores are `<NA>`.
 
         Raises:
             ValueError: If two of the choices are the same configuration, or if a choice and its layout both give a
@@ -984,7 +1011,13 @@ class ProfilingManager(ABC, Generic[AppT]):
                 row = {"layout": key, "cores": choice.layout.n_cores}
             rows.append(_with_labels(row, choice.labels))
 
-        return StudyPlan("plan_experiments", tuple(plans), _frame(rows, []), tuple(held_now), self._study_identity())
+        return StudyPlan(
+            "plan_experiments",
+            tuple(plans),
+            _frame(rows, [], integers=("cores",)),
+            tuple(held_now),
+            self._study_identity(),
+        )
 
     def generate(self, plan: StudyPlan) -> pd.DataFrame:
         """Creates the experiments of a plan, numbering them, and returns what became of each.
@@ -1217,15 +1250,27 @@ class ProfilingManager(ABC, Generic[AppT]):
             dict[str, str]: The outcome of each experiment left as it is, keyed by its name, in the order of the study:
                 `skipped: still running`, `skipped: already run`, `skipped: already archived`, or
                 `skipped: its run failed (retry_failed=False)`.
+
+        Raises:
+            ValueError: If an experiment has a status that is neither submitted nor skipped.
         """
+        wanted = {ProfilingExperimentStatus.NEW, *([ProfilingExperimentStatus.FAILED] if retry_failed else [])}
         reasons = {
             ProfilingExperimentStatus.RUNNING: "skipped: still running",
             ProfilingExperimentStatus.DONE: "skipped: already run",
             ProfilingExperimentStatus.ARCHIVED: "skipped: already archived",
+            ProfilingExperimentStatus.FAILED: "skipped: its run failed (retry_failed=False)",
         }
-        if not retry_failed:
-            reasons[ProfilingExperimentStatus.FAILED] = "skipped: its run failed (retry_failed=False)"
-        return {name: reasons[exp.status] for name, exp in self.experiments.items() if exp.status in reasons}
+        outcomes = {}
+        for name, exp in self.experiments.items():
+            if exp.status in wanted:
+                continue
+            if exp.status not in reasons:
+                # Every member of the enum is accounted for, so this is one added without deciding whether it is
+                # submitted, which the engines would otherwise do.
+                raise ValueError(f"Experiment {name} has an unknown status {exp.status}.")
+            outcomes[name] = reasons[exp.status]
+        return outcomes
 
     def archive_experiments(
         self,
@@ -1253,6 +1298,9 @@ class ProfilingManager(ABC, Generic[AppT]):
             pd.DataFrame: Every experiment, as status() shows them, with a first column, `outcome`, saying what became
                 of each: `archived`, or `skipped: not yet run`, `skipped: still running`, `skipped: its run failed` or
                 `skipped: already archived`.
+
+        Raises:
+            ValueError: If an experiment has a status that is neither archived nor skipped.
         """
         # Only DONE experiments are archived, so a run that finished since the last look should be counted
         # among them rather than skipped as still running.
@@ -1264,7 +1312,12 @@ class ProfilingManager(ABC, Generic[AppT]):
             ProfilingExperimentStatus.FAILED: "skipped: its run failed",
             ProfilingExperimentStatus.ARCHIVED: "skipped: already archived",
         }
-        outcomes = {name: outcome[exp.status] for name, exp in self.experiments.items()}
+        outcomes = {}
+        for name, exp in self.experiments.items():
+            if exp.status not in outcome:
+                # As in _not_submitted: a status added without deciding what archiving does with it.
+                raise ValueError(f"Experiment {name} has an unknown status {exp.status}.")
+            outcomes[name] = outcome[exp.status]
 
         self.archive_dir.mkdir(parents=True, exist_ok=True)
         for branch, exp in self.experiments.items():
@@ -1626,8 +1679,9 @@ class ProfilingManager(ABC, Generic[AppT]):
         Returns:
             pd.DataFrame: One row for each experiment, indexed by its name, with its status, the CPUs its job
                 occupied, the key of the layout it was given, and one column for each label. The layout of one
-                generated without a layout is `keeps the layout of the control`. A cell is empty where its value is
-                not known, as the CPUs of a job that has not run, or where the experiment has no such label.
+                generated without a layout is `keeps the layout of the control`. A value that is not known, as the
+                CPUs of a job that has not run or a label the experiment does not have, is `<NA>` in a column of
+                numbers and empty in one of text.
         """
         self.update_statuses()
         return self._table()
@@ -1664,7 +1718,7 @@ class ProfilingManager(ABC, Generic[AppT]):
             row |= {"status": experiment.status.name, "ncpus": experiment.ncpus, "layout": key}
             rows.append(_with_labels(row, experiment.labels))
         columns = ["experiment", *([] if outcomes is None else ["outcome"]), "status", "ncpus", "layout"]
-        return _frame(rows, columns).set_index("experiment")
+        return _frame(rows, columns, integers=("ncpus",)).set_index("experiment")
 
     def update_statuses(self) -> None:
         """Brings the status of every experiment up to date with the state its run actually reached.
