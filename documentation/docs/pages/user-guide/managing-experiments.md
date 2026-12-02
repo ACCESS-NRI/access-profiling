@@ -26,8 +26,10 @@ manager.status()
 ```
 
 This returns a table with one row for each experiment, under its name. The columns are its status, the number of
-CPUs its job occupied where this is known, the key of its layout, and one column for each of its labels. The status
-always refers to the latest run:
+CPUs its job occupied, the key of its layout, and one column for each of its labels. A cell is empty where its value
+is not known, such as the number of CPUs of a job that has not run, or where the experiment does not have the label.
+An experiment created from a [configuration choice](configuration-choices.md) without a layout has
+`keeps the layout of the control` as its layout. The status always refers to the latest run:
 
 | Status | Meaning |
 |---|---|
@@ -174,15 +176,15 @@ manager.run_experiments(retry_failed=True)
 ```
 
 With `regenerate_failed=True`, the plan updates the failed experiments using the new arguments, and its column
-`regenerates` names each of them. The manager first asks the workflow engine how each run went, so this also finds
-the experiments that failed in an earlier session. The experiments that are running or that have finished are not
-touched. In the table that `generate` returns, an updated experiment is `regenerated`, and one that has run again
-since the plan was made is `skipped: no longer failed`. Note that an updated experiment keeps the status FAILED until it
-runs again. `run_experiments(retry_failed=True)` then submits the failed experiments, together with any new ones.
-With Payu, pass the `nruns` the study first ran with too, since it is 1 by default. See
-[Experiments with Payu](../access/payu.md#running-failed-experiments-again) to find out where Payu leaves the outputs of
-a failed run, and how it cleans up before running again. For a Rose suite, see
-[Cylc Rose suites](../access/cylc-rose-suites.md#running-failed-suites-again).
+`regenerates` names each of them, leaving the cell empty for a new experiment. The manager first asks the workflow
+engine how each run went, so this also finds the experiments that failed in an earlier session. The experiments that are
+running or that have finished are not touched. In the table that `generate` returns, an updated experiment is
+`regenerated`, and one that has run again since the plan was made is `skipped: no longer failed`. Note that an updated
+experiment keeps the status FAILED until it runs again. `run_experiments(retry_failed=True)` then submits the failed
+experiments, together with any new ones. With Payu, pass the `nruns` the study first ran with too, since it is 1 by
+default. See [Experiments with Payu](../access/payu.md#running-failed-experiments-again) to find out where Payu leaves
+the outputs of a failed run, and how it cleans up before running again. For a Rose suite, see [Cylc Rose
+suites](../access/cylc-rose-suites.md#running-failed-suites-again).
 
 If the failure had nothing to do with the experiment itself, such as a node failure, there is nothing to fix. In
 that case you only need `run_experiments(retry_failed=True)`.

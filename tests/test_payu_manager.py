@@ -2273,7 +2273,7 @@ class TestPlans:
         manager.experiments["exp-0002"].status = ProfilingExperimentStatus.FAILED
         plan = self.plan(manager, regenerate_failed=True)
         assert repr(plan).splitlines()[0].endswith("0 new experiments, 1 to regenerate, 3 already held>")
-        assert plan.table["regenerates"].dropna().tolist() == ["exp-0002"]
+        assert plan.table["regenerates"].tolist() == ["exp-0002"]
         manager.forget_experiment("exp-0002")
 
         with pytest.raises(ValueError, match="regenerates experiment exp-0002, which this study no longer holds"):
@@ -2372,15 +2372,18 @@ class TestPlans:
 
     @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
     def test_a_label_named_regenerates_is_under_one_column_in_every_row(self, mock_experiment_generator, manager):
-        """Only some rows regenerate an experiment, and the label does not take the plan's column in the others."""
+        """Only some rows regenerate an experiment, and the label does not take the plan's column in the others.
+
+        A row with nothing in a column has an empty cell there, not NaN.
+        """
         manager.generate(self.plan(manager))
         manager.experiments["exp-0002"].status = ProfilingExperimentStatus.FAILED
         manager.forget_experiment("exp-0004")
 
         plan = self.plan(manager, regenerate_failed=True, labels={"regenerates": "yes"})
 
-        assert plan.table["regenerates"].dropna().tolist() == ["exp-0002"]
-        assert plan.table["regenerates (label)"].dropna().tolist() == ["yes"]
+        assert plan.table["regenerates"].tolist() == ["exp-0002", ""]
+        assert plan.table["regenerates (label)"].tolist() == ["", "yes"]
 
     def test_an_added_experiment_says_nothing_of_the_managers_control(self, manager):
         """It was not made from that control, nor in the study's laboratory, so the history does not claim either."""
@@ -2621,3 +2624,69 @@ class TestConfigurationChoices:
         (entry,) = manager._read_study()["history"]
         assert entry["call"] == "generate(plan_experiments)"
         assert entry["engine"] == {"laboratory": str(manager.laboratory), "control_options": {"some": "option"}}
+
+
+class TestEmptyCells:
+    """A table shows an empty cell where an experiment has no value, never the NaN or the None pandas would show.
+
+    The study is one of block sizes with a spin-up, as a notebook makes it: two experiments with a layout and a label of
+    their own, and a spin-up that keeps the layout of the control and has another label.
+    """
+
+    SPIN_UP = ConfigurationChoice({"config.yaml": {"walltime": "2:00:00"}}, labels={"stage": "spin-up"})
+
+    @classmethod
+    def study(cls, manager):
+        """Generates the study, and returns the table that generating the spin-up returned."""
+        layouts = manager.select_layouts(4, allocations=MOCK_ALLOCATIONS)[:2]
+        choices = [
+            ConfigurationChoice(layout=layout, labels={"blocks per rank": blocks})
+            for blocks, layout in zip((5, 8), layouts, strict=True)
+        ]
+        manager.generate(manager.plan_experiments(choices))
+        spin_up = manager.generate(manager.plan_experiments([cls.SPIN_UP]))
+        manager.experiments["exp-0001"].ncpus = 312
+        return spin_up
+
+    @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
+    def test_the_status_of_the_study(self, mock_experiment_generator, manager):
+        self.study(manager)
+
+        status = manager.status()
+
+        assert not status.isna().any().any()
+        assert status.loc["exp-0003", ["ncpus", "layout", "blocks per rank", "stage"]].tolist() == [
+            "",
+            "keeps the layout of the control",
+            "",
+            "spin-up",
+        ]
+        assert status.loc["exp-0001", ["ncpus", "blocks per rank", "stage"]].tolist() == [312, 5, ""]
+        numbers = [*status["ncpus"], *status["blocks per rank"]]
+        assert not any(isinstance(value, float) for value in numbers), "the numbers known stay integers"
+        assert list(status.index[status["stage"] == "spin-up"]) == ["exp-0003"], "as a notebook picks it out"
+
+    @mock.patch("access.profiling.payu_manager.ExperimentRunner")
+    @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
+    def test_the_tables_of_the_calls(self, mock_experiment_generator, mock_experiment_runner, manager):
+        spin_up = self.study(manager)
+
+        assert spin_up.loc["exp-0003", "layout"] == "keeps the layout of the control", "alone in its column too"
+        for table in (manager.run_experiments(), manager.archive_experiments()):
+            assert not table.isna().any().any()
+            assert table.loc["exp-0003", "blocks per rank"] == ""
+            assert table.loc["exp-0002", "stage"] == ""
+
+    def test_a_plan_of_a_choice_without_a_layout(self, manager):
+        """Says that the experiment keeps the layout of the control, whose number of cores it does not know."""
+        layout = manager.select_layouts(4, allocations=MOCK_ALLOCATIONS)[0]
+
+        plan = manager.plan_experiments([self.SPIN_UP, ConfigurationChoice(layout=layout)])
+
+        assert not plan.table.isna().any().any()
+        assert plan.table["layout"].tolist() == [
+            "keeps the layout of the control",
+            manager.application.layout_key(layout),
+        ]
+        assert plan.table["cores"].tolist() == ["", 4]
+        assert plan.table["stage"].tolist() == ["spin-up", ""]

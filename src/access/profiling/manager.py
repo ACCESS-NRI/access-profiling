@@ -74,6 +74,10 @@ STUDY_VERSION: int = 1
 
 _STUDY_KEYS = ("version", "last_number", "history")
 
+# What a table says of the layout of an experiment planned or generated without one, as from a configuration choice
+# that states none.
+_CONTROL_LAYOUT = "keeps the layout of the control"
+
 # The names given to generated experiments. Kept apart from the names experiments are added under, so that a
 # number is only ever one this manager gave.
 _NUMBERED_NAME = re.compile(r"exp-(\d+)")
@@ -160,6 +164,27 @@ def _with_labels(row: dict, labels: Mapping, columns: Collection[str] = ()) -> d
         dict: The row, with the labels.
     """
     return row | {f"{key} (label)" if key in row or key in columns else key: value for key, value in labels.items()}
+
+
+def _frame(rows: list[dict], columns: list[str]) -> pd.DataFrame:
+    """Returns a table for a notebook to show, with an empty cell wherever a row has no value.
+
+    pandas would show a value that a row lacks, or that is None, as NaN, and would turn the integers of its column into
+    floats. A row lacks a label that only some experiments have, a number of CPUs that is not known yet, or the column
+    of the experiment a plan regenerates. The cell is an empty string instead, so that the other rows keep their values
+    as they are, and selecting rows by a value still works.
+
+    Args:
+        rows (list[dict]): The rows, keyed by column.
+        columns (list[str]): The columns of a table without rows.
+
+    Returns:
+        pd.DataFrame: The table, with its columns in the order they first appear in the rows.
+    """
+    names = list(dict.fromkeys(name for row in rows for name in row)) if rows else columns
+    return pd.DataFrame(
+        [{name: "" if row.get(name) is None else row[name] for name in names} for row in rows], columns=names
+    )
 
 
 class ProfilingManager(ABC, Generic[AppT]):
@@ -778,7 +803,7 @@ class ProfilingManager(ABC, Generic[AppT]):
                 rows.append(_with_labels(row, labels, columns=("regenerates",)))
 
         return StudyPlan(
-            "plan_scaling_experiments", tuple(plans), pd.DataFrame(rows), tuple(held_now), self._study_identity()
+            "plan_scaling_experiments", tuple(plans), _frame(rows, []), tuple(held_now), self._study_identity()
         )
 
     def plan_scaling_experiments(
@@ -902,7 +927,8 @@ class ProfilingManager(ABC, Generic[AppT]):
             choices (list[ConfigurationChoice]): The configurations to create an experiment for.
 
         Returns:
-            StudyPlan: The experiments to create, with a table of their layouts and labels.
+            StudyPlan: The experiments to create, with a table of their layouts, cores and labels. The layout of a
+                choice without one is `keeps the layout of the control`, and its cores are left empty.
 
         Raises:
             ValueError: If two of the choices are the same configuration, or if a choice and its layout both give a
@@ -952,13 +978,13 @@ class ProfilingManager(ABC, Generic[AppT]):
                     labels=choice.labels,
                 )
             )
-            rows.append(
-                _with_labels(
-                    {"layout": key, "cores": None if choice.layout is None else choice.layout.n_cores}, choice.labels
-                )
-            )
+            if choice.layout is None:
+                row = {"layout": _CONTROL_LAYOUT, "cores": None}
+            else:
+                row = {"layout": key, "cores": choice.layout.n_cores}
+            rows.append(_with_labels(row, choice.labels))
 
-        return StudyPlan("plan_experiments", tuple(plans), pd.DataFrame(rows), tuple(held_now), self._study_identity())
+        return StudyPlan("plan_experiments", tuple(plans), _frame(rows, []), tuple(held_now), self._study_identity())
 
     def generate(self, plan: StudyPlan) -> pd.DataFrame:
         """Creates the experiments of a plan, numbering them, and returns what became of each.
@@ -1599,7 +1625,9 @@ class ProfilingManager(ABC, Generic[AppT]):
 
         Returns:
             pd.DataFrame: One row for each experiment, indexed by its name, with its status, the CPUs its job
-                occupied where they are known yet, the key of the layout it was given, and one column for each label.
+                occupied, the key of the layout it was given, and one column for each label. The layout of one
+                generated without a layout is `keeps the layout of the control`. A cell is empty where its value is
+                not known, as the CPUs of a job that has not run, or where the experiment has no such label.
         """
         self.update_statuses()
         return self._table()
@@ -1628,11 +1656,15 @@ class ProfilingManager(ABC, Generic[AppT]):
                 key = self.layout_key(name)
             except ValueError:
                 key = f"not a layout of {self.application.name}"
+            # An experiment whose changes are known was generated, and without a layout where it was given none. One
+            # added by hand, or archived before experiments had records, has a layout that is not known.
+            if key is None and experiment.changes is not None:
+                key = _CONTROL_LAYOUT
             row = {"experiment": name} if outcomes is None else {"experiment": name, "outcome": outcomes[name]}
             row |= {"status": experiment.status.name, "ncpus": experiment.ncpus, "layout": key}
             rows.append(_with_labels(row, experiment.labels))
         columns = ["experiment", *([] if outcomes is None else ["outcome"]), "status", "ncpus", "layout"]
-        return pd.DataFrame(rows, columns=columns if not rows else None).set_index("experiment")
+        return _frame(rows, columns).set_index("experiment")
 
     def update_statuses(self) -> None:
         """Brings the status of every experiment up to date with the state its run actually reached.

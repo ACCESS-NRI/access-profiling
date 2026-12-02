@@ -290,6 +290,22 @@ def test_status_asks_the_engine_and_shows_the_labels():
     assert MockProfilingManager([]).status().empty
 
 
+def test_status_says_which_layout_an_experiment_keeps_where_it_knows(tmp_path):
+    """One generated without a layout keeps that of the control, and the layout of one added by hand is not known.
+
+    Neither cell is the None that layout_key returns for both.
+    """
+    manager = choosing(tmp_path)
+    manager.generate(manager.plan_experiments([ConfigurationChoice(ROUNDROBIN)]))
+    (manager.work_dir / "by-hand").mkdir()
+    manager.add_experiment_from_directory("by-hand", "by-hand")
+
+    status = manager.status()
+
+    assert status["layout"].to_dict() == {"exp-0001": "keeps the layout of the control", "by-hand": ""}
+    assert status["ncpus"].to_dict() == {"exp-0001": "", "by-hand": ""}
+
+
 def test_archive_discovery(tmp_path):
     """Test that ProfilingManager discovers archived experiments correctly."""
 
