@@ -223,8 +223,8 @@ manager.run_experiments(startfrom_restart="exp-0001/restart000")
 
 You can run each experiment more than once with the `nruns` argument of `run_experiments`, which is 1 by default.
 It applies to the experiments that the call submits: the NEW ones, and the FAILED ones when `retry_failed=True`. An
-experiment that has run is DONE, and no later call submits it again, so ask for the runs when the experiments first
-run:
+experiment that has run is DONE, and no later call submits it again: the table that the call returns says
+`skipped: already run`. So ask for the runs when the experiments first run:
 
 ```python
 manager.run_experiments(nruns=3)

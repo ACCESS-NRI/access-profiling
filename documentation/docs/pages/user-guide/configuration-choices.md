@@ -46,7 +46,7 @@ Each configuration that we want an experiment of is a
 - The `changes` are what the experiment changes in the files of the control. They are given for each file, in the
   same format as the control options.
 - The `layout` is the layout that the experiment runs. Without one, the experiment keeps the layout of the
-  control.
+  control, and the tables of the plan and of the study say `keeps the layout of the control` as its layout.
 - The `labels` are keys and values of your own. They say what the choice is, to you and to anyone who reads the
   study later.
 

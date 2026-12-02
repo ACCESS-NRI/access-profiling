@@ -22,7 +22,7 @@ manager.run_experiments(nruns=3)
 Every experiment then runs three times. Keep in mind that this also makes the study three times more expensive!
 Be aware that you have to ask for the runs when the experiments run for the first time. The reason is that
 `run_experiments` only submits the experiments that have not run and, with `retry_failed=True`, the ones that
-failed.
+failed. The table that it returns says why it skipped each of the others, such as `skipped: already run`.
 
 ## The runs in the data
 

@@ -26,8 +26,11 @@ manager.status()
 ```
 
 This returns a table with one row for each experiment, under its name. The columns are its status, the number of
-CPUs its job occupied where this is known, the key of its layout, and one column for each of its labels. The status
-always refers to the latest run:
+CPUs its job occupied, the key of its layout, and one column for each of its labels. A value that is not known, such
+as the number of CPUs of a job that has not run, or a label the experiment does not have, shows as `<NA>` in a column
+of numbers and as an empty cell in a column of text. The numbers keep their type, so you can still sort and compare
+them. An experiment created from a [configuration choice](configuration-choices.md) without a layout has
+`keeps the layout of the control` as its layout. The status always refers to the latest run:
 
 | Status | Meaning |
 |---|---|
@@ -119,7 +122,9 @@ which `run_experiments` and `parse_profiling_data` also call first.
 
 You can also plan and generate the study again with the same arguments. Do not worry, nothing is created or
 submitted twice. The manager recognises the layouts and the configuration choices that
-already have an experiment from the records, not from the names of the experiments.
+already have an experiment from the records, not from the names of the experiments. The tables that `generate` and
+`run_experiments` return say what they skipped and why. For example, an experiment that the study already has is
+`skipped: already in the study`, and one that has run is `skipped: already run`.
 
 Note that a study has one application. The study file records the application of every call, so the manager
 refuses, with a `ValueError`, a study made with another one. Two configurations of a model can run the same
@@ -172,14 +177,15 @@ manager.run_experiments(retry_failed=True)
 ```
 
 With `regenerate_failed=True`, the plan updates the failed experiments using the new arguments, and its column
-`regenerates` names each of them. The manager first asks the workflow engine how each run went, so this also finds
-the experiments that failed in an earlier session. The experiments that are running or that have finished are not
-touched. Note that an updated experiment keeps the status FAILED until it
-runs again. `run_experiments(retry_failed=True)` then submits the failed experiments, together with any new ones.
-With Payu, pass the `nruns` the study first ran with too, since it is 1 by default. See
-[Experiments with Payu](../access/payu.md#running-failed-experiments-again) to find out where Payu leaves the outputs of
-a failed run, and how it cleans up before running again. For a Rose suite, see
-[Cylc Rose suites](../access/cylc-rose-suites.md#running-failed-suites-again).
+`regenerates` names each of them, leaving the cell empty for a new experiment. The manager first asks the workflow
+engine how each run went, so this also finds the experiments that failed in an earlier session. The experiments that are
+running or that have finished are not touched. In the table that `generate` returns, an updated experiment is
+`regenerated`, and one that has run again since the plan was made is `skipped: no longer failed`. Note that an updated
+experiment keeps the status FAILED until it runs again. `run_experiments(retry_failed=True)` then submits the failed
+experiments, together with any new ones. With Payu, pass the `nruns` the study first ran with too, since it is 1 by
+default. See [Experiments with Payu](../access/payu.md#running-failed-experiments-again) to find out where Payu leaves
+the outputs of a failed run, and how it cleans up before running again. For a Rose suite, see [Cylc Rose
+suites](../access/cylc-rose-suites.md#running-failed-suites-again).
 
 If the failure had nothing to do with the experiment itself, such as a node failure, there is nothing to fix. In
 that case you only need `run_experiments(retry_failed=True)`.
@@ -194,8 +200,8 @@ When an experiment has finished, you can archive it. This keeps its results in a
 them again in a later session.
 [`archive_experiments`][access.profiling.manager.ProfilingManager.archive_experiments] writes every DONE
 experiment to a `<experiment>.tar.gz` file in the archive directory and marks it ARCHIVED. It returns a table of
-the experiments it archived. From then on, the manager reads the experiment from its archive. Note that the
-directory of the experiment is not deleted.
+every experiment, whose column `outcome` says `archived` for those it archived. From then on, the manager reads the
+experiment from its archive. Note that the directory of the experiment is not deleted.
 
 The archive starts with the record of the experiment, now with its number of CPUs, so the manager reads both
 without extracting the archive. If the number of CPUs cannot be read, the record leaves it `null`, with a warning,
@@ -205,8 +211,9 @@ means that the history of a study is still there once its working directory is g
 An archive is written whole, to a temporary file that takes the name of the archive only once it is complete. If
 archiving stops part way, no archive is left, and you can simply archive the experiment again. You can also call
 `archive_experiments` again at any time: an experiment that is already archived is passed over with an INFO
-message, while one that is not yet DONE is passed over with a warning. An archive that cannot be read at all, such
-as an empty file, is skipped with a warning when the manager is created.
+message, while one that is not yet DONE is passed over with a warning. The table says why it skipped each of them:
+`skipped: already archived`, `skipped: not yet run`, `skipped: still running`, or `skipped: its run failed`. An
+archive that cannot be read at all, such as an empty file, is skipped with a warning when the manager is created.
 
 You can choose what goes into the archive. `exclude_dirs` and `exclude_files` leave out the directories and files
 inside the experiment that match the given patterns. `follow_symlinks` decides what happens with symlinks. A

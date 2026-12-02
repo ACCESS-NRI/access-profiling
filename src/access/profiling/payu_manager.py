@@ -500,8 +500,9 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
                 a restart that experiment archived, which each one submitted then links to.
 
         Returns:
-            pd.DataFrame: The experiments submitted, one row each, as status() shows them. It has no rows when there
-                was nothing to submit.
+            pd.DataFrame: Every experiment, as status() shows them, with a first column, `outcome`, saying what became
+                of each: `submitted`, `skipped: still running`, `skipped: already run`, `skipped: already archived`,
+                or `skipped: its run failed (retry_failed=False)`.
 
         Raises:
             ValueError: If nruns is less than 1. Nothing is submitted when it is.
@@ -530,12 +531,9 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
             "startfrom_restart": [],
         }
 
-        wanted = {ProfilingExperimentStatus.NEW}
-        if retry_failed:
-            wanted.add(ProfilingExperimentStatus.FAILED)
-
+        outcomes = self._not_submitted(retry_failed)
         for branch, exp in self.experiments.items():
-            if exp.status not in wanted:
+            if branch in outcomes:
                 continue
             if exp.status == ProfilingExperimentStatus.FAILED and self._archived_output(exp.path):
                 self._sweep_for_resubmission(branch, exp.path)
@@ -545,7 +543,7 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
 
         if not runner_config["running_branches"]:
             logger.info("No new experiments to run. Will skip execution.")
-            return self._table([])
+            return self._table(outcomes)
 
         ExperimentRunner(runner_config).run()
 
@@ -557,7 +555,8 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         # leaves it be and this method would never offer it again.
         for branch in runner_config["running_branches"]:
             self.experiments[branch].status = ProfilingExperimentStatus.RUNNING
-        return self._table(runner_config["running_branches"])
+            outcomes[branch] = "submitted"
+        return self._table(outcomes)
 
     def delete_experiments(  # pyright: ignore[reportIncompatibleMethodOverride]
         self,
@@ -665,7 +664,8 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
             overwrite (bool): Whether to overwrite existing archives. Defaults to False.
 
         Returns:
-            pd.DataFrame: The experiments archived by this call, one row each, as status() shows them.
+            pd.DataFrame: Every experiment, as status() shows them, with a first column, `outcome`, saying what became
+                of each: `archived`, or why it was skipped, as `ProfilingManager.archive_experiments` says.
         """
         if exclude_dirs is None:
             exclude_dirs = [".git", "restart*"]

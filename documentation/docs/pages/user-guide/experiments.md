@@ -368,16 +368,19 @@ Once we are happy with the plan, we create its experiments with
 manager.generate(plan)
 ```
 
-This returns a table of the experiments it created, one row each, as the status of the study shows them. They are
-numbered in the order of the plan, `exp-0001` onwards, and have the status NEW, but nothing has been submitted yet.
+This returns a table of the experiments of the plan, one row each, as the status of the study shows them. Its first
+column, `outcome`, says what the call did with each experiment, here `created`. The experiments are numbered in the
+order of the plan, `exp-0001` onwards, and have the status NEW, but nothing has been submitted yet.
 
 A plan belongs to the study of the manager that made it: its application and its working directory. This is because
 the plan holds what that application writes into its files. A manager of another study refuses the plan with a
 `ValueError`, so generate a plan with the manager that made it.
 
-Note that you can generate a plan again without any risk: the experiments that the study has by then are skipped.
-The same is true of a new plan made with the same arguments, for example in a later session. This is useful to add
-more sizes to a study later, as only the new experiments are created.
+Note that you can generate a plan again without any risk: the experiments that the study has by then are skipped,
+and the table says `skipped: already in the study` for each of them. If you delete one of these experiments before
+generating, nothing is created in its place, and a warning says to make the plan again. The same is true of a new plan
+made with the same arguments, for example in a later session. This is useful to add more sizes to a study later, as
+only the new experiments are created.
 
 ## Running the experiments
 
@@ -388,8 +391,10 @@ manager.run_experiments()
 ```
 
 [`run_experiments`][access.profiling.payu_manager.PayuManager.run_experiments] submits all the NEW experiments and
-marks them as RUNNING. It returns a table of the experiments it submitted. It does not wait for them to finish, so
-you can close the Python session while they run and come back later.
+marks them as RUNNING. It returns a table of every experiment, whose column `outcome` says `submitted` for those it
+submitted. For each of the others, it says why it skipped it: `skipped: still running`, `skipped: already run`,
+`skipped: already archived`, or `skipped: its run failed (retry_failed=False)`. It does not wait for the
+experiments to finish, so you can close the Python session while they run and come back later.
 
 Some options depend on the workflow engine. With Payu, for example, it is possible to run every experiment several
 times, or to start it from the restart files of another experiment, as
