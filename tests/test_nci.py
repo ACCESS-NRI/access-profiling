@@ -21,5 +21,5 @@ class TestGadiChargeRates:
 
     def test_the_rates_cannot_be_changed(self):
         """They are NCI's, shared by every study of the session, so one study cannot change another's cost."""
-        with pytest.raises(TypeError):
+        with pytest.raises(TypeError, match="does not support item assignment"):
             GADI_CHARGE_RATES["normal"] = 1.0  # type: ignore[index]
