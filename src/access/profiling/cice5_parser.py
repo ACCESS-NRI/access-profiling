@@ -59,10 +59,11 @@ class CICE5ProfilingParser(ProfilingParser):
         result = {"region": [], tmin: [], tmax: [], tavg: []}
 
         # Regex pattern to match timer blocks
-        # This captures the region name and the three node timing values
+        # This captures the region name and the three node timing values. A timer's name can hold a space or
+        # punctuation, as `Cat Conv` and `Rcv->Snd` do, so the name is all of its line up to the time.
         pattern = (
-            r"Timer\s+\d+:\s+(\w+)\s+[\d.]+\s+seconds\s+Timer stats \(node\): min =\s+([\d.]+) seconds\s+max ="
-            r"\s+([\d.]+) seconds\s+mean=\s+([\d.]+) seconds"
+            r"Timer\s+\d+:\s+([^\n]+?)\s+[\d.]+\s+seconds\s+Timer stats \(node\): min =\s+([\d.]+) seconds"
+            r"\s+max =\s+([\d.]+) seconds\s+mean=\s+([\d.]+) seconds"
         )
 
         # Find all matches

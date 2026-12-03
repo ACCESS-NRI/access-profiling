@@ -10,7 +10,7 @@ To see which logs each model writes, go to [ACCESS models](index.md). The metric
 |---|---|---|---|
 | [`FMSProfilingParser`][access.profiling.fms_parser.FMSProfilingParser] | The `mpp_clock` summary FMS writes into the standard output of MOM5 and MOM6 | `count` (MOM6 only), `tmin`, `tmax`, `tavg`, `tstd`, `tfrac`, `grain`, `pelist_min`, `pelist_max` | `Total runtime`, `Ocean dynamics`, `oasis_recv` |
 | [`ESMFSummaryProfilingParser`][access.profiling.esmf_parser.ESMFSummaryProfilingParser] | ESMF's profiling summary, `ESMF_Profile.summary` | `pets`, `pes`, `count`, `tavg`, `tmin`, `pemin`, `tmax`, `pemax` | `[ESMF]`, `[OCN] RunPhase1`, `[ICE] RunPhase1` |
-| [`CICE5ProfilingParser`][access.profiling.cice5_parser.CICE5ProfilingParser] | The timers CICE5 and CICE6 write at the end of a run | `tmin`, `tmax`, `tavg` | `Total`, `TimeLoop` |
+| [`CICE5ProfilingParser`][access.profiling.cice5_parser.CICE5ProfilingParser] | The timers CICE5 and CICE6 write at the end of a run | `tmin`, `tmax`, `tavg` | `Total`, `TimeLoop`, `Cat Conv` |
 | [`UMProfilingParser`][access.profiling.um_parser.UMProfilingParser] | The UM's inclusive timer summary, in the standard output of rank 0 | `tavg`, `tmed`, `tstd`, `tmax`, `pemax`, `tmin`, `pemin` | `AS3 Atmos_Phys2` (UM7), `U_MODEL_4A` (UM13) |
 | [`UMTotalRuntimeParser`][access.profiling.um_parser.UMTotalRuntimeParser] | The UM's maximum elapsed wallclock time, in the same file | `tmax` | `um_total_walltime` |
 | [`PayuJSONProfilingParser`][access.profiling.payujson_parser.PayuJSONProfilingParser] | The timings in Payu's job file of a run | `tmax` | `payu_model_run_duration_seconds`, `payu_total_duration_seconds` |

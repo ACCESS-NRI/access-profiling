@@ -22,16 +22,16 @@ def cice5_parser():
 def cice5_profiling():
     """Fixture returning a dict holding the parsed CICE5 timing content."""
     return {
-        "region": ["Total", "TimeLoop"],
-        tmin: [16197.42, 16197.14],
-        tmax: [16197.47, 16197.19],
-        tavg: [16197.44, 16197.16],
+        "region": ["Total", "TimeLoop", "Cat Conv", "Rcv->Snd"],
+        tmin: [16197.42, 16197.14, 38.17, 790.02],
+        tmax: [16197.47, 16197.19, 41.93, 812.36],
+        tavg: [16197.44, 16197.16, 40.05, 801.44],
     }
 
 
 @pytest.fixture(scope="module")
 def cice5_log_text():
-    """Fixture returning the CICE5 timing content."""
+    """Fixture returning the CICE5 timing content, with timers whose names hold a space and punctuation."""
     return """ --------------------------------
    CICE model diagnostic output  
  --------------------------------
@@ -56,6 +56,20 @@ Timer   2:  TimeLoop   16197.19 seconds
   Timer stats (node): min =    16197.14 seconds
                       max =    16197.19 seconds
                       mean=    16197.16 seconds
+  Timer stats(block): min =        0.00 seconds
+                      max =        0.00 seconds
+                      mean=        0.00 seconds
+Timer  10:  Cat Conv      41.93 seconds
+  Timer stats (node): min =       38.17 seconds
+                      max =       41.93 seconds
+                      mean=       40.05 seconds
+  Timer stats(block): min =        0.00 seconds
+                      max =        0.00 seconds
+                      mean=        0.00 seconds
+Timer  18:  Rcv->Snd     812.36 seconds
+  Timer stats (node): min =      790.02 seconds
+                      max =      812.36 seconds
+                      mean=      801.44 seconds
   Timer stats(block): min =        0.00 seconds
                       max =        0.00 seconds
                       mean=        0.00 seconds
