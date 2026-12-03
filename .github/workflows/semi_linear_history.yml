@@ -15,18 +15,14 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Verify rebase and no merge commits
+      # The ruleset of main requires the branch to be up to date with it, so this step
+      # checks only what depends on the head: a pull request edited without a push, once
+      # main has moved, would otherwise fail.
+      - name: Verify there are no merge commits
         run: |
           BASE_SHA="$(git rev-parse "origin/${{ github.base_ref }}")"
           HEAD_SHA="${{ github.event.pull_request.head.sha }}"
 
-          # 1. Verify the head contains the base commit
-          if ! git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"; then
-            echo "Error: Branch is not up to date with base branch."
-            exit 1
-          fi
-
-          # 2. Verify there are no merge commits in the PR branch
           MERGE_COUNT=$(git rev-list --merges --count "$BASE_SHA..$HEAD_SHA")
           if [ "$MERGE_COUNT" -gt 0 ]; then
             echo "Error: PR branch contains $MERGE_COUNT merge commit(s). Please rebase instead."

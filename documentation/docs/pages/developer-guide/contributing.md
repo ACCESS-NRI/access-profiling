@@ -105,9 +105,13 @@ To bring your branch up to date, rebase it onto `main` and push it again:
 
 ```bash
 git fetch origin
-git rebase origin/main
-git push --force-with-lease
+git rebase -S origin/main
+git push --force-with-lease --force-if-includes
 ```
+
+`main` takes only signed commits, and a rebase makes new ones: `-S` signs them, unless `commit.gpgsign` already does.
+`--force-if-includes`, from git 2.30, refuses the push when the branch on GitHub holds a commit that yours never
+included, such as a suggestion committed during the review, rather than overwriting it.
 
 Don't use the "Update branch" button of the pull request to merge `main` into the branch. By default it adds a merge
 commit, which the workflow refuses.
