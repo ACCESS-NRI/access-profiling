@@ -20,6 +20,7 @@ from access.profiling.rose_configuration import (
     RoseProcessGrid,
     RoseRanks,
     RoseSuiteConfiguration,
+    opt_conf_paths,
     read_section,
 )
 
@@ -129,7 +130,7 @@ class TestReadSection:
 
 
 class TestReadSectionWithAnOptionalConfiguration:
-    """An optional configuration is read over the file it changes, as Rose applies it: as if written after the file."""
+    """Optional configurations are read over the file they change, as Rose applies them: as if written after it."""
 
     @staticmethod
     def files(directory, conf, opt):
@@ -161,7 +162,7 @@ class TestReadSectionWithAnOptionalConfiguration:
         section, as Rose reads them, though the section read is the last of the file."""
         conf, opt = self.files(tmp_path, "[namelist:nlsizes]\nglobal_row_length=192\nglobal_rows=144\n", opt)
 
-        assert read_section(conf, "namelist:nlsizes", opt) == expected
+        assert read_section(conf, "namelist:nlsizes", [opt]) == expected
 
     @pytest.mark.parametrize(
         "conf",
@@ -171,7 +172,7 @@ class TestReadSectionWithAnOptionalConfiguration:
     def test_what_it_uses_is_used_though_the_file_ignores_it(self, tmp_path, conf):
         conf, opt = self.files(tmp_path, conf, "[namelist:nlsizes]\nglobal_row_length=192\nglobal_rows=768\n")
 
-        assert read_section(conf, "namelist:nlsizes", opt) == {"global_row_length": "192", "global_rows": "768"}
+        assert read_section(conf, "namelist:nlsizes", [opt]) == {"global_row_length": "192", "global_rows": "768"}
 
     @pytest.mark.parametrize(
         "opt",
@@ -185,7 +186,7 @@ class TestReadSectionWithAnOptionalConfiguration:
         with pytest.raises(
             ValueError, match=r"rose-app.conf with .*rose-app-n512e.conf has no section \[namelist:nlsiz"
         ):
-            read_section(conf, "namelist:nlsizes", opt)
+            read_section(conf, "namelist:nlsizes", [opt])
 
     @pytest.mark.parametrize("faulty", ["opt", "conf"], ids=["the optional configuration", "the file"])
     def test_an_error_is_placed_in_the_file_holding_it(self, tmp_path, faulty):
@@ -197,14 +198,171 @@ class TestReadSectionWithAnOptionalConfiguration:
         path = conf if faulty == "conf" else opt
 
         with pytest.raises(Exception, match=rf"(?s)at line 3 col 2\b.*\nwhile reading {re.escape(str(path))}$"):
-            read_section(conf, "namelist:nlsizes", opt)
+            read_section(conf, "namelist:nlsizes", [opt])
 
     def test_one_that_is_not_there_is_refused(self, tmp_path):
         conf = tmp_path / "rose-app.conf"
         conf.write_text("[namelist:nlsizes]\nglobal_rows=144\n")
 
         with pytest.raises(FileNotFoundError, match="rose-app-n512e.conf"):
-            read_section(conf, "namelist:nlsizes", tmp_path / "opt/rose-app-n512e.conf")
+            read_section(conf, "namelist:nlsizes", [tmp_path / "opt/rose-app-n512e.conf"])
+
+    def test_several_are_read_in_the_order_given(self, tmp_path):
+        """Each over the file and those before it, its settings of no section kept out of the section before it."""
+        conf, first = self.files(tmp_path, "[namelist:nlsizes]\nglobal_row_length=192\nglobal_rows=144\n", "")
+        first.write_text("[namelist:nlsizes]\nglobal_row_length=1024\nglobal_rows=768\n")
+        second = tmp_path / "opt/rose-app-amip.conf"
+        second.write_text("model_levels=85\n\n[namelist:nlsizes]\n!!global_rows=324\n")
+
+        assert read_section(conf, "namelist:nlsizes", [first, second]) == {"global_row_length": "1024"}
+        assert read_section(conf, "namelist:nlsizes", [second, first]) == {
+            "global_row_length": "1024",
+            "global_rows": "768",
+        }
+
+    def test_an_error_in_the_second_is_placed_in_it(self, tmp_path):
+        """As in the first: each is read alone first."""
+        conf, first = self.files(
+            tmp_path, "[namelist:nlsizes]\nglobal_rows=144\n", "[namelist:nlsizes]\nglobal_rows=7\n"
+        )
+        second = tmp_path / "opt/rose-app-amip.conf"
+        second.write_text("[namelist:nlsizes]\n[]\n")
+
+        with pytest.raises(Exception, match=rf"(?s)at line 2 col 2\b.*\nwhile reading {re.escape(str(second))}$"):
+            read_section(conf, "namelist:nlsizes", [first, second])
+
+
+class TestOptConfPaths:
+    """The optional configurations Rose applies over a file: those of its `opts=`, then those of the keys given."""
+
+    @staticmethod
+    def app(directory, head, keys):
+        """Writes an app's `rose-app.conf`, `head` above its one section, and an optional configuration per key."""
+        (directory / "opt").mkdir()
+        for key in keys:
+            (directory / f"opt/rose-app-{key}.conf").write_text("[namelist:nlsizes]\nglobal_rows=768\n")
+        conf = directory / "rose-app.conf"
+        conf.write_text(f"{head}\n[namelist:nlsizes]\nglobal_rows=144\n")
+        return conf
+
+    def test_those_of_opts_come_first(self, tmp_path):
+        """In the order `opts=` writes them, as Rose splits a command line, and then the keys given, in theirs."""
+        conf = self.app(tmp_path, "meta=um-atmos/vn13.8\nopts=b  a\n", ["a", "b", "c"])
+
+        assert opt_conf_paths(conf, ["c"]) == [tmp_path / f"opt/rose-app-{key}.conf" for key in ("b", "a", "c")]
+
+    @pytest.mark.parametrize(
+        "head",
+        ["", "opts=\n", "!opts=a\n", "!!opts=a\n", "opts=a\n!opts=a\n"],
+        ids=["no opts", "empty", "ignored", "ignored by a program", "ignored where written last"],
+    )
+    def test_an_opts_not_in_use_names_none(self, tmp_path, head):
+        conf = self.app(tmp_path, head, ["a"])
+
+        assert opt_conf_paths(conf) == []
+
+    def test_an_opts_of_a_section_is_not_the_file_s(self, tmp_path):
+        """Only the settings above the first header are the file's own: a section's setting of that name is another."""
+        conf = self.app(tmp_path, "", ["a"])
+        conf.write_text(conf.read_text() + "\n[env]\nopts=a\n")
+
+        assert opt_conf_paths(conf) == []
+
+    def test_a_key_in_brackets_may_be_missing(self, tmp_path):
+        """Whether `opts=` or the caller gives it: Rose leaves out the configuration of `(key)` where there is none."""
+        conf = self.app(tmp_path, "opts=(a) (b)\n", ["b", "c"])
+
+        assert opt_conf_paths(conf, ["(c)", "(d)"]) == [
+            tmp_path / "opt/rose-app-b.conf",
+            tmp_path / "opt/rose-app-c.conf",
+        ]
+
+    @pytest.mark.parametrize(("head", "keys"), [("opts=a\n", []), ("", ["a"])], ids=["of opts", "given"])
+    def test_a_key_not_in_brackets_must_have_one(self, tmp_path, head, keys):
+        """Rose refuses it too, so the suite would not run."""
+        conf = self.app(tmp_path, head, [])
+
+        with pytest.raises(FileNotFoundError, match=r"There is no .*opt/rose-app-a.conf.*Write the key as \(a\)"):
+            opt_conf_paths(conf, keys)
+
+    def test_an_opts_that_cannot_be_split_is_refused(self, tmp_path):
+        """Named with the file, which Rose refuses too, rather than as `shlex.split`'s bare error."""
+        conf = self.app(tmp_path, "opts='a\n", ["a"])
+
+        with pytest.raises(
+            ValueError,
+            match=rf"^{re.escape(str(conf))} states opts as 'a, which cannot be split into keys \(No closing",
+        ):
+            opt_conf_paths(conf)
+
+    @pytest.mark.parametrize(
+        ("head", "opt"),
+        [
+            ("import=base\n", None),
+            ("!import=base\nimport=base\n", None),
+            ("opts=a\n", "import=base\n"),
+            ("opts=a\n!import=base\n", "import=base\n"),
+        ],
+        ids=["in use", "in use where written last", "set by an optional configuration", "used by one"],
+    )
+    def test_an_import_in_use_is_refused(self, tmp_path, head, opt):
+        """Rose reads the configurations it names too, which are not read here, once the optional ones are applied."""
+        conf = self.app(tmp_path, head, [] if opt is None else ["a"])
+        if opt is not None:
+            (tmp_path / "opt/rose-app-a.conf").write_text(opt)
+        source = str(conf) if opt is None else f"{conf} with {tmp_path / 'opt/rose-app-a.conf'}"
+
+        with pytest.raises(ValueError, match=rf"^{re.escape(source)} states import as base\. Rose reads the configur"):
+            opt_conf_paths(conf)
+
+    @pytest.mark.parametrize(
+        ("head", "opt"),
+        [
+            ("!import=base\n", None),
+            ("!!import=base\n", None),
+            ("import=\n", None),
+            ("import=base\n!import=base\n", None),
+            ("opts=a\nimport=base\n", "!import=base\n"),
+        ],
+        ids=["ignored", "ignored by a program", "empty", "ignored where written last", "ignored by an optional one"],
+    )
+    def test_an_import_not_in_use_is_not_refused(self, tmp_path, head, opt):
+        """Rose follows none of these."""
+        conf = self.app(tmp_path, head, [] if opt is None else ["a"])
+        if opt is not None:
+            (tmp_path / "opt/rose-app-a.conf").write_text(opt)
+
+        assert opt_conf_paths(conf) == ([] if opt is None else [tmp_path / "opt/rose-app-a.conf"])
+
+    def test_settings_of_an_optional_configuration_it_cannot_read_are_named_with_it(self, tmp_path):
+        conf = self.app(tmp_path, "opts=a\n", ["a"])
+        opt = tmp_path / "opt/rose-app-a.conf"
+        opt.write_text("=b\n")
+
+        with pytest.raises(Exception, match=rf"while reading {re.escape(str(opt))}$"):
+            opt_conf_paths(conf)
+
+    def test_those_of_a_suite_are_named_after_its_file(self, tmp_path):
+        """`opt/rose-suite-<key>.conf`, as Rose names them, which `read_section` then reads over the file."""
+        (tmp_path / "opt").mkdir()
+        (tmp_path / "opt/rose-suite-n512e.conf").write_text("[jinja2:suite.rc]\nEXPT_HORIZ_ATM='n512e'\n")
+        conf = write_suite_conf(tmp_path, {"EXPT_HORIZ_ATM": "'n96e'"})
+        conf.write_text("opts=n512e\n" + conf.read_text())
+
+        paths = opt_conf_paths(conf)
+
+        assert paths == [tmp_path / "opt/rose-suite-n512e.conf"]
+        assert read_section(conf, "jinja2:suite.rc", paths) == {"EXPT_HORIZ_ATM": "'n512e'"}
+
+    def test_settings_it_cannot_read_are_named_with_the_file(self, tmp_path):
+        conf = self.app(tmp_path, "opts=a\n=b\n", ["a"])
+
+        with pytest.raises(Exception, match=rf"while reading {re.escape(str(conf))}$"):
+            opt_conf_paths(conf)
+
+    def test_a_file_that_is_not_there_is_refused(self, tmp_path):
+        with pytest.raises(FileNotFoundError, match="rose-app.conf"):
+            opt_conf_paths(tmp_path / "rose-app.conf")
 
 
 class TestRoseProcessGrid:

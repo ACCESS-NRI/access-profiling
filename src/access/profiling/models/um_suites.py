@@ -24,6 +24,7 @@ from access.profiling.rose_configuration import (
     RoseProcessGrid,
     RoseRanks,
     RoseSuiteConfiguration,
+    opt_conf_paths,
     read_section,
 )
 from access.profiling.um_parser import UMProfilingParser, UMTotalRuntimeParser
@@ -38,10 +39,10 @@ The UM writes one profiling log per task, read twice: once for its regions and o
 """
 
 # Where an ACCESS-AM3 suite states the UM's grid, relative to the suite directory, and the section and the settings
-# that state it there: the namelist the UM itself reads its sizes from. The optional configuration of the UM app for
-# the suite's resolution, which the variable of rose-suite.conf names, changes them where the suite has one.
+# that state it there: the namelist the UM itself reads its sizes from. The optional configurations Rose applies over
+# the UM app change them: those its `opts=` names, then that of the suite's resolution, which the variable of
+# rose-suite.conf names, where the suite has one.
 _UM_APP_CONF: str = "app/um/rose-app.conf"
-_UM_OPT_CONF: str = "app/um/opt/rose-app-{}.conf"
 _UM_RESOLUTION_VARIABLE: str = "EXPT_HORIZ_ATM"
 _UM_SIZES: str = "namelist:nlsizes"
 _UM_GRID_SETTINGS: tuple[str, str] = ("global_row_length", "global_rows")
@@ -113,14 +114,17 @@ def am3_from_control(directory: Path, name: str | None = None) -> RoseSuiteConfi
     """Returns the ACCESS-AM3 configuration a suite already checked out describes, read from its own files.
 
     The UM's grid is read from the sizes the UM itself reads, `global_row_length` and `global_rows` in the
-    `[namelist:nlsizes]` section of `app/um/rose-app.conf`, as the optional configuration of the suite's resolution
-    changes them. The suite names its resolution in the variable `EXPT_HORIZ_ATM` of its `rose-suite.conf`, and has the
-    UM's task apply `app/um/opt/rose-app-<resolution>.conf` over `rose-app.conf` where that file exists. This is where
-    the N512e release states its grid, its `rose-app.conf` stating N96e's. The two files are read as Rose applies the
-    one over the other, so a section or a size that the optional configuration ignores is ignored, even where
-    `rose-app.conf` uses it. The suite applies the optional configurations other variables name too, but neither release
-    states the grid in them. Everything else is what every ACCESS-AM3 suite states, so the suites of the two releases
-    give back `AM3_N96E` and `AM3_N512E`.
+    `[namelist:nlsizes]` section of `app/um/rose-app.conf`, as the optional configurations Rose applies over it change
+    them. The suite names its resolution in the variable `EXPT_HORIZ_ATM` of its `rose-suite.conf`, and has the UM's
+    task apply `app/um/opt/rose-app-<resolution>.conf` where that file exists. This is where the N512e release states
+    its grid, its `rose-app.conf` stating N96e's. Before it, Rose applies those that the `opts=` of `rose-app.conf`
+    names, and `EXPT_HORIZ_ATM` is read from `rose-suite.conf` with those that its own `opts=` names. The files are read
+    as Rose applies them, one over another, so a section or a size that an optional configuration ignores is ignored,
+    even where a file read before it uses it. A suite where either file imports other configurations with `import=` is
+    refused, since Rose reads their settings too, such as a resolution that `rose-suite.conf` itself does not state.
+    The suite applies the optional configurations other variables name too, but neither release states the grid in
+    them. Everything else is what every ACCESS-AM3 suite states, so the suites of the two releases give back
+    `AM3_N96E` and `AM3_N512E`.
 
     Args:
         directory (Path): The suite directory, as `rosie checkout` or `git clone` left it.
@@ -131,15 +135,17 @@ def am3_from_control(directory: Path, name: str | None = None) -> RoseSuiteConfi
         RoseSuiteConfiguration: The configuration.
 
     Raises:
-        FileNotFoundError: If the suite has no `app/um/rose-app.conf` or no `rose-suite.conf`.
-        ValueError: If `app/um/rose-app.conf`, with the optional configuration over it, has no `[namelist:nlsizes]`
-            section in use, if `rose-suite.conf` has no `[jinja2:suite.rc]` section in use or states
-            `EXPT_HORIZ_ATM` as anything but a quoted string, or if the sizes are not two positive whole numbers.
+        FileNotFoundError: If the suite has no `app/um/rose-app.conf` or no `rose-suite.conf`, or if the optional
+            configuration of a key that the `opts=` of either names, not in brackets, does not exist.
+        ValueError: If the `import=` of either file is in use, if its `opts=` cannot be split into keys, if
+            `app/um/rose-app.conf`, with the optional configurations over it, has no `[namelist:nlsizes]` section in
+            use, if `rose-suite.conf` has no `[jinja2:suite.rc]` section in use or states `EXPT_HORIZ_ATM` as anything
+            but a quoted string, or if the sizes are not two positive whole numbers.
     """
     conf_path = directory / _UM_APP_CONF
-    opt_path = None
+    keys = []
     suite_conf = directory / SUITE_CONF
-    resolution = read_section(suite_conf, SUITE_VARIABLES).get(_UM_RESOLUTION_VARIABLE)
+    resolution = read_section(suite_conf, SUITE_VARIABLES, opt_conf_paths(suite_conf)).get(_UM_RESOLUTION_VARIABLE)
     if resolution is not None:
         # A Jinja2 string: anything else is an expression, whose value, and so the file it selects, cannot be told.
         quoted = re.fullmatch(r"""(['"])(.+)\1""", resolution)
@@ -148,12 +154,11 @@ def am3_from_control(directory: Path, name: str | None = None) -> RoseSuiteConfi
                 f"{suite_conf} states {_UM_RESOLUTION_VARIABLE} as {resolution}, which is not a quoted string, so the "
                 "optional configuration of the UM it selects, which may state the UM's grid, cannot be told."
             )
-        selected = directory / _UM_OPT_CONF.format(quoted.group(2))
-        # Rose skips an optional configuration the suite does not have.
-        if selected.is_file():
-            opt_path = selected
-    sizes = read_section(conf_path, _UM_SIZES, opt_path)
-    source = str(conf_path) if opt_path is None else f"{conf_path} with {opt_path}"
+        # Rose skips an optional configuration the suite does not have, as it skips that of a key in brackets.
+        keys = [f"({quoted.group(2)})"]
+    opt_paths = opt_conf_paths(conf_path, keys)
+    sizes = read_section(conf_path, _UM_SIZES, opt_paths)
+    source = f"{conf_path} with {', '.join(map(str, opt_paths))}" if opt_paths else str(conf_path)
     missing = [setting for setting in _UM_GRID_SETTINGS if setting not in sizes]
     if missing:
         raise ValueError(f"[{_UM_SIZES}] of {source} states no {missing}, so the UM's grid cannot be read from it.")

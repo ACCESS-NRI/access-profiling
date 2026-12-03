@@ -88,7 +88,8 @@ src/access/profiling/
   payu_configuration.py PayuConfiguration, SubmodelsConfiguration, PayuComponent, PlainComponent, PayuSubmodel,
                         FixedRanksConstraint, payu_model_stdout
   payu_manager.py       PayuManager: experiment-generator, experiment-runner and Payu's job files
-  rose_configuration.py RoseSuiteConfiguration, RoseComponent, RoseProcessGrid, RoseRanks, read_section
+  rose_configuration.py RoseSuiteConfiguration, RoseComponent, RoseProcessGrid, RoseRanks, read_section,
+                        opt_conf_paths
   cylc_manager.py       CylcRoseManager: copies of the control suite, rose suite-run and the Cylc suite database
 
   ── models/: the ACCESS models, as data ──
@@ -434,9 +435,11 @@ guide with the change.
   `rose-suite.conf` (`_control_directory`).
 - **`from_control` reads the application's own files, never the engine's**: `config.yaml` and the CICE namelist for
   the submodel models, `nuopc.runconfig` and `ice_in` for OM3, by the Payu model types the control
-  names, and `app/um/rose-app.conf` for `am3_from_control`, with the optional configuration that `EXPT_HORIZ_ATM`
-  in `rose-suite.conf` selects (N512e states its grid there), read over it as Rose applies it (`read_section`'s
-  `opt_path`). It reproduces the preset of the same control (the OM3
+  names, and `app/um/rose-app.conf` for `am3_from_control`, with the optional configurations that its `opts=` names
+  and then that which `EXPT_HORIZ_ATM` in `rose-suite.conf` selects (N512e states its grid there), read over it in
+  the order Rose applies them (`opt_conf_paths`, and `read_section`'s `opt_paths`). `EXPT_HORIZ_ATM` is read with
+  the optional configurations of `rose-suite.conf`'s own `opts=`. Either file is refused where its `import=` is in
+  use (`opt_conf_paths`), since what it imports is not read. It reproduces the preset of the same control (the OM3
   readers after the blocks `replace`), which the tests check, wherever the control states its grid. An ACCESS-OM2
   control whose CICE5 is compiled for its grid (the `-4.1` and `_bgc` releases) states none, and nothing is read out
   of the executable's name or the paths of the inputs, so `OM2Configuration.from_control` reads it as a configuration
