@@ -1,0 +1,30 @@
+name: Enforce Semi-Linear History
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  check-semi-linear:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify rebase and no merge commits
+        run: |
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+
+          # 1. Verify the PR is rebased onto the exact tip of the base branch
+          if ! git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"; then
+            echo "Error: Branch is not up to date with base branch."
+            exit 1
+          fi
+
+          # 2. Verify there are no merge commits in the PR branch
+          MERGE_COUNT=$(git rev-list --merges --count "$BASE_SHA..$HEAD_SHA")
+          if [ "$MERGE_COUNT" -gt 0 ]; then
+            echo "Error: PR branch contains $MERGE_COUNT merge commit(s). Please rebase instead."
+            exit 1
+          fi
