@@ -103,11 +103,16 @@ Preferences, such as subdomains that are close to square, belong in the allocati
 Our application is coupled by Payu as submodels, so its configuration class is a subclass of
 `SubmodelsConfiguration`. In the package, these classes are frozen, keyword-only dataclasses. Whatever changes from
 one configuration of the application to another is a field of the class, and each configuration is an instance.
-The class has one thing to implement, `submodels`. It pairs each submodel that the control declares, in the same
-order as the control, with the component that runs in it:
+The class has two things to implement, `submodels` and `parse_model_years`. The first pairs each submodel that the
+control declares, in the same order as the control, with the component that runs in it. The second says how many
+model years one run simulates:
 
 ```python
+from pathlib import Path
+
 from access.profiling import MOM5Component, PayuSubmodel, SubmodelsConfiguration
+from access.profiling.application import run_length_years
+from access.profiling.payu_configuration import read_calendar_runtime
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -126,6 +131,18 @@ class ToyConfiguration(SubmodelsConfiguration):
         return (
             PayuSubmodel("atmosphere", "model", ToyAtmosphere(self.atmosphere)),
             PayuSubmodel("ocean", "mom", MOM5Component(self.ocean)),
+        )
+
+    def parse_model_years(self, output_dir: Path) -> float | None:
+        runtime = read_calendar_runtime(output_dir)
+        if runtime is None:
+            return None
+        return run_length_years(
+            runtime.get("years", 0),
+            runtime.get("months", 0),
+            runtime.get("days", 0) * 86400,
+            days_per_year=None,
+            source=f"The calendar runtime of {output_dir / 'config.yaml'}",
         )
 ```
 
@@ -148,6 +165,17 @@ Everything else follows from the submodels. The component tree puts the componen
 those of the components. The key of a layout is made of the tokens of the components and of what each one
 received. The changes request the whole budget of the layout as `ncpureq`, give every submodel its cores, and add
 the changes to the files of each component. And the layout is read back from `config.yaml`.
+
+The model years of a run are not a matter of the submodels. The results need them for
+[`with_cost`][access.profiling.results.ProfilingResults.with_cost], which gives the cost per model year and the
+model years per day. `parse_model_years` reads them from the files of an experiment directory when its logs are
+parsed. Payu's `access` driver runs each job for the `calendar: runtime:` of `config.yaml`, so our toy reads that, with
+[`read_calendar_runtime`][access.profiling.payu_configuration.read_calendar_runtime].
+[`run_length_years`][access.profiling.application.run_length_years] then counts the years and the months exactly.
+It counts days only in a calendar whose years all have the same length, given as `days_per_year`. The toy does not say
+whether its calendar has leap years, so it passes None, and a run length in days is refused. A model that states no
+run length anywhere returns None. Its experiments then get a cost, but no cost per model year and no model years per
+day.
 
 ## Trying it out
 
@@ -225,7 +253,8 @@ The package ships the configuration classes of the ACCESS models. Each model has
 3. Write the tests, in `tests/test_<model>.py`, and those of a new component in `tests/test_components.py`. The
    package's tests cover every line. The tests of ACCESS-ESM1.6 and ACCESS-OM3 show what to check: that every
    layout of the release can be found, that the keys of the layouts are distinct, that `config_changes` writes
-   what the model reads, and that `parse_layout` reads it back.
+   what the model reads, that `parse_layout` reads it back, and that `parse_model_years` reads the run length of the
+   release.
 4. Add the module to the [Models](../api/models.md) page of the API reference, in
    `documentation/docs/pages/api/models.md`, and describe the model in
    `documentation/docs/pages/access/index.md`.

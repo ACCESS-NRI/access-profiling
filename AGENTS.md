@@ -68,7 +68,9 @@ src/access/profiling/
                         ParsedExperiment (the data, labels, layout and CPUs of one experiment), Region (one region
                         of one log, under a label)
   parser.py             ProfilingParser (the ABC), flatten_hierarchical, aggregate_pe_data
-  metrics.py            ProfilingMetric and the predefined metrics (tmin, tmax, tavg, count, ...)
+  metrics.py            ProfilingMetric and the predefined metrics (tmin, tmax, tavg, count, ...), and those
+                        with_cost computes (service_units, service_units_per_model_year, model_years_per_day)
+  nci.py                GADI_CHARGE_RATES: the SU per CPU-hour of each queue of Gadi's CPU nodes
   plotting_utils.py     plot_bar_metrics, plot_line_metrics
   scaling.py            parallel_speedup, parallel_efficiency, plot_scaling_metrics, plot_component_scaling
   versions.py           show_versions: the versions of Python, the package and what it requires
@@ -164,6 +166,17 @@ guide with the change.
   region in that order, and in `FMSProfilingParser`, which zips them with the column labels.
 - New metrics are named `<base>_<stat>_<dimension>`, as the module docstring of `metrics.py` lays out; the
   predefined ones keep their short names.
+- **A metric says which way is better.** `ProfilingMetric.larger_is_better` is False but for a rate,
+  `model_years_per_day`, and the readers that keep the best of several values keep the largest of such a metric:
+  `select_best_experiments`, `select_best_run`, `plot_metric` and `plot_component_scaling_data`. A new reader that keeps
+  a best value honours it too.
+- **The cost and the model years per day are computed, never parsed.** `ProfilingResults.with_cost(queue)` adds
+  `service_units` (`ncpus` x the hours of `tmax` x the rate of the queue in `GADI_CHARGE_RATES`), and, where the model
+  years of a run are known, `service_units_per_model_year` and `model_years_per_day`, to every log holding `tmax`.
+  `SU` is a dimension of its own in pint's application registry, defined in `metrics.py`. NCI charges for the larger of
+  the CPUs and the memory requested over the memory per CPU; only the CPUs are charged here, which the docstrings and
+  the pages say. `with_cost` refuses a queue without a rate, data with runs, an unknown `ncpus` and model years that
+  could not be read, and warns where the application states no run length (rAM3, CM3).
 
 ### Runs
 
@@ -175,6 +188,13 @@ guide with the change.
   selection returns new results holding some of its experiments (`_only`), a reduction new results with deep copies of
   their datasets (`_with_data`), and `parse_profiling_data` new ones at every call. A notebook's cells then give the
   same answer whichever ran first, so don't add a method that changes the results it is called on.
+- **The model years of a run are read exactly, or not at all.** `Application.parse_model_years` reads the length of
+  one run (or one cycle of a Rose suite) from the application's own files, and returns None only where the application
+  states no run length. `run_length_years` counts years and months exactly, twelve months to the year, and days or
+  seconds only in a calendar whose years all have one length; in a calendar with leap years, or one that is not stated,
+  it refuses them rather than approximating. Parsing reads them at every call, through the manager's
+  `_parse_model_years` (`CylcRoseManager` reads the same file as the layout), keeps a failure as `model_years_error`,
+  and records nothing: they are not in the record.
 - **Parsing reads what tells the experiments apart, once.** While an experiment's directory is open,
   `parse_profiling_data` reads its CPUs and, where it was given none, its layout, and keeps both on the experiment. One
   that cannot be read, whatever the reader raises (a Rose or a YAML parser raises errors of its own), is kept as

@@ -1634,7 +1634,8 @@ class ProfilingManager(ABC, Generic[AppT]):
         they are read once. The CPUs are read before the logs, and each log is checked against them, as
         ProfilingLog.parse() describes: a log whose data contradicts its metrics is refused as one its parser cannot
         read. The logs of an engine whose jobs are of several sizes, such as the tasks of a Cylc suite, are checked
-        without the CPUs.
+        without the CPUs. The model years each run simulates are read from the same files, for the results'
+        `with_cost`, and kept on the results only, being read at every call: the record does not hold them.
 
         Every call parses the logs again and returns new results. Those an earlier call returned are left as they
         were.
@@ -1673,7 +1674,10 @@ class ProfilingManager(ABC, Generic[AppT]):
                     error.add_note(f"While parsing the logs of experiment '{exp_name}'.")
                     raise
                 layout_error = self._read_layout(exp, exp_path, run_path)
-            parsed[exp_name] = ParsedExperiment(data, exp.labels, exp.layout, exp.ncpus, layout_error, ncpus_error)
+                model_years, model_years_error = self._read_model_years(exp_path, run_path)
+            parsed[exp_name] = ParsedExperiment(
+                data, exp.labels, exp.layout, exp.ncpus, layout_error, ncpus_error, model_years, model_years_error
+            )
         return ProfilingResults(self.application, parsed, skipped)
 
     def _parse_logs(self, exp_path: Path, run_path: Path | None, ncpus: int | None) -> dict[str, xr.Dataset]:
@@ -1758,6 +1762,23 @@ class ProfilingManager(ABC, Generic[AppT]):
                 return f"{type(error).__name__}: {error}"
         return None
 
+    def _read_model_years(self, exp_path: Path, run_path: Path | None) -> tuple[float | None, str | None]:
+        """Reads the model years each run of an experiment being parsed simulates.
+
+        Args:
+            exp_path (Path): Path to its directory, which is open.
+            run_path (Path | None): Optional path to a separate runs directory.
+
+        Returns:
+            tuple[float | None, str | None]: The model years, or None where the application states no run length or
+                they could not be read, and why they could not be read, or None where they were.
+        """
+        try:
+            return self._parse_model_years(exp_path, run_path), None
+        # Whatever the reader raises, as for the count of CPUs: only the cost needs them, and it raises the reason.
+        except Exception as error:
+            return None, f"{type(error).__name__}: {error}"
+
     def _ncpus(self, exp_name: str) -> int:
         """Returns the number of CPUs occupied by an experiment, parsing it at most once.
 
@@ -1793,6 +1814,20 @@ class ProfilingManager(ABC, Generic[AppT]):
             ComponentLayout | None: The layout, or None if the files do not say.
         """
         return self.application.parse_layout(path)
+
+    def _parse_model_years(self, path: Path, run_path: Path | None) -> float | None:
+        """Returns the model years each run of an experiment simulates, read out of its configuration files.
+
+        The application reads the files, and which files those are is the workflow engine's, as for `_parse_layout`.
+
+        Args:
+            path (Path): Path to the experiment directory.
+            run_path (Path | None): Optional path to a separate runs directory.
+
+        Returns:
+            float | None: The model years, or None if the application states no run length.
+        """
+        return self.application.parse_model_years(path)
 
     def status(self) -> pd.DataFrame:
         """Returns where every experiment of the study is, asking the workflow engine afresh.

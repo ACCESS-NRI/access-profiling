@@ -7,7 +7,13 @@ import pytest
 import xarray as xr
 from pint import Unit
 
-from access.profiling.metrics import ProfilingMetric, tmax
+from access.profiling.metrics import (
+    ProfilingMetric,
+    model_years_per_day,
+    service_units,
+    service_units_per_model_year,
+    tmax,
+)
 
 
 def test_metric():
@@ -47,3 +53,25 @@ class TestRepr:
 
         with pytest.raises(KeyError, match=re.escape("<ProfilingMetric 'maximum time' [second]>")):
             ds["maximum time"]
+
+
+class TestComputedMetrics:
+    """The metrics with_cost computes are in NCI's service units, and only the rate says a larger value is better."""
+
+    def test_the_service_unit_is_a_unit_of_its_own(self):
+        """A charge is neither a time nor a count, so pint converts it to nothing else."""
+        assert str(service_units.units) == "SU"
+        assert str(service_units_per_model_year.units) == "SU / year"
+        assert not (1 * Unit("SU")).is_compatible_with("hour")
+
+    def test_the_rate_says_a_larger_value_is_better(self):
+        """The selections and the plots that keep the best of several experiments keep the largest of it."""
+        assert model_years_per_day.larger_is_better
+        assert str(model_years_per_day.units) == "year / day"
+
+    def test_a_time_and_a_cost_say_a_smaller_value_is_better(self):
+        """Every metric but a rate is better smaller, which is the default."""
+        assert not tmax.larger_is_better
+        assert not service_units.larger_is_better
+        assert not service_units_per_model_year.larger_is_better
+        assert not ProfilingMetric("test_name", Unit("second"), "test_description").larger_is_better

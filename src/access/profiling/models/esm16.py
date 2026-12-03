@@ -17,12 +17,19 @@ CICE5, each the Payu submodel the control declares it as, with OASIS as a slot t
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from access.config import Domain
+from access.config import Domain, FortranNMLParser
 
+from access.profiling.application import run_length_years
 from access.profiling.control import GitControlSource
 from access.profiling.models.cice import CICEPartitioning
 from access.profiling.models.components import CICEComponent, MOM5Component, UMComponent
-from access.profiling.payu_configuration import PayuSubmodel, SubmodelsConfiguration, control_name, read_submodels
+from access.profiling.payu_configuration import (
+    PayuSubmodel,
+    SubmodelsConfiguration,
+    control_name,
+    read_calendar_runtime,
+    read_submodels,
+)
 
 ESM16_UM7_NAME: str = UMComponent.name
 """Component name of the atmosphere, UM7."""
@@ -110,6 +117,53 @@ class ESM16Configuration(SubmodelsConfiguration):
         if len(submodels) > 1:
             submodels.append(PayuSubmodel("coupler", "oasis"))
         return tuple(submodels)
+
+    def parse_model_years(self, output_dir: Path) -> float:
+        """Returns the model years one run simulates, as Payu's ACCESS-ESM1.6 driver works out its length.
+
+        The driver requires `calendar: runtime:` in `config.yaml`, and reads its years, months and days, leaving out
+        any seconds. A length in days is counted in the calendar of CICE5, which `use_leap_years` states in the
+        `setup_nml` group of its namelist: false is a calendar without leap years, and true the proleptic Gregorian,
+        whose years differ in length, so that it is refused there. A configuration without sea ice runs the UM's
+        calendar, which is the proleptic Gregorian.
+
+        Args:
+            output_dir (Path): Directory holding the configuration files. Must contain a `config.yaml`.
+
+        Returns:
+            float: The model years.
+
+        Raises:
+            FileNotFoundError: If the directory has no `config.yaml`, or no CICE5 namelist where it is read.
+            ValueError: If `config.yaml` states no calendar runtime, if CICE5's namelist states no `use_leap_years`
+                in its `setup_nml` group where it is needed, or if the length cannot be turned into model years
+                exactly.
+        """
+        config_path = output_dir / "config.yaml"
+        runtime = read_calendar_runtime(output_dir)
+        if runtime is None:
+            raise ValueError(
+                f"{config_path} states no calendar runtime, which Payu's ACCESS-ESM1.6 driver requires as the length "
+                "of a run."
+            )
+        seconds = runtime.get("days", 0) * 86400
+        days_per_year = None
+        if seconds and self.sea_ice is not None:
+            namelist_path = output_dir / self.sea_ice.namelist_path
+            use_leap_years = (FortranNMLParser().load(namelist_path).get("setup_nml") or {}).get("use_leap_years")
+            if use_leap_years is None:
+                raise ValueError(
+                    f"{namelist_path} states no use_leap_years in its setup_nml group, so the calendar a run length "
+                    "in days is counted in cannot be told."
+                )
+            days_per_year = None if use_leap_years else 365
+        return run_length_years(
+            runtime.get("years", 0),
+            runtime.get("months", 0),
+            seconds,
+            days_per_year=days_per_year,
+            source=f"The calendar runtime of {config_path}",
+        )
 
     @classmethod
     def from_control(cls, directory: Path, name: str | None = None) -> "ESM16Configuration":

@@ -546,6 +546,64 @@ def _write_runconfig(path: Path, pelayout: dict[str, int]) -> Path:
     return path
 
 
+class TestOM3ModelYears:
+    """The model years of a run are read from the clock CMEPS stops each run by."""
+
+    @staticmethod
+    def _clock(tmp_path, **attributes):
+        lines = ["CLOCK_attributes::"] + [f"     {key} = {value}" for key, value in attributes.items()] + ["::"]
+        (tmp_path / "nuopc.runconfig").write_text("\n".join(lines) + "\n")
+        return tmp_path
+
+    def test_years_give_them(self, om3, tmp_path):
+        """The release runs a year at a time, which needs no calendar."""
+        path = self._clock(tmp_path, calendar="NO_LEAP", stop_n=1, stop_option="nyears", restart_option="nyears")
+
+        assert om3.parse_model_years(path) == 1.0
+
+    def test_months_are_twelfths_of_a_year(self, om3, tmp_path):
+        """A month is a twelfth of a year in every calendar."""
+        path = self._clock(tmp_path, calendar="GREGORIAN", stop_n=3, stop_option="nmonths")
+
+        assert om3.parse_model_years(path) == 0.25
+
+    def test_days_count_in_a_calendar_without_leap_years(self, om3, tmp_path):
+        """73 days of NO_LEAP are a fifth of a year, and 1752 hours, 73 days, are the same."""
+        assert om3.parse_model_years(self._clock(tmp_path, calendar="NO_LEAP", stop_n=73, stop_option="ndays")) == (
+            pytest.approx(0.2)
+        )
+        path = self._clock(tmp_path, calendar="NO_LEAP", stop_n=1752, stop_option="nhours")
+        assert om3.parse_model_years(path) == pytest.approx(0.2)
+
+    def test_days_in_the_gregorian_calendar_are_refused(self, om3, tmp_path):
+        """How many years 365 days are depends on whether they span a 29 February."""
+        path = self._clock(tmp_path, calendar="GREGORIAN", stop_n=365, stop_option="ndays")
+
+        with pytest.raises(ValueError, match=r"The CLOCK_attributes of .*nuopc.runconfig states a run length"):
+            om3.parse_model_years(path)
+
+    def test_days_in_a_calendar_it_does_not_know_are_refused(self, om3, tmp_path):
+        """The length of a year is not known."""
+        path = self._clock(tmp_path, calendar="360_DAY", stop_n=90, stop_option="ndays")
+
+        with pytest.raises(ValueError, match="state the calendar 360_DAY, which is neither NO_LEAP nor GREGORIAN"):
+            om3.parse_model_years(path)
+
+    def test_a_stop_option_that_is_no_length_is_refused(self, om3, tmp_path):
+        """A number of steps is a length only with the coupling step, and a date only with the start."""
+        path = self._clock(tmp_path, calendar="NO_LEAP", stop_n=48, stop_option="nsteps")
+
+        with pytest.raises(ValueError, match="stop a run after 48 nsteps, which is not a length this package can tell"):
+            om3.parse_model_years(path)
+
+    def test_a_clock_stating_no_stop_is_refused(self, om3, tmp_path):
+        """Nothing then states how long a run is."""
+        path = self._clock(tmp_path, calendar="NO_LEAP")
+
+        with pytest.raises(ValueError, match="stop a run after None None"):
+            om3.parse_model_years(path)
+
+
 class TestOM3ParseLayout:
     """Reading an ACCESS-OM3 layout back off the PE layout its configuration states."""
 

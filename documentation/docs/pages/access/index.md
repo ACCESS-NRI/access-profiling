@@ -9,7 +9,9 @@ access-profiling comes with everything needed to profile the ACCESS climate mode
 - presets for each model, together with the official release that each describes, to use as the control.
 
 Each preset is described below. You will find the components of the model, the rules that every parallelisation layout
-follows, the logs that a run writes, and the number of cores used by the release. If your configuration is on a
+follows, the logs that a run writes, and the number of cores used by the release. You will also find where the model
+time of a run is read from, which gives the cost per model year and the model years per day of
+[Cost and model years per day](../user-guide/scaling-studies.md#cost-and-model-years-per-day). If your configuration is on a
 branch, a fork or a commit that the presets do not describe, you can read it from the files of the control with the
 `from_control` of its model, as [Experiments with Payu](payu.md#reading-a-configuration-from-its-control) shows. For
 ACCESS-AM3, this is `am3_from_control`, as
@@ -30,6 +32,7 @@ shows.
 | Components | `UM7` on the N96 grid, 192 × 144; `MOM5` on the one-degree grid, 360 × 300; `CICE5` on the ocean's grid |
 | Whole model | `ACCESS-ESM1.6 piControl` |
 | Release cores | `UM7` 256, `MOM5` 240 and `CICE5` 12, on 5 nodes of 104 cores ([`ESM16_PI_CONTROL_CORES`][access.profiling.models.esm16.ESM16_PI_CONTROL_CORES]) |
+| Model time | The years, months and days of `calendar: runtime:` in `config.yaml`, which Payu requires. Days are counted in CICE5's calendar, and refused where `use_leap_years` is true in `ice/cice_in.nml`, or where there is no sea ice, as in `amip` |
 
 The three components run at the same time, each on its own cores, with one thread per rank. Every layout follows
 a few rules. The UM gets an even number of processes along x. The subdomains of the UM and of MOM5 are at most
@@ -102,6 +105,7 @@ The AMIP configuration runs the atmosphere on its own, without an ocean, a sea i
 | Components | `UM7` on the N96 grid, 192 × 144; `MOM5` on the one-degree grid, 360 × 300; `CICE4` on 12 ranks |
 | Whole model | `ACCESS-ESM1.5 preindustrial+concentrations` |
 | Release cores | `UM7` 240, `MOM5` 180 and `CICE4` 12, on 9 nodes of 48 cores ([`ESM15_PREINDUSTRIAL_CORES`][access.profiling.models.esm15.ESM15_PREINDUSTRIAL_CORES]) |
+| Model time | The years, months, days and seconds of `calendar: runtime:` in `config.yaml`, or else `runtime` in the `coupling` group of `ice/input_ice.nml`. Days and seconds are counted in the calendar of its `caltype`, and refused where it is 1, the Gregorian calendar |
 
 The UM and MOM5 run as in ACCESS-ESM1.6, and their layouts follow the same rules. The difference is CICE4. Its grid,
 its blocks and its number of ranks are compiled into its executable, `cice_access_360x300_12x1_12p.exe`. Every
@@ -131,6 +135,7 @@ the total number of cores of the layout as `ncpureq`. The decompositions of the 
 | Components | `YATM`, the data atmosphere, on one core; `MOM5` on the grid of the resolution, 360 × 300, 1440 × 1080 or 3600 × 2700; `CICE5` on the same grid |
 | Whole model | `ACCESS-OM2 1deg`, `ACCESS-OM2 025deg` and `ACCESS-OM2 01deg` |
 | Release cores | `MOM5` 216 and `CICE5` 24 at one degree ([`OM2_1DEG_CORES`][access.profiling.models.om2.OM2_1DEG_CORES]), 1456 and 361 at a quarter ([`OM2_025DEG_CORES`][access.profiling.models.om2.OM2_025DEG_CORES]), 4358 and 722 at a tenth ([`OM2_01DEG_CORES`][access.profiling.models.om2.OM2_01DEG_CORES]), and `YATM` 1 in each |
+| Model time | `restart_period` in the `date_manager_nml` group of `accessom2.nml`: years, months and seconds. Seconds are refused, since the calendar is that of the forcing, which no file states |
 
 YATM is serial, so every layout gives it one core. The subdomains of MOM5 are at most four times longer than they
 are wide, as in ACCESS-ESM1.6. CICE5 keeps the block size that its control fixes. At one degree, the blocks are
@@ -195,6 +200,7 @@ configuration, at its latest release:
 | Components | `shared`, the range of cores `cpl`, `atm`, `ice` and `rof` take turns on, `ocn` beside it, and `wav` beside that where there are waves; all on the configuration's grid, 1440 × 1152 at 25 km |
 | Whole model | `ACCESS-OM3 MC-25km`, `ACCESS-OM3 MC-100km`, and so on |
 | Release cores | 275 for each of `cpl`, `atm`, `ice` and `rof`, and 2429 for `ocn`, on 26 nodes of 104 cores ([`OM3_MC_25KM_CORES`][access.profiling.models.om3.OM3_MC_25KM_CORES]). The cores of each configuration under development are in a constant named after its preset, such as [`OM3_MC_100KM_CORES`][access.profiling.models.om3.OM3_MC_100KM_CORES] |
+| Model time | `stop_n` and `stop_option` in the `CLOCK_attributes` of `nuopc.runconfig`. Days and shorter units are counted in its `calendar`, and refused in `GREGORIAN` |
 
 In ACCESS-OM3, the mediator (`cpl`), the data atmosphere (`atm`), the sea ice (`ice`) and the data runoff (`rof`)
 take turns on the same cores, which are called `shared`. The ocean (`ocn`) runs next to them on cores of its own,
@@ -261,6 +267,7 @@ the `PELAYOUT_attributes` and reads them back.
 | Layout variables | `MAIN_ATM_PROCX` and `MAIN_ATM_PROCY` | `rg01_rs01_m01_nproc` and `rg01_rs02_m01_nproc`, each as `x,y` | `ATM_NPROCX` and `ATM_NPROCY`; `OCN_NPROC` and `ICE_NPROC`, the ranks of MOM6 and CICE6 |
 | Threads and I/O server | `MAIN_OMPTHR_ATM` and `MAIN_IOS_NPROC` | None | `FLUME_IOS_NPROC`; one thread per rank |
 | Walltime variable | `MAIN_CLOCK` | None: the walltime is in `site/nci-gadi/suite-adds.rc` | None |
+| Model time | `EXPT_RESUB`, the length of a cycle. Days and shorter units are counted in the calendar of `EXPT_CALENDAR`, and refused in `'gregorian'` | None | None |
 | Layout rules | An even number of processes along x, and subdomains at most four times longer than they are wide | The same, for each nest | None: the layouts are read but not searched for |
 | Cores | The UM's, plus the I/O server's, times the threads | The larger nest's: each nest is a job of its own | The UM's, plus the I/O server's, MOM6's and CICE6's |
 
@@ -268,5 +275,6 @@ For the three models, the UM timers of each task are read with the same two pars
 `<task>_cycle<cycle>_UM_regions` and `<task>_cycle<cycle>_UM_total`. The logs that the ocean and the sea ice of
 ACCESS-CM3 write are not read. The grid of the UM of ACCESS-CM3 is not stated in its preset, so its layouts cannot
 be searched for. Only ACCESS-AM3 states its walltime in a variable, so the walltime of the other two is a change
-of the study's own. See [Cylc Rose suites](cylc-rose-suites.md) to learn how to generate and analyse their
+of the study's own. Only ACCESS-AM3 names the variable that states the length of a cycle, so the other two have no
+cost per model year and no model years per day. See [Cylc Rose suites](cylc-rose-suites.md) to learn how to generate and analyse their
 experiments.

@@ -76,6 +76,8 @@ def _am3(name: str, grid: Domain) -> RoseSuiteConfiguration:
         parsers=UM_SUITE_PARSERS,
         experiment_prefix="am3-layout",
         walltime_variable="MAIN_CLOCK",
+        run_length_variable="EXPT_RESUB",
+        calendar_variable="EXPT_CALENDAR",
     )
 
 
@@ -84,7 +86,9 @@ AM3_N96E: RoseSuiteConfiguration = _am3("n96e", Domain((192, 144)))
 
 Its `rose-suite.conf` names the two extents of the UM's process grid separately, adds the I/O server's ranks to their
 product, and multiplies the result by the OpenMP threads each rank runs. This is the arithmetic of the pbs_cpus macro
-in site/nci_gadi.rc: `cpus(x, y, i, nt) = (x*y + i)*nt`. The walltime of the UM's job is `MAIN_CLOCK`.
+in site/nci_gadi.rc: `cpus(x, y, i, nt) = (x*y + i)*nt`. The walltime of the UM's job is `MAIN_CLOCK`. Each cycle
+runs the UM's task once over `EXPT_RESUB`, such as `'P1M'`, in the calendar `EXPT_CALENDAR` names, which is how many
+model years each of its logs records.
 """
 
 AM3_CONFIGS_REPOSITORY: str = "git@github.com:ACCESS-NRI/ACCESS-AM3-configs.git"
@@ -200,7 +204,9 @@ Each nest states both extents of its process grid in one comma-separated variabl
 job of its own, so they share the cores rather than divide them: the suite occupies as many as the larger nest. Its
 suites are checked out by hand - `rosie checkout` after `mosrs-auth`, or `git clone` now that the configurations are
 moving to git - so a study supplies its own control rather than taking one from here. It states the walltime of its
-jobs in `site/nci-gadi/suite-adds.rc` rather than in a variable, so it names no `walltime_variable`.
+jobs in `site/nci-gadi/suite-adds.rc` rather than in a variable, so it names no `walltime_variable`. It names no
+`run_length_variable` either, so its model years are not read: a study that knows the variable stating the length of
+its cycles names it with `dataclasses.replace`.
 """
 
 
@@ -224,7 +230,8 @@ thread per rank, so the UM's process grid, the ocean's ranks and the sea ice's r
 the I/O server's ranks are added to the UM's. Its layouts are read but not searched for, since the grid the UM
 decomposes is not stated here. The UM's timers are read from the `atmos` task's `job.out`, with `ltimer` on, as for
 ACCESS-AM3; the logs the ocean and the sea ice write are not read by the Cylc manager. The older `cm3_O100km` branch
-states the ocean's cores as `OCN_NPROCX` and `OCN_NPROCY` instead, and is not described here.
+states the ocean's cores as `OCN_NPROCX` and `OCN_NPROCY` instead, and is not described here. It names no
+`run_length_variable`, so its model years are not read, as for ACCESS-rAM3.
 """
 
 CM3_CONFIGS_REPOSITORY: str = "git@github.com:ACCESS-NRI/access-cm3-configs.git"
