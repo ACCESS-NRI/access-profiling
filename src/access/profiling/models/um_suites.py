@@ -120,9 +120,11 @@ def am3_from_control(directory: Path, name: str | None = None) -> RoseSuiteConfi
     its grid, its `rose-app.conf` stating N96e's. Before it, Rose applies those that the `opts=` of `rose-app.conf`
     names, and `EXPT_HORIZ_ATM` is read from `rose-suite.conf` with those that its own `opts=` names. The files are read
     as Rose applies them, one over another, so a section or a size that an optional configuration ignores is ignored,
-    even where a file read before it uses it. The suite applies the optional configurations other variables name too,
-    but neither release states the grid in them. Everything else is what every ACCESS-AM3 suite states, so the suites of
-    the two releases give back `AM3_N96E` and `AM3_N512E`.
+    even where a file read before it uses it. A suite where either file imports other configurations with `import=` is
+    refused, since Rose reads their settings too, such as a resolution that `rose-suite.conf` itself does not state.
+    The suite applies the optional configurations other variables name too, but neither release states the grid in
+    them. Everything else is what every ACCESS-AM3 suite states, so the suites of the two releases give back
+    `AM3_N96E` and `AM3_N512E`.
 
     Args:
         directory (Path): The suite directory, as `rosie checkout` or `git clone` left it.
@@ -135,10 +137,10 @@ def am3_from_control(directory: Path, name: str | None = None) -> RoseSuiteConfi
     Raises:
         FileNotFoundError: If the suite has no `app/um/rose-app.conf` or no `rose-suite.conf`, or if the optional
             configuration of a key that the `opts=` of either names, not in brackets, does not exist.
-        ValueError: If the `opts=` of either file cannot be split into keys, if `app/um/rose-app.conf`, with the
-            optional configurations over it, has no `[namelist:nlsizes]` section in use, if `rose-suite.conf` has no
-            `[jinja2:suite.rc]` section in use or states `EXPT_HORIZ_ATM` as anything but a quoted string, or if the
-            sizes are not two positive whole numbers.
+        ValueError: If the `import=` of either file is in use, if its `opts=` cannot be split into keys, if
+            `app/um/rose-app.conf`, with the optional configurations over it, has no `[namelist:nlsizes]` section in
+            use, if `rose-suite.conf` has no `[jinja2:suite.rc]` section in use or states `EXPT_HORIZ_ATM` as anything
+            but a quoted string, or if the sizes are not two positive whole numbers.
     """
     conf_path = directory / _UM_APP_CONF
     keys = []

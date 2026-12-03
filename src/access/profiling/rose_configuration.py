@@ -18,7 +18,10 @@ written `!KEY=VALUE` or `!!KEY=VALUE`, is one the suite does not run with, so it
 setting written both in use and ignored is in the state written last, as Rose reads it, which `RoseConfig.active`
 gives. So is a section whose header is written both in use and ignored, and it holds the settings under every header
 of its name. Optional configurations, such as an app's `opt/rose-app-<key>.conf`, are read over the file they change,
-in the order Rose applies them, which `opt_conf_paths` gives.
+in the order Rose applies them, which `opt_conf_paths` gives. Rose also reads the configurations that a file's
+`import=` names, under the file, with their own optional configurations. Those are not read here, so `opt_conf_paths`
+refuses a file whose `import=` is in use, rather than reading it without them, which could give another value than the
+one Rose runs with.
 """
 
 import re
@@ -61,6 +64,18 @@ _NO_SECTION: str = "access-profiling:no-section"
 _HEADER = re.compile(r"^\[", re.MULTILINE)
 
 
+def _head(conf_path: Path) -> str:
+    """Returns the text of a Rose configuration file above its first header, which holds its settings of no section.
+
+    Args:
+        conf_path (Path): The file.
+
+    Returns:
+        str: The text.
+    """
+    return _HEADER.split(conf_path.read_text(encoding="utf-8"), maxsplit=1)[0]
+
+
 def _parse(text: str, conf_path: Path) -> RoseConfig:
     """Returns a text of a Rose configuration file parsed, an error naming the file, as `RoseConfParser.load` names it.
 
@@ -84,8 +99,10 @@ def opt_conf_paths(conf_path: Path, opt_keys: Sequence[str] = ()) -> list[Path]:
     Rose applies the optional configurations of the keys that the file's own `opts=` names, in use and above its first
     header, and then those of the keys it is given, such as the keys of `ROSE_APP_OPT_CONF_KEYS` for an app's task.
     The configuration of a key is `opt/<name>-<key>.conf` beside the file, as `opt/rose-app-<key>.conf` is for
-    `rose-app.conf`. A key in brackets, `(key)`, names one that may be missing, which is left out. Only the settings
-    above the first header are parsed, since a large file takes seconds to parse.
+    `rose-app.conf`. A key in brackets, `(key)`, names one that may be missing, which is left out. A file whose
+    `import=` is in use, once the optional configurations are applied, is refused, since the configurations it names
+    are not read. Only the settings above the first header of each file are parsed, since a large file takes seconds
+    to parse.
 
     Args:
         conf_path (Path): The file, such as a suite's `rose-suite.conf` or an app's `rose-app.conf`.
@@ -98,9 +115,9 @@ def opt_conf_paths(conf_path: Path, opt_keys: Sequence[str] = ()) -> list[Path]:
         FileNotFoundError: If the file does not exist, or the optional configuration of a key not in brackets does
             not, which Rose refuses too.
         ValueError: If the file's `opts=` cannot be split into keys, such as where it leaves a quote open, which Rose
-            refuses too.
+            refuses too, or if its `import=` is in use, with the optional configurations over it.
     """
-    head = _HEADER.split(conf_path.read_text(encoding="utf-8"), maxsplit=1)[0]
+    head = _head(conf_path)
     opts = _parse(head, conf_path).active().get("opts")
     try:
         # As Rose splits it.
@@ -120,6 +137,19 @@ def opt_conf_paths(conf_path: Path, opt_keys: Sequence[str] = ()) -> list[Path]:
                 f"There is no {path}, the optional configuration of the key {key!r} for {conf_path}. Rose refuses "
                 f"it too. Write the key as ({key}) where the file may be missing."
             )
+    # Rose follows `import=` once the optional configurations are applied, so one of them can set it, or ignore it, as
+    # it can any setting of no section. Each is parsed alone first, so that an error is placed in it.
+    heads = [head]
+    for path in paths:
+        heads.append(_head(path))
+        _parse(heads[-1], path)
+    imports = _parse("\n".join(heads), conf_path).active().get("import")
+    if imports:
+        source = f"{conf_path} with {', '.join(map(str, paths))}" if paths else str(conf_path)
+        raise ValueError(
+            f"{source} states import as {imports}. Rose reads the configurations it names too, which are not read "
+            "here, so the file is refused rather than read without them."
+        )
     return paths
 
 

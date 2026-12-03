@@ -438,7 +438,8 @@ guide with the change.
   names, and `app/um/rose-app.conf` for `am3_from_control`, with the optional configurations that its `opts=` names
   and then that which `EXPT_HORIZ_ATM` in `rose-suite.conf` selects (N512e states its grid there), read over it in
   the order Rose applies them (`opt_conf_paths`, and `read_section`'s `opt_paths`). `EXPT_HORIZ_ATM` is read with
-  the optional configurations of `rose-suite.conf`'s own `opts=`. It reproduces the preset of the same control (the OM3
+  the optional configurations of `rose-suite.conf`'s own `opts=`. Either file is refused where its `import=` is in
+  use (`opt_conf_paths`), since what it imports is not read. It reproduces the preset of the same control (the OM3
   readers after the blocks `replace`), which the tests check, wherever the control states its grid. An ACCESS-OM2
   control whose CICE5 is compiled for its grid (the `-4.1` and `_bgc` releases) states none, and nothing is read out
   of the executable's name or the paths of the inputs, so `OM2Configuration.from_control` reads it as a configuration

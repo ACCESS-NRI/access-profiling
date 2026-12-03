@@ -298,6 +298,16 @@ class TestAM3FromControl:
         with pytest.raises(FileNotFoundError, match=r"There is no .*opt/rose-(app|suite)-amip.conf"):
             am3_from_control(suite)
 
+    @pytest.mark.parametrize("conf", ["app/um/rose-app.conf", "rose-suite.conf"])
+    def test_a_file_that_imports_others_is_refused(self, tmp_path, conf):
+        """Rose reads their settings too: an imported rose-suite.conf can state the resolution, and with it the grid."""
+        suite = self.suite(tmp_path, self.N96E_SIZES)
+        path = suite / conf
+        path.write_text("import=base\n" + path.read_text())
+
+        with pytest.raises(ValueError, match=r"rose-(app|suite).conf states import as base\. Rose reads the"):
+            am3_from_control(suite)
+
     def test_a_suite_that_names_no_resolution(self, tmp_path):
         """A fork may select its optional configurations otherwise: the grid is that of rose-app.conf."""
         suite = self.suite(tmp_path, self.N96E_SIZES, resolution=None, opt="[namelist:nlsizes]\nglobal_rows=768\n")

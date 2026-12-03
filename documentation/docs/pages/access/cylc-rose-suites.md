@@ -80,6 +80,13 @@ have its file, unless it is written in brackets, as `(key)`. Otherwise Rose stop
 `am3_from_control` raises `FileNotFoundError`. Rose splits `opts=` into keys as a shell splits words, so a quote left
 open stops it with an error too, and `am3_from_control` raises `ValueError`.
 
+A Rose configuration file can import other configurations too, in an `import=` setting before its first section.
+Rose then reads their settings where the file itself states none. For example, an imported `rose-suite.conf` can state
+the resolution that selects the optional configuration of the UM. `am3_from_control` does not read imported
+configurations, so it raises `ValueError` where `rose-suite.conf` or `app/um/rose-app.conf` imports others, rather
+than reading another grid than the one the suite runs. An optional configuration can set `import=` or ignore it, and
+`am3_from_control` reads it as Rose does.
+
 `am3_from_control` reads the files as Rose applies them, as if each optional configuration were written after the
 files before it. This means that a section or a size that an optional configuration ignores is ignored, even where a
 file before it uses it. `am3_from_control` then raises `ValueError`, because it finds no `[namelist:nlsizes]` section
