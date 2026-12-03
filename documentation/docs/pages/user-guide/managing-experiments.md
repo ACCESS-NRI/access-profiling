@@ -150,9 +150,12 @@ Adapt the name and the path to your own experiment. The experiment keeps the nam
 name of a directory, so it cannot contain a `/`. It can be anything else except a name of the form `exp-<digits>`,
 which is how the manager names the experiments it creates. The
 `labels` are optional. They must be JSON values, such as strings, numbers and lists, since they are kept in the
-record. The manager writes a record for the experiment, in `<work_dir>/<name>`, so you only add it once. You can
-then compare these experiments with each other, and with the ones the manager created, as shown in
-[Comparing experiments](comparing-experiments.md).
+record. The manager writes a record for the experiment, in `<work_dir>/<name>`, so you only add it once. On a
+working directory that you cannot write to, such as a colleague's, the manager adds the experiment in this session
+only, with a warning. You then add it again in each session, until you archive it into an archive directory of
+your own. After that, stop adding it: a manager created later finds it from its archive, and adding it again would
+replace the archived experiment with the one in the working directory. You can then compare these experiments with
+each other, and with the ones the manager created, as shown in [Comparing experiments](comparing-experiments.md).
 
 !!! note
     Experiments created with an earlier version of the package have no record. Their archives are still found,
@@ -276,7 +279,9 @@ and what they mean:
 | `These results hold no experiments. ...` | No experiment had finished when the logs were parsed, or a selection matched none of them. The message lists the experiments that were passed over, with their statuses. |
 | `These results hold no experiment named [...]. ...` | `select_experiments("experiment", ...)` was given a name the results do not hold, such as a misspelt name, or an experiment that was not parsed, whose reason the message gives. Give each name as a value of its own, not a list of them. |
 | `The record of the experiment at '<path>' has a label '<key>', which is now the name of a coordinate ...` | The record was written before `run`, `ncpus` and `experiment` were reserved for coordinates. The label is read under the key `<key> (label)`. |
-| `Could not update the working directory '<work_dir>' (...), so experiment '<name>' is forgotten in this session only, ...` | `forget_experiment` could not remove the record, for example because you cannot write to the study. A manager created later finds the experiment again. |
+| `Could not update the working directory '<work_dir>' (...), so experiment '<name>' is forgotten in this session only, ...` | `forget_experiment` could not write the history or remove the record, because you cannot write to the study. A manager created later finds the experiment again, from its record or its archive. |
+| `Could not update the working directory '<work_dir>' (...), so the history does not say that experiment '<name>' was forgotten. ...` | `forget_experiment` could not write the history, because you cannot write to the study. The experiment has neither a record nor an archive, as one added in this session only has neither, so a manager created later does not find it. |
+| `Could not update the working directory '<work_dir>' (...), so experiment '<name>' is added in this session only, ...` | `add_experiment_from_directory` or `add_rose_experiment` could not write the history or the record, because you cannot write to the study. Add the experiment again in each session, until you archive it. Where it already had a record or an archive, a manager created later finds it as that states it. |
 | `Experiment name '<name>' is not the name of a single directory, ...` | An experiment was added under a name with a `/`, or under `.` or `..`. Its record is kept in a directory of that name in the working directory, so add it under a name without a `/`. |
 | `Experiment name '<name>' is of the form this manager gives the experiments it generates. ...` | An experiment was added under a name such as `exp-0003`. Add it under another name. |
 | `No new experiments to run. Will skip execution.` | Every experiment has been submitted or has finished. Pass `retry_failed=True` to run the failed ones. |

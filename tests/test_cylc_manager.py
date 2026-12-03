@@ -1465,6 +1465,18 @@ class TestSuiteRecords:
         assert (entry["call"], entry["experiments"]) == ("add_rose_experiment", [self.ROSE])
         assert (entry["manager"], entry["control"], entry["engine"]) == ("CylcRoseManager", None, {})
 
+    def test_a_suite_on_a_study_that_cannot_be_written_is_added_for_the_session(self, tmp_path, caplog):
+        """As a colleague's suite is: it is added here, with a warning, and a later manager does not find it."""
+        with (
+            mock.patch("access.profiling.manager._write_whole", side_effect=PermissionError("read-only")),
+            caplog.at_level(logging.WARNING),
+        ):
+            manager = self.added(tmp_path)
+
+        assert list(manager.experiments) == [self.ROSE]
+        assert f"so experiment '{self.ROSE}' is added in this session only" in caplog.text
+        assert mock_manager(manager.work_dir, manager.archive_dir).experiments == {}
+
     def test_a_rose_named_as_generated_experiments_are_is_refused(self, tmp_path):
         manager = mock_manager(tmp_path / "work", tmp_path / "archive")
         (manager.work_dir / "exp-0001").mkdir(parents=True)
