@@ -33,7 +33,9 @@ simulates:
 - `model_years_per_day` is the model years one run simulates, divided by the time in the region in days.
 
 pint knows no service unit, so this module defines `SU` in pint's application registry, which `pint.Unit` reads.
-A larger number of model years per day is better, unlike every other metric here, which is why a metric says which
+It defines `model_year` there too, as a dimension of its own. pint's `year` is a Julian year of 365.25 days, so a
+model year counted in it would convert to days, or cancel against a day, in whatever calendar the model ran. A
+larger number of model years per day is better, unlike every other metric here, which is why a metric says which
 way is better: the selections and the plots that keep the best of several experiments keep the largest of it.
 
 **Naming new metrics**
@@ -61,8 +63,12 @@ the dimension suffix explicit.
 from pint import Unit, get_application_registry
 
 # NCI's service unit, which pint does not know. It is a dimension of its own, since a charge is neither a time nor a
-# count, and its name is its symbol, so that the units of a metric print as "SU" and "SU / year".
+# count, and its name is its symbol, so that the units of a metric print as "SU" and "SU / model_year".
 get_application_registry().define("SU = [service_unit]")
+# A year of the model's calendar, which may have 360 or 365 days, or leap years. It is a dimension of its own, so that
+# pint never converts it as its own year of 365.25 days: model years per day are not a number, and a cost per model
+# year is not a charge rate.
+get_application_registry().define("model_year = [model_time]")
 
 
 class ProfilingMetric:
@@ -159,12 +165,12 @@ service_units = ProfilingMetric("service units", Unit("SU"), "Service units NCI 
 """Service units NCI charges for the time in the region: the CPUs of the job, times the hours, times the charge rate
 of its queue."""
 service_units_per_model_year = ProfilingMetric(
-    "service units per model year", Unit("SU / year"), "Service units NCI charges per model year simulated"
+    "service units per model year", Unit("SU / model_year"), "Service units NCI charges per model year simulated"
 )
 """Service units NCI charges for the time in the region, divided by the model years one run simulates."""
 model_years_per_day = ProfilingMetric(
     "model years per day",
-    Unit("year / day"),
+    Unit("model_year / day"),
     "Model years simulated per day of the time in the region",
     larger_is_better=True,
 )

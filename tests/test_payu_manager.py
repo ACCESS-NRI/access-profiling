@@ -68,10 +68,6 @@ class MockPayuConfiguration(PayuConfiguration):
         """The layout of a generated experiment is attached to it, so nothing here needs to read one back."""
         return None
 
-    def parse_model_years(self, output_dir):
-        """The model states no run length, as nothing here reads one."""
-        return None
-
     def config_changes(self, layout) -> dict:
         atm, ocn = layout.sub_layouts
         return {"config.yaml": {"submodels": [[{"ncpus": atm.n_cores}, {"ncpus": ocn.n_cores}]]}}

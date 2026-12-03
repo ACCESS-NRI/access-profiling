@@ -119,13 +119,16 @@ class ESM16Configuration(SubmodelsConfiguration):
         return tuple(submodels)
 
     def parse_model_years(self, output_dir: Path) -> float:
-        """Returns the model years one run simulates, as Payu's ACCESS-ESM1.6 driver works out its length.
+        """Returns the model years one run simulates, as Payu works out its length.
 
-        The driver requires `calendar: runtime:` in `config.yaml`, and reads its years, months and days, leaving out
-        any seconds. A length in days is counted in the calendar of CICE5, which `use_leap_years` states in the
-        `setup_nml` group of its namelist: false is a calendar without leap years, and true the proleptic Gregorian,
-        whose years differ in length, so that it is refused there. A configuration without sea ice runs the UM's
-        calendar, which is the proleptic Gregorian.
+        The length is the `calendar: runtime:` of `config.yaml`. With sea ice, Payu's ACCESS-ESM1.6 driver requires
+        it, and reads its years, months and days, leaving out any seconds. A length in days is counted in the
+        calendar of CICE5, which `use_leap_years` states in the `setup_nml` group of its namelist: false is a calendar
+        without leap years, and true the proleptic Gregorian, whose years differ in length, so that it is refused
+        there. A configuration without sea ice, such as `amip`, is run by Payu's UM driver instead, which adds the
+        seconds too. It runs the UM's calendar, the proleptic Gregorian, so that its days and seconds are refused.
+        Without a runtime, the UM driver keeps the `RUN_TARGET_END` of the UM's namelist, which is not read here, so
+        that a configuration without one is refused.
 
         Args:
             output_dir (Path): Directory holding the configuration files. Must contain a `config.yaml`.
@@ -143,10 +146,11 @@ class ESM16Configuration(SubmodelsConfiguration):
         runtime = read_calendar_runtime(output_dir)
         if runtime is None:
             raise ValueError(
-                f"{config_path} states no calendar runtime, which Payu's ACCESS-ESM1.6 driver requires as the length "
-                "of a run."
+                f"{config_path} states no calendar runtime, which is where the length of a run is read from."
             )
         seconds = runtime.get("days", 0) * 86400
+        if self.sea_ice is None:
+            seconds += runtime.get("seconds", 0)
         days_per_year = None
         if seconds and self.sea_ice is not None:
             namelist_path = output_dir / self.sea_ice.namelist_path

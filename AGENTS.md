@@ -170,10 +170,12 @@ guide with the change.
 - **The cost and the model years per day are computed, never parsed.** `ProfilingResults.with_cost(queue)` adds
   `service_units` (`ncpus` x the hours of `tmax` x the rate of the queue in `GADI_CHARGE_RATES`), and, where the model
   years of a run are known, `service_units_per_model_year` and `model_years_per_day`, to every log holding `tmax`.
-  `SU` is a dimension of its own in pint's application registry, defined in `metrics.py`. NCI charges for the larger of
-  the CPUs and the memory requested over the memory per CPU; only the CPUs are charged here, which the docstrings and
-  the pages say. `with_cost` refuses a queue without a rate, data with runs, an unknown `ncpus` and model years that
-  could not be read, and warns where the application states no run length (rAM3, CM3).
+  `SU` and `model_year` are dimensions of their own in pint's application registry, defined in `metrics.py`, so that a
+  model year is never converted as a Julian year of 365.25 days. NCI charges for the larger of the CPUs and the memory
+  requested over the memory per CPU; only the CPUs are charged here, which the docstrings and the pages say.
+  `with_cost` refuses a queue without a rate, data with runs and an unknown `ncpus`. Where the application states no
+  run length (rAM3, CM3), or the model years could not be read, it gives the cost alone, with a warning that says
+  which of the two and, for the second, why.
 
 ### Runs
 
@@ -187,11 +189,12 @@ guide with the change.
   same answer whichever ran first, so don't add a method that changes the results it is called on.
 - **The model years of a run are read exactly, or not at all.** `Application.parse_model_years` reads the length of
   one run (or one cycle of a Rose suite) from the application's own files, and returns None only where the application
-  states no run length. `run_length_years` counts years and months exactly, twelve months to the year, and days or
-  seconds only in a calendar whose years all have one length; in a calendar with leap years, or one that is not stated,
-  it refuses them rather than approximating. Parsing reads them at every call, through the manager's
-  `_parse_model_years` (`CylcRoseManager` reads the same file as the layout), keeps a failure as `model_years_error`,
-  and records nothing: they are not in the record.
+  states no run length, which is the default: it is not abstract, so that an application written before it keeps
+  working. An application that states one raises where an experiment's files lack it. `run_length_years` counts years
+  and months exactly, twelve months to the year, and days or seconds only in a calendar whose years all have one
+  length; in a calendar with leap years, or one that is not stated, it refuses them rather than approximating. Parsing
+  reads them at every call, through the manager's `_parse_model_years` (`CylcRoseManager` reads the same file as the
+  layout), keeps a failure as `model_years_error`, and records nothing: they are not in the record.
 - **Parsing reads what tells the experiments apart, once.** While an experiment's directory is open,
   `parse_profiling_data` reads its CPUs and, where it was given none, its layout, and keeps both on the experiment. One
   that cannot be read, whatever the reader raises (a Rose or a YAML parser raises errors of its own), is kept as

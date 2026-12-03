@@ -56,18 +56,24 @@ class TestRepr:
 
 
 class TestComputedMetrics:
-    """The metrics with_cost computes are in NCI's service units, and only the rate says a larger value is better."""
+    """The metrics with_cost computes are in NCI's service units and in model years, and only the rate says a larger
+    value is better."""
 
     def test_the_service_unit_is_a_unit_of_its_own(self):
         """A charge is neither a time nor a count, so pint converts it to nothing else."""
         assert str(service_units.units) == "SU"
-        assert str(service_units_per_model_year.units) == "SU / year"
+        assert str(service_units_per_model_year.units) == "SU / model_year"
         assert not (1 * Unit("SU")).is_compatible_with("hour")
+
+    def test_a_model_year_is_a_unit_of_its_own(self):
+        """A year of the model's calendar is not pint's year of 365.25 days, so it converts to no time."""
+        assert str(model_years_per_day.units) == "model_year / day"
+        assert not (1 * model_years_per_day.units).is_compatible_with("day / day")
+        assert not (1 * service_units_per_model_year.units).is_compatible_with("SU / hour")
 
     def test_the_rate_says_a_larger_value_is_better(self):
         """The selections and the plots that keep the best of several experiments keep the largest of it."""
         assert model_years_per_day.larger_is_better
-        assert str(model_years_per_day.units) == "year / day"
 
     def test_a_time_and_a_cost_say_a_smaller_value_is_better(self):
         """Every metric but a rate is better smaller, which is the default."""

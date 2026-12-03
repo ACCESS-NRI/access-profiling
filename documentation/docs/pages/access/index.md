@@ -32,7 +32,7 @@ shows.
 | Components | `UM7` on the N96 grid, 192 × 144; `MOM5` on the one-degree grid, 360 × 300; `CICE5` on the ocean's grid |
 | Whole model | `ACCESS-ESM1.6 piControl` |
 | Release cores | `UM7` 256, `MOM5` 240 and `CICE5` 12, on 5 nodes of 104 cores ([`ESM16_PI_CONTROL_CORES`][access.profiling.models.esm16.ESM16_PI_CONTROL_CORES]) |
-| Model time | The years, months and days of `calendar: runtime:` in `config.yaml`, which Payu requires. Days are counted in CICE5's calendar, and refused where `use_leap_years` is true in `ice/cice_in.nml`, or where there is no sea ice, as in `amip` |
+| Model time | The years, months and days of `calendar: runtime:` in `config.yaml`, and its seconds where there is no sea ice, as in `amip`. Days are counted in CICE5's calendar, and refused where `use_leap_years` is true in `ice/cice_in.nml`. Without sea ice, days and seconds are refused, since the UM's calendar has leap years. A control without a runtime is refused |
 
 The three components run at the same time, each on its own cores, with one thread per rank. Every layout follows
 a few rules. The UM gets an even number of processes along x. The subdomains of the UM and of MOM5 are at most

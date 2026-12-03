@@ -222,13 +222,16 @@ class Application(ABC):
             ComponentLayout | None: The layout, or None if the files do not say.
         """
 
-    @abstractmethod
     def parse_model_years(self, output_dir: Path) -> float | None:
         """Returns the model years one run of an experiment simulates, read out of its configuration files.
 
         This is what `ProfilingResults.with_cost` divides by and into: a region's model years per day, and its cost
         per model year. The files state a run length in the application's own words, which `run_length_years` turns
         into model years, exactly or not at all.
+
+        The default states no run length, and returns None: the experiments of such an application are given their
+        cost alone. It is not abstract, so that an application written before it keeps working. An application that
+        states a run length overrides it, and raises where an experiment's files lack one, so that the cost says why.
 
         Args:
             output_dir (Path): Directory holding the configuration files the experiment ran with.
@@ -239,6 +242,7 @@ class Application(ABC):
         Raises:
             ValueError: If the files state no run length, or one that cannot be turned into model years exactly.
         """
+        return None
 
     @property
     def control_changes(self) -> dict:
