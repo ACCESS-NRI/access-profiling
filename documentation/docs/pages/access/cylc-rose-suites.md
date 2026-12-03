@@ -267,14 +267,39 @@ in the file as the changes before it left it, so where two of them set the same 
 `changes` of `plan_scaling_experiments` may not set the variable that states the walltime, which its `walltime`
 argument gives.
 
+Rose applies the optional configurations of a Rose configuration over it when it runs the suite, as in
+[Reading a configuration from its control](#reading-a-configuration-from-its-control). A change that they would undo is
+refused, because the experiment would not run with the value that it records. The optional configurations checked are
+those that the `opts=` setting of the file names. Rose applies them in that order, so the last of them to write a
+setting decides the value that the suite runs with. That one undoes a change where it writes the setting ignored, or in
+use with another value. It undoes nothing where it writes the value of the change, in use. The last of them to write the
+header of a section also decides whether the section is ignored, which undoes every setting of it. Where one of them
+writes the header more than once, the header written last decides. The message names the optional configuration that
+undoes each change. To make such a change, make it in that optional configuration instead, or remove its key from
+`opts=`, in the control. An `import=` setting undoes nothing, since Rose reads an imported setting only where the file
+itself has none.
+
+An optional configuration that cannot be read is refused, since whether it undoes a change cannot be told. Rose reads
+some files that the package cannot: an empty header `[]`, which takes Rose back to the settings of no section, and a
+header with blanks before it or inside its brackets.
+
+The keys given when the suite runs are not known when the experiments are generated. These are the keys of
+`rose suite-run -O`, and of the variables `ROSE_SUITE_OPT_CONF_KEYS` and `ROSE_APP_OPT_CONF_KEYS`, such as the
+resolution that selects the optional configuration of the UM in ACCESS-AM3. Their optional configurations are not
+checked. The `opts=` setting is read as the changes leave it, so a key that they add to it is checked, and one that they
+take out of it is not. The optional configurations themselves are checked as the suite has them before the changes. This
+means that a change to an optional configuration is not taken into account, and is not checked against those that Rose
+applies after it either.
+
 A file that you change can be a symbolic link, as `rose-suite.conf` is in the suites of ACCESS-AM3. The file is read
 through the link, and the copy has the changed file in place of the link, with the permissions of the file that the
 link leads to. That file is left as it was. This means that another name for it does not see the change.
 
-A change that cannot be made is refused before anything is written, and the study takes no number for it. This is
-the case for a section that the file does not have, for a value that is not one line of text, and for a text that
-does not occur. It is also the case for a file that is not in the suite, or that is reached through a symbolic
-link to a directory, since writing it would change a file in the directory that the link leads to.
+A change that cannot be made is refused before anything is written, and the study takes no number for it. This is the
+case for a section that the file does not have, for a value that is not one line of text, for a text that does not
+occur, and for a setting that an optional configuration would undo. It is also the case for a file that is not in the
+suite, or that is reached through a symbolic link to a directory, since writing it would change a file in the directory
+that the link leads to.
 [Troubleshooting](#troubleshooting) lists the messages.
 
 ACCESS-rAM3 states the walltime of its jobs in `site/nci-gadi/suite-adds.rc`, and not in a variable of
@@ -515,6 +540,9 @@ These are the messages you may see when you generate and run the experiments of 
 | `The control suite is not in ...: there is no rose-suite.conf there. ...` | The manager has no suite to copy. Check the suite out into the directory that the message names, and try again. |
 | `... states its walltime in no variable of rose-suite.conf, ...` | The suite states its walltime in another file, as ACCESS-rAM3 does. Plan its experiments with `plan_experiments`, as in [The changes of an experiment](#the-changes-of-an-experiment). |
 | `The changes of a scaling study set <variable> in rose-suite.conf, ...` | The `changes` of `plan_scaling_experiments` set the variable that states the walltime, which its `walltime` argument gives. Remove it from the changes. |
+| `The changes to ... set ..., which ... writes ignored or with another value. ...` or `..., whose section ... ignores. ...` | The optional configurations that the `opts=` of the file names would undo the change when Rose runs the suite. The message names the one that undoes each change. Make the change in it instead, or remove its key from `opts=`, in the control. |
+| `..., an optional configuration that the opts= of ... names, cannot be read (...), ...` | The optional configuration holds what the package cannot read, such as an empty header `[]`, or a header with blanks before it or inside its brackets. Write it without them, or remove its key from `opts=`, in the control. |
+| `There is no ..., the optional configuration of the key '...' for .... ...` | The `opts=` of a file of the control names a key whose optional configuration does not exist. Rose refuses to run the suite too. Add the file, or write the key in brackets, as `(key)`, where the file may be missing. |
 | `... has no section [...] in use, ...` | The file has no such section, or ignores it where it writes its header last. Check the name of the section in the file. |
 | `The changes to ... replace '...', which does not occur in it. ...` | The control writes the text in another way, or an earlier change has replaced it already. Copy the text from the file. |
 | `The changes set ... to ..., which is not a string. ...` | A value of a Rose configuration is given as a number. Give it as a string, as the file is to state it. |

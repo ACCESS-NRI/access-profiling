@@ -36,7 +36,7 @@ from access.profiling.experiment import (
     ProfilingLog,
 )
 from access.profiling.manager import ProfilingManager
-from access.profiling.rose_configuration import SUITE_CONF, SUITE_VARIABLES, RoseSuiteConfiguration
+from access.profiling.rose_configuration import SUITE_CONF, SUITE_VARIABLES, RoseSuiteConfiguration, opt_conf_paths
 
 logger = logging.getLogger(__name__)
 
@@ -204,6 +204,120 @@ def _edit_conf(text: str, layers: list[dict], file: str) -> str:
     return str(conf)
 
 
+def _optional_configuration(opt_path: Path, file: str) -> RoseConfig:
+    """Returns an optional configuration that the `opts=` of a Rose configuration names, read.
+
+    Args:
+        opt_path (Path): The optional configuration.
+        file (str): The file's path in the suite, for a message.
+
+    Returns:
+        RoseConfig: The optional configuration.
+
+    Raises:
+        ValueError: If it cannot be read.
+    """
+    try:
+        return RoseConfParser().load(opt_path)
+    except Exception as error:
+        raise ValueError(
+            f"{opt_path}, an optional configuration that the opts= of {file} names, cannot be read "
+            f"({type(error).__name__}), so whether it undoes the changes to {file} cannot be checked. Rose reads some "
+            "files that cannot be read here: an empty header [], which returns to the settings of no section, and a "
+            "header with blanks before it or inside its brackets. Write the file without them, or remove its key from "
+            "the opts= of the file, in the control."
+        ) from error
+
+
+def _ignores(opt: RoseConfig, section: str) -> bool | None:
+    """Returns whether an optional configuration ignores a section, or `None` where it writes no header of it.
+
+    Where it writes the header more than once, the header written last says whether it ignores the section.
+    """
+    if section not in {name.lstrip("!") for name, value in opt.items() if isinstance(value, dict)}:
+        return None
+    return not isinstance(opt.active().get(section), dict)
+
+
+def _undoes(opt: RoseConfig, section: str, key: str, value: str) -> bool | None:
+    """Returns whether an optional configuration undoes a setting changed to a value, or `None` where it writes none.
+
+    It undoes it where it writes it ignored, or in use with another value. Where it writes it more than once, under
+    one header of its section or several, the setting is in the state and has the value it is written with last.
+    """
+    if section:
+        blocks = [block for name, block in opt.items() if isinstance(block, dict) and name.lstrip("!") == section]
+        written = {name.lstrip("!") for block in blocks for name in block}
+        # The settings in use of every block of the section's name, whatever the state of its headers.
+        settings = blocks[0].active() if blocks else {}
+    else:
+        written = {name.lstrip("!") for name, setting in opt.items() if not isinstance(setting, dict)}
+        settings = {name: setting for name, setting in opt.active().items() if not isinstance(setting, dict)}
+    if key not in written:
+        return None
+    return key not in settings or settings[key] != value
+
+
+def _refuse_undone(conf_path: Path, text: str, changes: list[dict], file: str) -> None:
+    """Refuses changes to a Rose configuration that the optional configurations its `opts=` names would undo.
+
+    Rose applies those over the file when it runs the suite, one after another, so the last of them to write a setting
+    decides what the suite runs with. That one undoes the change where it writes the setting ignored, which leaves the
+    suite without it, or in use with another value, which replaces it. Every setting of a section is undone too where
+    the last of them to write the header of the section ignores it. Where one of them writes the header more than once,
+    the header written last says whether it ignores the section. One that writes it in use after one that ignores it
+    keeps the settings of the file. What `import=` names undoes nothing, since Rose reads the settings of an imported
+    configuration only where the file has none. The keys given when the suite or a task is run, by `rose suite-run -O`,
+    `ROSE_SUITE_OPT_CONF_KEYS` or `ROSE_APP_OPT_CONF_KEYS`, cannot be seen here. `opts=` is read as the changes leave
+    it, and the optional configurations it names are those of the suite on disk, not as the changes leave them.
+
+    Args:
+        conf_path (Path): The file, in the suite the experiment is copied from, or in its copy where it is regenerated.
+        text (str): The text of the file with the changes made to it.
+        changes (list[dict]): The changes made to it, `{section: {setting: value}}`, which `_edit_conf` has made.
+        file (str): The file's path in the suite, for a message.
+
+    Raises:
+        FileNotFoundError: If the optional configuration of a key of `opts=` not in brackets does not exist.
+        ValueError: If `opts=` cannot be split into keys, if an optional configuration it names cannot be read, or if
+            they would undo a change.
+    """
+    # The value each setting is left with, which the last change to set it gives.
+    values = {
+        (section, key): value
+        for change in changes
+        for section, settings in change.items()
+        for key, value in settings.items()
+    }
+    # The optional configuration that undoes each setting, and that ignores each section, or None, where one decides.
+    undoing: dict[tuple[str, str], Path | None] = {}
+    ignoring: dict[str, Path | None] = {}
+    for opt_path in opt_conf_paths(conf_path, text=text):
+        opt = _optional_configuration(opt_path, file)
+        for section in {section for section, _ in values if section}:
+            ignores = _ignores(opt, section)
+            if ignores is not None:
+                ignoring[section] = opt_path if ignores else None
+        for (section, key), value in values.items():
+            undoes = _undoes(opt, section, key, value)
+            if undoes is not None:
+                undoing[(section, key)] = opt_path if undoes else None
+    undone = []
+    for section, key in values:
+        name = f"[{section}]{key}" if section else key
+        if ignoring.get(section):
+            undone.append(f"{name}, whose section {ignoring[section]} ignores")
+        elif undoing.get((section, key)):
+            undone.append(f"{name}, which {undoing[(section, key)]} writes ignored or with another value")
+    if undone:
+        raise ValueError(
+            f"The changes to {file} set {'; '.join(undone)}. Rose applies the optional configurations that the opts= "
+            "of the file names over it, in that order, so the experiment would not run with the values written. Make "
+            "each change in the optional configuration named, the last to write the setting or the header of its "
+            "section, instead, or remove its key from the opts= of the file, in the control."
+        )
+
+
 def _replace_text(text: str, layers: list[dict], file: str) -> str:
     """Returns the text of a file with the replacements of each layer made in it, one layer after another.
 
@@ -326,8 +440,11 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
                 to the suite directory.
 
         Raises:
+            FileNotFoundError: If the optional configuration of a key that the `opts=` of a Rose configuration names,
+                not in brackets, does not exist.
             ValueError: If the application's name cannot begin the name of a suite, if a plan states a walltime and
-                the application no `walltime_variable` or the plan's changes set it, or if a change cannot be made.
+                the application no `walltime_variable` or the plan's changes set it, if a change cannot be made, or
+                if the optional configurations would undo one, or one of them cannot be read, as `_refuse_undone` says.
         """
         if _SUITE_NAME.fullmatch(self.application.name) is None:
             raise ValueError(
@@ -374,6 +491,8 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
                 key = (source, repr(changes))
                 if key not in texts:
                     texts[key] = (_edit_conf if is_conf else _replace_text)(source.read_text(), changes, file)
+                    if is_conf:
+                        _refuse_undone(conf_dir / file, texts[key], changes, file)
                 files[file] = texts[key]
             edits[plan.name] = files
         return edits
@@ -388,6 +507,7 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
             plans (list[ExperimentPlan]): The experiments about to be created.
 
         Raises:
+            FileNotFoundError: For the reason `_create_experiments` gives.
             ValueError: For the reasons `_create_experiments` gives.
         """
         control_dir = self._control_directory()
@@ -409,7 +529,8 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         - a Rose configuration, whose name ends in `.conf`, takes the settings of each section, `{section: {setting:
           value}}`, with those of no section under `""`. A value is a string, written as the file is to state it,
           so a Jinja2 string carries its quotes. A setting the section lacks is added, and one the file ignores is
-          enabled. A section the file lacks is refused.
+          enabled. A section the file lacks is refused, and so is a change that the optional configurations named
+          by the file's `opts=` would undo, as `_refuse_undone` says, since Rose applies them over the file.
         - any other file takes texts to replace, `{old text: new text}`. Every occurrence is replaced, and a text
           that does not occur is refused.
 
@@ -431,7 +552,10 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
                 no `walltime_variable` or the plan's changes set it, or if a change cannot be made: a file it names is
                 not a file of the suite,
                 or is reached through a symbolic link to a directory, a section it names is not in the file, a value
-                is not one line of text, or a text to replace does not occur.
+                is not one line of text, a text to replace does not occur, or the optional configurations named by
+                the `opts=` of the file would undo it, or one of them cannot be read, as `_refuse_undone` says.
+            FileNotFoundError: If the optional configuration of a key that the `opts=` of a Rose configuration names,
+                not in brackets, does not exist, which Rose refuses too.
             OSError: If a copy cannot be made, as where its directory exists already.
         """
         control_dir = self._control_directory()

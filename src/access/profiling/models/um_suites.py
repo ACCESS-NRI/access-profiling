@@ -26,6 +26,7 @@ from access.profiling.rose_configuration import (
     RoseSuiteConfiguration,
     opt_conf_paths,
     read_section,
+    refuse_import,
 )
 from access.profiling.um_parser import UMProfilingParser, UMTotalRuntimeParser
 
@@ -145,7 +146,9 @@ def am3_from_control(directory: Path, name: str | None = None) -> RoseSuiteConfi
     conf_path = directory / _UM_APP_CONF
     keys = []
     suite_conf = directory / SUITE_CONF
-    resolution = read_section(suite_conf, SUITE_VARIABLES, opt_conf_paths(suite_conf)).get(_UM_RESOLUTION_VARIABLE)
+    suite_opt_paths = opt_conf_paths(suite_conf)
+    refuse_import(suite_conf, suite_opt_paths)
+    resolution = read_section(suite_conf, SUITE_VARIABLES, suite_opt_paths).get(_UM_RESOLUTION_VARIABLE)
     if resolution is not None:
         # A Jinja2 string: anything else is an expression, whose value, and so the file it selects, cannot be told.
         quoted = re.fullmatch(r"""(['"])(.+)\1""", resolution)
@@ -157,6 +160,7 @@ def am3_from_control(directory: Path, name: str | None = None) -> RoseSuiteConfi
         # Rose skips an optional configuration the suite does not have, as it skips that of a key in brackets.
         keys = [f"({quoted.group(2)})"]
     opt_paths = opt_conf_paths(conf_path, keys)
+    refuse_import(conf_path, opt_paths)
     sizes = read_section(conf_path, _UM_SIZES, opt_paths)
     source = f"{conf_path} with {', '.join(map(str, opt_paths))}" if opt_paths else str(conf_path)
     missing = [setting for setting in _UM_GRID_SETTINGS if setting not in sizes]
