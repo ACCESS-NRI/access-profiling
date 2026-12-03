@@ -1,6 +1,7 @@
 name: Enforce Semi-Linear History
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
     branches: [main]
 
 permissions:
@@ -16,10 +17,10 @@ jobs:
 
       - name: Verify rebase and no merge commits
         run: |
-          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          BASE_SHA="$(git rev-parse "origin/${{ github.base_ref }}")"
           HEAD_SHA="${{ github.event.pull_request.head.sha }}"
 
-          # 1. Verify the PR is rebased onto the exact tip of the base branch
+          # 1. Verify the head contains the base commit
           if ! git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"; then
             echo "Error: Branch is not up to date with base branch."
             exit 1
