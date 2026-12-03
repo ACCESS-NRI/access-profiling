@@ -535,6 +535,29 @@ class ProfilingManager(ABC, Generic[AppT]):
                 "the experiment under another name."
             )
 
+    def _add_experiment(self, name: str, experiment: ProfilingExperiment, call: str) -> None:
+        """Holds an experiment that a call added, and writes the call to the history and the experiment's record.
+
+        Where either cannot be written, as in a colleague's study, the experiment is held in this session only, with
+        a warning, and a manager built later does not find it again.
+
+        Args:
+            name (str): Name of the experiment.
+            experiment (ProfilingExperiment): The experiment.
+            call (str): The method that added it, as the history names it.
+        """
+        self.experiments[name] = experiment
+        # The history first: where it cannot be written, no record is either, so that whichever write fails, a
+        # manager built later does not find the experiment, as the warning says.
+        try:
+            self._log(call, [name])
+            self._write_record(name)
+        except OSError as error:
+            logger.warning(
+                f"Could not update the working directory '{self.work_dir}' ({error}), so experiment '{name}' is "
+                "added in this session only: a manager built later does not find it, so add it again in each session."
+            )
+
     def _last_number(self) -> int:
         """Returns the highest number given to an experiment of this study so far.
 
@@ -1365,7 +1388,8 @@ class ProfilingManager(ABC, Generic[AppT]):
         will be marked as DONE, so any runs associated with the experiment must already be completed.
 
         The experiment keeps the name it is given, and gets a record in `<work_dir>/<name>`, from which a manager
-        built later finds it again.
+        built later finds it again. Where the working directory cannot be written, as a colleague's study may not be,
+        the experiment is added in this session only, with a warning, and a manager built later does not find it again.
 
         Args:
             name (str): Name of the experiment: the name of a single directory, other than one of the form
@@ -1389,9 +1413,8 @@ class ProfilingManager(ABC, Generic[AppT]):
             raise ValueError(f"Experiment path '{path}' does not exist or is not a directory.")
         if not path.resolve().is_relative_to(self.work_dir.resolve()):
             raise ValueError(f"Experiment path '{path}' is not inside the working directory '{self.work_dir}'.")
-        self.experiments[name] = ProfilingExperiment(path=path, labels=labels, complete=True)
-        self._write_record(name)
-        self._log("add_experiment_from_directory", [name])
+        experiment = ProfilingExperiment(path=path, labels=labels, complete=True)
+        self._add_experiment(name, experiment, "add_experiment_from_directory")
 
     def forget_experiment(self, name: str) -> None:
         """Forgets an experiment, without deleting any of its files.

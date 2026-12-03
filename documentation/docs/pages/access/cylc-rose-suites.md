@@ -498,7 +498,9 @@ suite without its run directory, it stays NEW, because the manager has nowhere t
 The experiment has the name of the suite, which is the name of its directory in the working directory. It can be
 anything without a `/`, except a name of the form `exp-<digits>`, which is how generated experiments are named. The
 manager writes a record into the directory of the suite, with the run directory you gave. You therefore register
-each suite only once: a manager created in a later session finds the suites again from their records.
+each suite only once: a manager created in a later session finds the suites again from their records. On a suite
+or a working directory that you cannot write to, such as a colleague's, the manager registers the suite in this
+session only, with a warning. You then register it again in each session.
 [Managing experiments](../user-guide/managing-experiments.md#what-the-manager-keeps-on-disk) describes the record.
 Note that a suite prepared by hand is never created again by `regenerate_failed`, since the manager does not know
 what changes it has.

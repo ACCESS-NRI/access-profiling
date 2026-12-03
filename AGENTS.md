@@ -246,7 +246,9 @@ guide with the change.
   then replaces it (`_write_whole`, and `ProfilingExperiment.archive` for a tarball). A record cut short stops the
   study being opened, and an archive cut short still has its record readable, being its first member.
   `forget_experiment` updates the working directory before forgetting the experiment, and where it cannot be written
-  forgets it for the session only, with a warning.
+  forgets it for the session only, with a warning. Adding one (`_add_experiment`) writes the history and then the
+  record, and where either cannot be written holds the experiment for the session only, with a warning, so that an
+  experiment in a colleague's study can be added.
 - **Each of the two files states the version of its own format** (`RECORD_VERSION`, `STUDY_VERSION`), and
   `read_versioned` refuses a file that states another one, or none, naming the file. The record states its own
   because it is written once and read from an archive long after, by whatever version of the package is installed

@@ -1269,6 +1269,46 @@ class TestRecords:
         assert "release" not in manager.experiments
         assert "(disk full), so experiment 'release' is forgotten in this session only" in caplog.text
 
+    def test_adding_on_a_study_that_cannot_be_written_holds_for_the_session(self, tmp_path, caplog):
+        """As on a colleague's study: the experiment is added here, with a warning, and a later manager does not find
+        it."""
+        with (
+            mock.patch("access.profiling.manager._write_whole", side_effect=PermissionError("read-only")),
+            caplog.at_level(logging.WARNING),
+        ):
+            manager = added(tmp_path)
+
+        assert manager.experiments["release"].status == ProfilingExperimentStatus.DONE
+        assert f"Could not update the working directory '{manager.work_dir}' (read-only)" in caplog.text
+        assert "added in this session only" in caplog.text
+        assert not (manager.work_dir / "release" / RECORD_FILENAME).exists()
+        assert not (manager.work_dir / STUDY_FILENAME).exists()
+        assert later(manager).experiments == {}
+
+    def test_adding_when_the_history_cannot_be_written_leaves_no_record(self, tmp_path, caplog):
+        """The history is written first, so that a later manager does not find the experiment, as the warning says."""
+        with (
+            mock.patch.object(ProfilingManager, "_write_study", side_effect=OSError("disk full")),
+            caplog.at_level(logging.WARNING),
+        ):
+            manager = added(tmp_path)
+
+        assert "(disk full), so experiment 'release' is added in this session only" in caplog.text
+        assert not (manager.work_dir / "release" / RECORD_FILENAME).exists()
+        assert later(manager).experiments == {}
+
+    def test_adding_when_the_record_cannot_be_written_holds_for_the_session(self, tmp_path, caplog):
+        """As where the directory of the record is a colleague's: the call is in the history all the same."""
+        with (
+            mock.patch.object(ProfilingManager, "_write_record", side_effect=PermissionError("read-only")),
+            caplog.at_level(logging.WARNING),
+        ):
+            manager = added(tmp_path)
+
+        assert list(manager.experiments) == ["release"]
+        assert "added in this session only" in caplog.text
+        assert [entry["call"] for entry in manager._read_study()["history"]] == ["add_experiment_from_directory"]
+
     def test_a_directory_that_held_only_the_record_goes_with_it(self, tmp_path):
         work_dir = tmp_path / "work"
         (work_dir / "runs" / "release-1.0").mkdir(parents=True)
