@@ -1,6 +1,7 @@
 # Copyright 2025 ACCESS-NRI and contributors. See the top-level COPYRIGHT file for details.
 # SPDX-License-Identifier: Apache-2.0
 
+import errno
 import json
 import logging
 import os
@@ -1253,21 +1254,135 @@ class TestRecords:
 
         assert "release" not in manager.experiments
         assert f"Could not update the working directory '{manager.work_dir}' (read-only)" in caplog.text
-        assert "forgotten in this session only" in caplog.text
+        assert "forgotten in this session only: a manager built later finds it again" in caplog.text
         assert list(later(manager).experiments) == ["release"]
-        assert [entry["call"] for entry in manager._read_study()["history"]] == ["add_experiment_from_directory"]
+        history = [entry["call"] for entry in manager._read_study()["history"]]
+        assert history == ["add_experiment_from_directory", "forget_experiment"], "the history is written first"
 
     def test_forgetting_when_the_history_cannot_be_written_holds_for_the_session(self, tmp_path, caplog):
+        """The history is written first, so that the record is still there for a later manager to find."""
         manager = added(tmp_path)
 
         with (
-            mock.patch("access.profiling.manager._write_whole", side_effect=OSError("disk full")),
+            mock.patch("access.profiling.manager._write_whole", side_effect=PermissionError("read-only")),
             caplog.at_level(logging.WARNING),
         ):
             manager.forget_experiment("release")
 
         assert "release" not in manager.experiments
-        assert "(disk full), so experiment 'release' is forgotten in this session only" in caplog.text
+        assert "(read-only), so experiment 'release' is forgotten in this session only" in caplog.text
+        assert list(later(manager).experiments) == ["release"]
+
+    def test_forgetting_raises_an_error_other_than_the_study_not_being_writable(self, tmp_path, caplog):
+        """A full disk is to be fixed in a study that can be written, rather than worked around, and the experiment is
+        still held."""
+        manager = added(tmp_path)
+
+        with (
+            mock.patch("access.profiling.manager._write_whole", side_effect=OSError(errno.ENOSPC, "No space left")),
+            pytest.raises(OSError, match="No space left"),
+        ):
+            manager.forget_experiment("release")
+
+        assert list(manager.experiments) == ["release"]
+        assert (manager.work_dir / "release" / RECORD_FILENAME).is_file()
+        assert "session only" not in caplog.text
+
+    def test_forgetting_an_experiment_added_for_the_session_only_says_a_later_manager_does_not_find_it(
+        self, tmp_path, caplog
+    ):
+        """It has no record, so a later manager does not find it again, whatever writing the history did."""
+        with mock.patch("access.profiling.manager._write_whole", side_effect=PermissionError("read-only")):
+            manager = added(tmp_path)
+            caplog.clear()
+            with caplog.at_level(logging.WARNING):
+                manager.forget_experiment("release")
+
+        assert "release" not in manager.experiments
+        assert "(read-only), so the history does not say that experiment 'release' was forgotten" in caplog.text
+        assert "finds it again" not in caplog.text
+        assert later(manager).experiments == {}
+
+    def test_forgetting_an_archived_experiment_says_a_later_manager_finds_it_in_its_archive(self, tmp_path, caplog):
+        """As where an experiment added for the session only was archived into an archive directory of one's own."""
+        with mock.patch("access.profiling.manager._write_whole", side_effect=PermissionError("read-only")):
+            manager = added(tmp_path)
+            manager.archive_experiments()
+            caplog.clear()
+            with caplog.at_level(logging.WARNING):
+                manager.forget_experiment("release")
+
+        assert "forgotten in this session only: a manager built later finds it again" in caplog.text
+        assert later(manager).experiments["release"].status == ProfilingExperimentStatus.ARCHIVED
+
+    @pytest.mark.parametrize(
+        "error", [PermissionError("read-only"), OSError(errno.EROFS, "Read-only file system")], ids=["denied", "erofs"]
+    )
+    def test_adding_on_a_study_that_cannot_be_written_holds_for_the_session(self, tmp_path, caplog, error):
+        """As on a colleague's study: the experiment is added here, with a warning, and a later manager does not find
+        it."""
+        with (
+            mock.patch("access.profiling.manager._write_whole", side_effect=error),
+            caplog.at_level(logging.WARNING),
+        ):
+            manager = added(tmp_path)
+
+        assert manager.experiments["release"].status == ProfilingExperimentStatus.DONE
+        assert f"Could not update the working directory '{manager.work_dir}' ({error})" in caplog.text
+        assert "added in this session only: a manager built later does not find it" in caplog.text
+        assert "add it again in each session until you archive it" in caplog.text
+        assert not (manager.work_dir / "release" / RECORD_FILENAME).exists()
+        assert not (manager.work_dir / STUDY_FILENAME).exists()
+        assert later(manager).experiments == {}
+
+    def test_adding_when_the_history_cannot_be_written_leaves_no_record(self, tmp_path, caplog):
+        """The history is written first, so that a later manager does not find the experiment, as the warning says."""
+        with (
+            mock.patch.object(ProfilingManager, "_write_study", side_effect=PermissionError("read-only")),
+            caplog.at_level(logging.WARNING),
+        ):
+            manager = added(tmp_path)
+
+        assert "(read-only), so experiment 'release' is added in this session only" in caplog.text
+        assert not (manager.work_dir / "release" / RECORD_FILENAME).exists()
+        assert later(manager).experiments == {}
+
+    def test_adding_raises_an_error_other_than_the_study_not_being_writable(self, tmp_path, caplog):
+        """An exceeded quota is to be fixed in a study that can be written, rather than worked around."""
+        with (
+            mock.patch("access.profiling.manager._write_whole", side_effect=OSError(errno.EDQUOT, "Quota exceeded")),
+            pytest.raises(OSError, match="Quota exceeded"),
+        ):
+            added(tmp_path)
+
+        assert "session only" not in caplog.text
+
+    def test_adding_again_says_a_later_manager_finds_what_was_recorded_before(self, tmp_path, caplog):
+        """Where a record of the name is on disk, as one added in an earlier session has, it is left as it was, and a
+        later manager finds the experiment as it states it."""
+        manager = added(tmp_path, labels={"version": "1.0"})
+
+        with (
+            mock.patch("access.profiling.manager._write_whole", side_effect=PermissionError("read-only")),
+            caplog.at_level(logging.WARNING),
+        ):
+            manager.add_experiment_from_directory("release", Path("release"), labels={"version": "2.0"})
+
+        assert manager.experiments["release"].labels == {"version": "2.0"}
+        assert "added in this session only: a manager built later finds it as it was recorded before" in caplog.text
+        assert later(manager).experiments["release"].labels == {"version": "1.0"}
+
+    def test_adding_when_the_record_cannot_be_written_holds_for_the_session(self, tmp_path, caplog):
+        """As where the directory of the record is a colleague's: the call is in the history all the same."""
+        with (
+            mock.patch.object(ProfilingManager, "_write_record", side_effect=PermissionError("read-only")),
+            caplog.at_level(logging.WARNING),
+        ):
+            manager = added(tmp_path)
+
+        assert list(manager.experiments) == ["release"]
+        assert "added in this session only" in caplog.text
+        assert [entry["call"] for entry in manager._read_study()["history"]] == ["add_experiment_from_directory"]
 
     def test_a_directory_that_held_only_the_record_goes_with_it(self, tmp_path):
         work_dir = tmp_path / "work"

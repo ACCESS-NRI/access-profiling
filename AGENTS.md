@@ -245,8 +245,12 @@ guide with the change.
 - **The records, the study file and the archives are written whole**: to a temporary file beside the target, which
   then replaces it (`_write_whole`, and `ProfilingExperiment.archive` for a tarball). A record cut short stops the
   study being opened, and an archive cut short still has its record readable, being its first member.
-  `forget_experiment` updates the working directory before forgetting the experiment, and where it cannot be written
-  forgets it for the session only, with a warning.
+  `forget_experiment` updates the working directory before forgetting the experiment. It and `_add_experiment`, which
+  both adding methods call, write the history before the record, so that a failed write leaves the record as it was.
+  Where the study cannot be written (`_cannot_write`: `PermissionError` or `EROFS`), both go on for the session only,
+  with a warning that says whether a later manager finds the experiment, from its record or its archive
+  (`_found_later`), so that an experiment in a colleague's study can be added and forgotten. Any other error, such as
+  a full disk, is raised.
 - **Each of the two files states the version of its own format** (`RECORD_VERSION`, `STUDY_VERSION`), and
   `read_versioned` refuses a file that states another one, or none, naming the file. The record states its own
   because it is written once and read from an archive long after, by whatever version of the package is installed

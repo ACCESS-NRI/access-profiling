@@ -720,7 +720,10 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         """Adds the given rose as an experiment to this manager.
 
         The experiment is named after the rose, and gets a record in its directory, from which a manager built
-        later finds it again.
+        later finds it again. Where that directory or the working directory cannot be written, as a colleague's may
+        not be, the experiment is added in this session only, with a warning. It is then added again in each session
+        until it is archived, since adding an archived experiment again replaces it, in that session, with the suite in
+        the working directory. Any other error writing the study, such as a full disk, is raised.
 
         The experiment takes the status the suite database in its run directory records, as parse_status reads
         it: DONE once every task has succeeded, FAILED once one has not, and RUNNING while some are still going. A
@@ -749,9 +752,7 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         experiment = ProfilingExperiment(path=experiment_path, run_path=run_path, labels=labels)
         status = self.parse_status(experiment_path, run_path)
         experiment.status = status if status is not None else ProfilingExperimentStatus.NEW
-        self.experiments[rose] = experiment
-        self._write_record(rose)
-        self._log("add_rose_experiment", [rose])
+        self._add_experiment(rose, experiment, "add_rose_experiment")
 
     def run_experiments(self, retry_failed: bool = False) -> pd.DataFrame:
         """Runs Rose Cylc experiments via `rose suite-run` for profiling data generation.
