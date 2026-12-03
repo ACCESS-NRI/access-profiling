@@ -46,8 +46,12 @@ from `tmax`, as [Cost and model years per day](scaling-studies.md#cost-and-model
 | Constant | Name | Units | Meaning |
 |---|---|---|---|
 | `service_units` | service units | SU | Service units NCI charges for the time in the region |
-| `service_units_per_model_year` | service units per model year | SU / year | Service units NCI charges for the time in the region, per model year one run simulates |
-| `model_years_per_day` | model years per day | year / day | Model years one run simulates, divided by the time in the region in days |
+| `service_units_per_model_year` | service units per model year | SU / model_year | Service units NCI charges for the time in the region, per model year one run simulates |
+| `model_years_per_day` | model years per day | model_year / day | Model years one run simulates, divided by the time in the region in days |
+
+A model year is a year of the model's calendar, which may have 360 or 365 days, or leap years. Its unit is
+therefore `model_year`, which the package defines, rather than pint's `year` of 365.25 days. pint then refuses to
+convert model years per day into days per day, or a cost per model year into a cost per hour.
 
 A larger number of model years per day is better, unlike every other metric. A metric says so in its
 `larger_is_better`, and the selections and the plots that keep the best of several values keep the largest of it.

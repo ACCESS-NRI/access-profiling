@@ -172,7 +172,7 @@ To extend the package, you implement one of these abstract classes:
 
 | Class | To implement | Guide |
 |---|---|---|
-| [`Application`][access.profiling.application.Application] | `parallel_component`, `logs`, `layout_key`, `config_changes`, `parse_layout` and `parse_model_years`, and the `name` and `experiment_prefix` attributes. `control_changes` too, where the control needs changes for the logs to be written | [Adding an application](adding-an-application.md) |
+| [`Application`][access.profiling.application.Application] | `parallel_component`, `logs`, `layout_key`, `config_changes` and `parse_layout`, and the `name` and `experiment_prefix` attributes. `control_changes` too, where the control needs changes for the logs to be written, and `parse_model_years`, where its files state the length of a run | [Adding an application](adding-an-application.md) |
 | [`ProfilingParser`][access.profiling.parser.ProfilingParser] | `parse`, and the `_metrics` it reports | [Adding a parser](adding-a-parser.md) |
 | [`ProfilingManager`][access.profiling.manager.ProfilingManager] | `profiling_logs`, `parse_ncpus`, `parse_status`, `_create_experiments`, `run_experiments` and `_delete_experiments` | |
 | [`ControlSource`][access.profiling.control.ControlSource] | `origin` and `provenance`, and the `directory`, `label` and `start_point` attributes | |

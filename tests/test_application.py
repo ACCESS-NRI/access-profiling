@@ -10,7 +10,7 @@ out of - the log locators, LogSpec, and the count of model years a run simulates
 import pytest
 from conftest import fake_parser
 
-from access.profiling.application import LogSpec, log_at, run_length_years
+from access.profiling.application import Application, LogSpec, log_at, run_length_years
 
 
 class TestLogAt:
@@ -109,3 +109,27 @@ class TestRunLengthYears:
         """Nothing could be divided by its model years."""
         with pytest.raises(ValueError, match="config.yaml states a run of 0.0 model years, which simulates no time"):
             run_length_years(days_per_year=365, source="config.yaml")
+
+
+class TestParseModelYears:
+    """An application states no run length unless it overrides parse_model_years."""
+
+    def test_an_application_written_before_it_is_still_made_and_states_none(self, tmp_path):
+        """It is not abstract, so an application implementing only the other members is made, and has its cost alone."""
+
+        class Earlier(Application):
+            name = "earlier"
+            experiment_prefix = "earlier"
+            parallel_component = None
+            logs = ()
+
+            def layout_key(self, layout):
+                return "earlier"
+
+            def config_changes(self, layout):
+                return {}
+
+            def parse_layout(self, output_dir):
+                return None
+
+        assert Earlier().parse_model_years(tmp_path) is None

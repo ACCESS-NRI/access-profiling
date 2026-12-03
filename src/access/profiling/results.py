@@ -888,8 +888,10 @@ class ProfilingResults:
         CPUs come with cost more than this says.
 
         An experiment whose application states no run length, as ACCESS-rAM3 and ACCESS-CM3 state none, is given
-        its service units only, with a warning. A log without `tmax` is kept as it is. The datasets are deep copies,
-        and the results this is called on are left as they were.
+        its service units only, with a warning. So is an experiment whose model years could not be read, such as a
+        run length in days in a calendar with leap years, with a warning that names it and says why. A log without
+        `tmax` is kept as it is. The datasets are deep copies, and the results this is called on are left as they
+        were.
 
         Args:
             queue (str): The Gadi queue the jobs ran in, which sets the charge rate, such as "normal" or "normalsr":
@@ -900,8 +902,8 @@ class ProfilingResults:
 
         Raises:
             ValueError: If the queue is not one of `GADI_CHARGE_RATES`, if these results hold no experiments, if their
-                profiling data still has a 'run' dimension, or if the number of CPUs or the model years of an
-                experiment could not be read.
+                profiling data still has a 'run' dimension, or if the number of CPUs of an experiment could not be
+                read.
         """
         if queue not in GADI_CHARGE_RATES:
             raise ValueError(
@@ -917,10 +919,11 @@ class ProfilingResults:
             experiment = self.experiments[exp_name]
             ncpus = self._ncpus(exp_name)
             if experiment.model_years_error is not None:
-                raise ValueError(
-                    f"The model years of experiment '{exp_name}' could not be read: {experiment.model_years_error}"
+                logger.warning(
+                    f"The model years of experiment '{exp_name}' could not be read, so it is given no "
+                    f"{service_units_per_model_year} and no {model_years_per_day}: {experiment.model_years_error}"
                 )
-            if experiment.model_years is None:
+            elif experiment.model_years is None:
                 no_run_length.append(exp_name)
             data[exp_name] = {}
             for log, ds in experiment.data.items():
@@ -928,7 +931,7 @@ class ProfilingResults:
                 if tmax in ds:
                     ds[service_units] = (ds[tmax] * ncpus * charge).pint.to(service_units.units)
                     if experiment.model_years is not None:
-                        years = experiment.model_years * Unit("year")
+                        years = experiment.model_years * Unit("model_year")
                         ds[service_units_per_model_year] = (ds[service_units] / years).pint.to(
                             service_units_per_model_year.units
                         )

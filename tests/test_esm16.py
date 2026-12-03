@@ -359,7 +359,7 @@ class TestESM16ParseLayout:
 
 
 class TestESM16ModelYears:
-    """The model years of a run are read from the calendar runtime that Payu's ACCESS-ESM1.6 driver requires."""
+    """The model years of a run are read from the calendar runtime of config.yaml, as Payu reads it."""
 
     @staticmethod
     def _config(tmp_path, runtime):
@@ -409,12 +409,26 @@ class TestESM16ModelYears:
         with pytest.raises(ValueError, match="state the run length in whole months or years"):
             ESM16_AMIP.parse_model_years(tmp_path)
 
-    def test_a_configuration_without_a_calendar_runtime_is_refused(self, esm16, tmp_path):
-        """Payu's driver requires one, so a control without it does not run."""
-        (tmp_path / "config.yaml").write_text("model: access-esm1.6\n")
+    def test_seconds_without_a_sea_ice_are_counted_and_refused(self, tmp_path):
+        """Payu's UM driver adds them to the length of the run, so they are not left out as the CICE5 driver does."""
+        self._config(tmp_path, "    years: 1\n    months: 0\n    days: 0\n    seconds: 86400\n")
 
-        with pytest.raises(ValueError, match="states no calendar runtime, which Payu's ACCESS-ESM1.6 driver requires"):
-            esm16.parse_model_years(tmp_path)
+        with pytest.raises(ValueError, match="state the run length in whole months or years"):
+            ESM16_AMIP.parse_model_years(tmp_path)
+
+    def test_no_seconds_without_a_sea_ice_leave_the_years(self, tmp_path):
+        self._config(tmp_path, "    years: 1\n    months: 0\n    days: 0\n    seconds: 0\n")
+
+        assert ESM16_AMIP.parse_model_years(tmp_path) == 1.0
+
+    @pytest.mark.parametrize("configuration", ["esm16", "amip"])
+    def test_a_configuration_without_a_calendar_runtime_is_refused(self, esm16, tmp_path, configuration):
+        """With sea ice, Payu requires one. Without, the UM runs for the RUN_TARGET_END of its namelist, unread here."""
+        (tmp_path / "config.yaml").write_text("model: access-esm1.6\n")
+        application = esm16 if configuration == "esm16" else ESM16_AMIP
+
+        with pytest.raises(ValueError, match="states no calendar runtime, which is where the length of a run is read"):
+            application.parse_model_years(tmp_path)
 
 
 class TestESM16Logs:

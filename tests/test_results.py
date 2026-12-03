@@ -2319,13 +2319,23 @@ class TestWithCost:
         with pytest.raises(ValueError, match="The number of CPUs of experiment 'slow' is not known: FileNotFound"):
             study.with_cost("normal")
 
-    def test_an_experiment_whose_model_years_could_not_be_read_is_refused(self):
-        """Rather than given its cost alone, which would read as an application stating no run length."""
+    def test_an_experiment_whose_model_years_could_not_be_read_has_its_cost_alone_and_the_reason(self, caplog):
+        """Its cost needs no model years, and the warning says why it has no more, which no run length would not."""
         study = costed_study(slow=None)
         study.experiments["slow"].model_years_error = "ValueError: a run of 864000 seconds"
 
-        with pytest.raises(ValueError, match="The model years of experiment 'slow' could not be read: ValueError: a"):
-            study.with_cost("normal")
+        with caplog.at_level(logging.WARNING):
+            costed = study.with_cost("normal")
+
+        assert values_of(costed, "slow", service_units) == [208.0, 104.0]
+        assert service_units_per_model_year not in costed.data["slow"]["payu"]
+        assert model_years_per_day not in costed.data["slow"]["payu"]
+        assert model_years_per_day in costed.data["fast"]["payu"]
+        assert (
+            "The model years of experiment 'slow' could not be read, so it is given no service units per model year "
+            "and no model years per day: ValueError: a run of 864000 seconds" in caplog.text
+        )
+        assert "reads no run length" not in caplog.text
 
     def test_runs_are_refused_until_reduced(self):
         """The minimum of the model years per day of aggregate_runs would otherwise be of the slowest run."""

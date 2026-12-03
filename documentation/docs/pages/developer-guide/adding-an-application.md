@@ -103,9 +103,9 @@ Preferences, such as subdomains that are close to square, belong in the allocati
 Our application is coupled by Payu as submodels, so its configuration class is a subclass of
 `SubmodelsConfiguration`. In the package, these classes are frozen, keyword-only dataclasses. Whatever changes from
 one configuration of the application to another is a field of the class, and each configuration is an instance.
-The class has two things to implement, `submodels` and `parse_model_years`. The first pairs each submodel that the
-control declares, in the same order as the control, with the component that runs in it. The second says how many
-model years one run simulates:
+The class implements `submodels`, which pairs each submodel that the control declares, in the same order as the
+control, with the component that runs in it. It also implements `parse_model_years`, which says how many model years
+one run simulates:
 
 ```python
 from pathlib import Path
@@ -133,10 +133,10 @@ class ToyConfiguration(SubmodelsConfiguration):
             PayuSubmodel("ocean", "mom", MOM5Component(self.ocean)),
         )
 
-    def parse_model_years(self, output_dir: Path) -> float | None:
+    def parse_model_years(self, output_dir: Path) -> float:
         runtime = read_calendar_runtime(output_dir)
         if runtime is None:
-            return None
+            raise ValueError(f"{output_dir / 'config.yaml'} states no calendar runtime.")
         return run_length_years(
             runtime.get("years", 0),
             runtime.get("months", 0),
@@ -173,9 +173,12 @@ parsed. Payu's `access` driver runs each job for the `calendar: runtime:` of `co
 [`read_calendar_runtime`][access.profiling.payu_configuration.read_calendar_runtime].
 [`run_length_years`][access.profiling.application.run_length_years] then counts the years and the months exactly.
 It counts days only in a calendar whose years all have the same length, given as `days_per_year`. The toy does not say
-whether its calendar has leap years, so it passes None, and a run length in days is refused. A model that states no
-run length anywhere returns None. Its experiments then get a cost, but no cost per model year and no model years per
-day.
+whether its calendar has leap years, so it passes None, and a run length in days is refused.
+
+The toy always runs for its calendar runtime, so a `config.yaml` without one is an error, and it raises a `ValueError`.
+`with_cost` then gives that experiment its cost alone, with a warning that gives the reason. A model whose files never
+state the length of a run does not implement `parse_model_years` at all. Its default, in `Application`, returns None,
+and the experiments of such a model get a cost, but no cost per model year and no model years per day.
 
 ## Trying it out
 
@@ -226,10 +229,10 @@ experiment, so a list has to be wrapped in another list.
 ## Other arrangements
 
 Not every model has components that are submodels side by side. A model that is arranged differently is a direct
-subclass of `PayuConfiguration`, and implements the five members of `Application` itself, from whatever components
-it has. ACCESS-OM3 is such a model. Its mediator, its data components and its sea ice take turns on one range of
-cores, and NUOPC lays them out. [`OM3Configuration`][access.profiling.models.om3.OM3Configuration] shows how this
-is described.
+subclass of `PayuConfiguration`, and implements the five abstract members of `Application` itself, from whatever
+components it has. It implements `parse_model_years` too, where its files state the length of a run. ACCESS-OM3 is
+such a model. Its mediator, its data components and its sea ice take turns on one range of cores, and NUOPC lays them
+out. [`OM3Configuration`][access.profiling.models.om3.OM3Configuration] shows how this is described.
 
 A model may also need a change to its control before it writes one of its logs, whatever the layout. ACCESS-OM3, for
 example, writes the ESMF summary only where two environment variables turn it on. Such a model returns the changes

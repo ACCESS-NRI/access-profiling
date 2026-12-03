@@ -177,11 +177,6 @@ class ToyConfiguration(SubmodelsConfiguration):
         submodels.append(PayuSubmodel("coupler", "oasis"))
         return tuple(submodels)
 
-    def parse_model_years(self, output_dir):
-        """The model's run length, as the years of Payu's calendar runtime, or None where it states none."""
-        runtime = read_calendar_runtime(output_dir)
-        return None if runtime is None else runtime["years"]
-
 
 TOY = ToyConfiguration(name="demo")
 TOY_ALLOCATIONS = RootAllocation(subcomponents={"grid": FixedAllocation(4), "serial": FixedAllocation(1)})
@@ -370,7 +365,6 @@ class TestReadCalendarRuntime:
         )
 
         assert read_calendar_runtime(tmp_path) == {"years": 1, "months": 0, "days": 0}
-        assert TOY.parse_model_years(tmp_path) == 1
 
     @pytest.mark.parametrize(
         "config",
@@ -381,4 +375,3 @@ class TestReadCalendarRuntime:
         (tmp_path / "config.yaml").write_text(config)
 
         assert read_calendar_runtime(tmp_path) is None
-        assert TOY.parse_model_years(tmp_path) is None
