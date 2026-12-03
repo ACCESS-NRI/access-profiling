@@ -289,13 +289,15 @@ guide with the change.
   (`_checked`) for `_create_experiments` to write, since a large `.conf` takes seconds to read. A `.conf` file is edited
   with `RoseConfParser` (`{section: {key: value}}`, `""` for no section, an ignored setting enabled where it stands, and
   one written more than once set where it is written last, with `RoseConfig.enable`), any other by text replacement,
-  refused where the text does not occur. A `.conf` change that an optional configuration named by the file's `opts=`
-  would undo, writing the setting in any state or ignoring its section, is refused too (`_refuse_undone`), since Rose
-  applies it over the file and the experiment would not run as recorded. `import=` undoes nothing, since Rose reads what
-  it imports only where the file has no setting. A regenerated experiment's `.conf` files are edited in its copy, so
-  that a correction made there by hand survives, and its other files are taken from the control again, since replacing a
-  text twice can apply it twice. A plan's walltime goes into the application's `walltime_variable`, and is refused where
-  there is none, or where the plan's changes set that variable.
+  refused where the text does not occur. A `.conf` change that the optional configurations named by the file's `opts=`
+  would undo is refused too (`_refuse_undone`), since Rose applies them over the file and the experiment would not run
+  as recorded: the last of them, in Rose's order, to write the setting writes it ignored or with another value, or the
+  last to write the header of its section ignores it. One that cannot be read is refused, as it cannot be checked.
+  `import=` undoes nothing, since Rose reads what it imports only where the file has no setting. A regenerated
+  experiment's `.conf` files are edited in its copy, so that a correction made there by hand survives, and its other
+  files are taken from the control again, since replacing a text twice can apply it twice. A plan's walltime goes into
+  the application's `walltime_variable`, and is refused where there is none, or where the plan's changes set that
+  variable.
 - **No status is stored.** A new manager finds the experiments of `work_dir` again from their records, as NEW, or
   DONE where the record says `complete`, and the tarballs in `archive_dir`, as ARCHIVED, an archive replacing the
   experiment found in `work_dir`. A tarball it cannot read is skipped with a warning. Every other status is read
