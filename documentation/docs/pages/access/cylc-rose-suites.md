@@ -286,9 +286,10 @@ header with blanks before it or inside its brackets.
 The keys given when the suite runs are not known when the experiments are generated. These are the keys of
 `rose suite-run -O`, and of the variables `ROSE_SUITE_OPT_CONF_KEYS` and `ROSE_APP_OPT_CONF_KEYS`, such as the
 resolution that selects the optional configuration of the UM in ACCESS-AM3. Their optional configurations are not
-checked. The optional configurations are also checked as the suite has them before the changes. This means that a change
-to `opts=`, or to an optional configuration itself, is not taken into account. A change to an optional configuration is
-not checked against those that Rose applies after it either.
+checked. The `opts=` setting is read as the changes leave it, so a key that they add to it is checked, and one that they
+take out of it is not. The optional configurations themselves are checked as the suite has them before the changes. This
+means that a change to an optional configuration is not taken into account, and is not checked against those that Rose
+applies after it either.
 
 A file that you change can be a symbolic link, as `rose-suite.conf` is in the suites of ACCESS-AM3. The file is read
 through the link, and the copy has the changed file in place of the link, with the permissions of the file that the

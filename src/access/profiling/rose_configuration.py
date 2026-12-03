@@ -93,7 +93,7 @@ def _parse(text: str, conf_path: Path) -> RoseConfig:
         raise
 
 
-def opt_conf_paths(conf_path: Path, opt_keys: Sequence[str] = ()) -> list[Path]:
+def opt_conf_paths(conf_path: Path, opt_keys: Sequence[str] = (), text: str | None = None) -> list[Path]:
     """Returns the optional configurations Rose applies over a Rose configuration file, in the order it applies them.
 
     Rose applies the optional configurations of the keys that the file's own `opts=` names, in use and above its first
@@ -105,6 +105,8 @@ def opt_conf_paths(conf_path: Path, opt_keys: Sequence[str] = ()) -> list[Path]:
     Args:
         conf_path (Path): The file, such as a suite's `rose-suite.conf` or an app's `rose-app.conf`.
         opt_keys (Sequence[str]): The keys Rose is given, applied after those of `opts=`. None are, by default.
+        text (str | None): The text of the file, where `opts=` is to be read from text other than the file's own,
+            such as the file with changes made to it. By default, the file is read.
 
     Returns:
         list[Path]: The optional configurations, the first applied first.
@@ -115,7 +117,7 @@ def opt_conf_paths(conf_path: Path, opt_keys: Sequence[str] = ()) -> list[Path]:
         ValueError: If the file's `opts=` cannot be split into keys, such as where it leaves a quote open, which Rose
             refuses too.
     """
-    head = _head(conf_path)
+    head = _head(conf_path) if text is None else _HEADER.split(text, maxsplit=1)[0]
     opts = _parse(head, conf_path).active().get("opts")
     try:
         # As Rose splits it.

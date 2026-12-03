@@ -269,6 +269,12 @@ class TestOptConfPaths:
 
         assert opt_conf_paths(conf) == []
 
+    def test_opts_read_from_a_text(self, tmp_path):
+        """As the file is to be written: the optional configurations are still those beside it."""
+        conf = self.app(tmp_path, "opts=a\n", ["a", "b"])
+
+        assert opt_conf_paths(conf, text="opts=b\n[namelist:nlsizes]\nopts=a\n") == [tmp_path / "opt/rose-app-b.conf"]
+
     def test_a_key_in_brackets_may_be_missing(self, tmp_path):
         """Whether `opts=` or the caller gives it: Rose leaves out the configuration of `(key)` where there is none."""
         conf = self.app(tmp_path, "opts=(a) (b)\n", ["b", "c"])

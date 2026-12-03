@@ -258,7 +258,7 @@ def _undoes(opt: RoseConfig, section: str, key: str, value: str) -> bool | None:
     return key not in settings or settings[key] != value
 
 
-def _refuse_undone(conf_path: Path, changes: list[dict], file: str) -> None:
+def _refuse_undone(conf_path: Path, text: str, changes: list[dict], file: str) -> None:
     """Refuses changes to a Rose configuration that the optional configurations its `opts=` names would undo.
 
     Rose applies those over the file when it runs the suite, one after another, so the last of them to write a setting
@@ -268,11 +268,12 @@ def _refuse_undone(conf_path: Path, changes: list[dict], file: str) -> None:
     the header written last says whether it ignores the section. One that writes it in use after one that ignores it
     keeps the settings of the file. What `import=` names undoes nothing, since Rose reads the settings of an imported
     configuration only where the file has none. The keys given when the suite or a task is run, by `rose suite-run -O`,
-    `ROSE_SUITE_OPT_CONF_KEYS` or `ROSE_APP_OPT_CONF_KEYS`, cannot be seen here, and the optional configurations are
-    those of the suite on disk, not as the changes leave them.
+    `ROSE_SUITE_OPT_CONF_KEYS` or `ROSE_APP_OPT_CONF_KEYS`, cannot be seen here. `opts=` is read as the changes leave
+    it, and the optional configurations it names are those of the suite on disk, not as the changes leave them.
 
     Args:
         conf_path (Path): The file, in the suite the experiment is copied from, or in its copy where it is regenerated.
+        text (str): The text of the file with the changes made to it.
         changes (list[dict]): The changes made to it, `{section: {setting: value}}`, which `_edit_conf` has made.
         file (str): The file's path in the suite, for a message.
 
@@ -291,7 +292,7 @@ def _refuse_undone(conf_path: Path, changes: list[dict], file: str) -> None:
     # The optional configuration that undoes each setting, and that ignores each section, or None, where one decides.
     undoing: dict[tuple[str, str], Path | None] = {}
     ignoring: dict[str, Path | None] = {}
-    for opt_path in opt_conf_paths(conf_path):
+    for opt_path in opt_conf_paths(conf_path, text=text):
         opt = _optional_configuration(opt_path, file)
         for section in {section for section, _ in values if section}:
             ignores = _ignores(opt, section)
@@ -491,7 +492,7 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
                 if key not in texts:
                     texts[key] = (_edit_conf if is_conf else _replace_text)(source.read_text(), changes, file)
                     if is_conf:
-                        _refuse_undone(conf_dir / file, changes, file)
+                        _refuse_undone(conf_dir / file, texts[key], changes, file)
                 files[file] = texts[key]
             edits[plan.name] = files
         return edits

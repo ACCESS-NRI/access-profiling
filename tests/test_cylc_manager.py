@@ -1354,6 +1354,28 @@ class TestChangesAnOptionalConfigurationWouldUndo:
         suite = manager.experiments["exp-0001"].path
         assert read_section(suite / "rose-suite.conf", "jinja2:suite.rc")["um_layout"] == "2,2"
 
+    def test_a_key_that_the_changes_add_to_opts(self, tmp_path, home):
+        """`opts=` is read as the changes leave it, as Rose reads it."""
+        manager = generating_manager(tmp_path)
+        opt = "[jinja2:suite.rc]\num_layout=4,4\n"
+        paths = self.with_opts(manager.work_dir / "config", "rose-suite.conf", {"hires": opt}, opts="")
+        manager.control_options = {"rose-suite.conf": {"": {"opts": "hires"}}}
+        changes = {"rose-suite.conf": {"jinja2:suite.rc": {"um_layout": "2,2"}}}
+
+        with pytest.raises(ValueError, match=rf"um_layout, which {re.escape(str(paths['hires']))} writes ignored"):
+            manager.generate(manager.plan_experiments([ConfigurationChoice(changes)]))
+
+    def test_a_key_that_the_changes_take_out_of_opts(self, tmp_path, home):
+        manager = generating_manager(tmp_path)
+        texts = {"hires": "[jinja2:suite.rc]\num_layout=4,4\n", "lores": "[jinja2:suite.rc]\nCLOCK='PT6H'\n"}
+        self.with_opts(manager.work_dir / "config", "rose-suite.conf", texts, opts="hires")
+        changes = {"rose-suite.conf": {"": {"opts": "lores"}, "jinja2:suite.rc": {"um_layout": "2,2"}}}
+
+        manager.generate(manager.plan_experiments([ConfigurationChoice(changes)]))
+
+        suite = manager.experiments["exp-0001"].path
+        assert read_section(suite / "rose-suite.conf", "jinja2:suite.rc")["um_layout"] == "2,2"
+
     def test_the_value_of_the_last_change_to_set_it(self, tmp_path, home):
         """The plan's changes are made over the control options, so its value is the one the suite runs with."""
         manager = generating_manager(tmp_path)
