@@ -11,10 +11,10 @@ access-profiling comes with everything needed to profile the ACCESS climate mode
 Each preset is described below. You will find the components of the model, the rules that every parallelisation layout
 follows, the logs that a run writes, and the number of cores used by the release. You will also find where the model
 time of a run is read from, which gives the cost per model year and the model years per day of
-[Cost and model years per day](../user-guide/scaling-studies.md#cost-and-model-years-per-day). If your configuration is on a
-branch, a fork or a commit that the presets do not describe, you can read it from the files of the control with the
-`from_control` of its model, as [Experiments with Payu](payu.md#reading-a-configuration-from-its-control) shows. For
-ACCESS-AM3, this is `am3_from_control`, as
+[Cost and model years per day](../user-guide/scaling-studies.md#cost-and-model-years-per-day). If your configuration
+is on a branch, a fork or a commit that the presets do not describe, you can read it from the files of the control
+with the `from_control` of its model, as [Experiments with Payu](payu.md#reading-a-configuration-from-its-control)
+shows. For ACCESS-AM3, this is `am3_from_control`, as
 [Cylc Rose suites](cylc-rose-suites.md#reading-a-configuration-from-its-control) shows. For the full details, see
 the [Models API](../api/models.md).
 
@@ -276,5 +276,5 @@ For the three models, the UM timers of each task are read with the same two pars
 ACCESS-CM3 write are not read. The grid of the UM of ACCESS-CM3 is not stated in its preset, so its layouts cannot
 be searched for. Only ACCESS-AM3 states its walltime in a variable, so the walltime of the other two is a change
 of the study's own. Only ACCESS-AM3 names the variable that states the length of a cycle, so the other two have no
-cost per model year and no model years per day. See [Cylc Rose suites](cylc-rose-suites.md) to learn how to generate and analyse their
-experiments.
+cost per model year and no model years per day. See [Cylc Rose suites](cylc-rose-suites.md) to learn how to generate
+and analyse their experiments.
