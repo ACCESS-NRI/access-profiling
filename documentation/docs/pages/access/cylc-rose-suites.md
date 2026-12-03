@@ -267,14 +267,30 @@ in the file as the changes before it left it, so where two of them set the same 
 `changes` of `plan_scaling_experiments` may not set the variable that states the walltime, which its `walltime`
 argument gives.
 
+Rose applies the optional configurations of a Rose configuration over it when it runs the suite, as in
+[Reading a configuration from its control](#reading-a-configuration-from-its-control). A change that one of them
+would undo is refused, because the experiment would not run with the value that it records. The optional
+configurations checked are those that the `opts=` setting of the file names. One of them undoes a setting that it
+writes, whether in use or ignored. It also undoes every setting of a section that it ignores. Where it writes the
+header of a section more than once, the header written last says whether it ignores the section. To make such a
+change, make it in the optional configuration instead, or remove its key from `opts=`, in the control. An `import=`
+setting undoes nothing, since Rose reads an imported setting only where the file itself has none.
+
+The keys given when the suite runs are not known when the experiments are generated. These are the keys of
+`rose suite-run -O`, and of the variables `ROSE_SUITE_OPT_CONF_KEYS` and `ROSE_APP_OPT_CONF_KEYS`, such as the
+resolution that selects the optional configuration of the UM in ACCESS-AM3. Their optional configurations are not
+checked. The optional configurations are also checked as the suite has them before the changes. This means that a
+change to `opts=`, or to an optional configuration itself, is not taken into account.
+
 A file that you change can be a symbolic link, as `rose-suite.conf` is in the suites of ACCESS-AM3. The file is read
 through the link, and the copy has the changed file in place of the link, with the permissions of the file that the
 link leads to. That file is left as it was. This means that another name for it does not see the change.
 
-A change that cannot be made is refused before anything is written, and the study takes no number for it. This is
-the case for a section that the file does not have, for a value that is not one line of text, and for a text that
-does not occur. It is also the case for a file that is not in the suite, or that is reached through a symbolic
-link to a directory, since writing it would change a file in the directory that the link leads to.
+A change that cannot be made is refused before anything is written, and the study takes no number for it. This is the
+case for a section that the file does not have, for a value that is not one line of text, for a text that does not
+occur, and for a setting that an optional configuration would undo. It is also the case for a file that is not in the
+suite, or that is reached through a symbolic link to a directory, since writing it would change a file in the directory
+that the link leads to.
 [Troubleshooting](#troubleshooting) lists the messages.
 
 ACCESS-rAM3 states the walltime of its jobs in `site/nci-gadi/suite-adds.rc`, and not in a variable of
@@ -512,6 +528,8 @@ These are the messages you may see when you generate and run the experiments of 
 | `The control suite is not in ...: there is no rose-suite.conf there. ...` | The manager has no suite to copy. Check the suite out into the directory that the message names, and try again. |
 | `... states its walltime in no variable of rose-suite.conf, ...` | The suite states its walltime in another file, as ACCESS-rAM3 does. Plan its experiments with `plan_experiments`, as in [The changes of an experiment](#the-changes-of-an-experiment). |
 | `The changes of a scaling study set <variable> in rose-suite.conf, ...` | The `changes` of `plan_scaling_experiments` set the variable that states the walltime, which its `walltime` argument gives. Remove it from the changes. |
+| `The changes to ... set ..., which its optional configuration ... writes too, or whose section it ignores. ...` | An optional configuration that the `opts=` of the file names would undo the change when Rose runs the suite. Make the change in the optional configuration instead, or remove its key from `opts=`, in the control. |
+| `There is no ..., the optional configuration of the key '...' for .... ...` | The `opts=` of a file of the control names a key whose optional configuration does not exist. Rose refuses to run the suite too. Add the file, or write the key in brackets, as `(key)`, where the file may be missing. |
 | `... has no section [...] in use, ...` | The file has no such section, or ignores it where it writes its header last. Check the name of the section in the file. |
 | `The changes to ... replace '...', which does not occur in it. ...` | The control writes the text in another way, or an earlier change has replaced it already. Copy the text from the file. |
 | `The changes set ... to ..., which is not a string. ...` | A value of a Rose configuration is given as a number. Give it as a string, as the file is to state it. |

@@ -22,6 +22,7 @@ from access.profiling.rose_configuration import (
     RoseSuiteConfiguration,
     opt_conf_paths,
     read_section,
+    refuse_import,
 )
 
 UM = RoseProcessGrid(
@@ -295,53 +296,6 @@ class TestOptConfPaths:
         ):
             opt_conf_paths(conf)
 
-    @pytest.mark.parametrize(
-        ("head", "opt"),
-        [
-            ("import=base\n", None),
-            ("!import=base\nimport=base\n", None),
-            ("opts=a\n", "import=base\n"),
-            ("opts=a\n!import=base\n", "import=base\n"),
-        ],
-        ids=["in use", "in use where written last", "set by an optional configuration", "used by one"],
-    )
-    def test_an_import_in_use_is_refused(self, tmp_path, head, opt):
-        """Rose reads the configurations it names too, which are not read here, once the optional ones are applied."""
-        conf = self.app(tmp_path, head, [] if opt is None else ["a"])
-        if opt is not None:
-            (tmp_path / "opt/rose-app-a.conf").write_text(opt)
-        source = str(conf) if opt is None else f"{conf} with {tmp_path / 'opt/rose-app-a.conf'}"
-
-        with pytest.raises(ValueError, match=rf"^{re.escape(source)} states import as base\. Rose reads the configur"):
-            opt_conf_paths(conf)
-
-    @pytest.mark.parametrize(
-        ("head", "opt"),
-        [
-            ("!import=base\n", None),
-            ("!!import=base\n", None),
-            ("import=\n", None),
-            ("import=base\n!import=base\n", None),
-            ("opts=a\nimport=base\n", "!import=base\n"),
-        ],
-        ids=["ignored", "ignored by a program", "empty", "ignored where written last", "ignored by an optional one"],
-    )
-    def test_an_import_not_in_use_is_not_refused(self, tmp_path, head, opt):
-        """Rose follows none of these."""
-        conf = self.app(tmp_path, head, [] if opt is None else ["a"])
-        if opt is not None:
-            (tmp_path / "opt/rose-app-a.conf").write_text(opt)
-
-        assert opt_conf_paths(conf) == ([] if opt is None else [tmp_path / "opt/rose-app-a.conf"])
-
-    def test_settings_of_an_optional_configuration_it_cannot_read_are_named_with_it(self, tmp_path):
-        conf = self.app(tmp_path, "opts=a\n", ["a"])
-        opt = tmp_path / "opt/rose-app-a.conf"
-        opt.write_text("=b\n")
-
-        with pytest.raises(Exception, match=rf"while reading {re.escape(str(opt))}$"):
-            opt_conf_paths(conf)
-
     def test_those_of_a_suite_are_named_after_its_file(self, tmp_path):
         """`opt/rose-suite-<key>.conf`, as Rose names them, which `read_section` then reads over the file."""
         (tmp_path / "opt").mkdir()
@@ -363,6 +317,58 @@ class TestOptConfPaths:
     def test_a_file_that_is_not_there_is_refused(self, tmp_path):
         with pytest.raises(FileNotFoundError, match="rose-app.conf"):
             opt_conf_paths(tmp_path / "rose-app.conf")
+
+
+class TestRefuseImport:
+    """A file whose `import=` is in use, with its optional configurations over it, is refused, as Rose reads what it
+    imports too."""
+
+    @pytest.mark.parametrize(
+        ("head", "opt"),
+        [
+            ("import=base\n", None),
+            ("!import=base\nimport=base\n", None),
+            ("opts=a\n", "import=base\n"),
+            ("opts=a\n!import=base\n", "import=base\n"),
+        ],
+        ids=["in use", "in use where written last", "set by an optional configuration", "used by one"],
+    )
+    def test_an_import_in_use_is_refused(self, tmp_path, head, opt):
+        """Rose reads the configurations it names too, which are not read here, once the optional ones are applied."""
+        conf = TestOptConfPaths.app(tmp_path, head, [] if opt is None else ["a"])
+        if opt is not None:
+            (tmp_path / "opt/rose-app-a.conf").write_text(opt)
+        source = str(conf) if opt is None else f"{conf} with {tmp_path / 'opt/rose-app-a.conf'}"
+
+        with pytest.raises(ValueError, match=rf"^{re.escape(source)} states import as base\. Rose reads the configur"):
+            refuse_import(conf, opt_conf_paths(conf))
+
+    @pytest.mark.parametrize(
+        ("head", "opt"),
+        [
+            ("!import=base\n", None),
+            ("!!import=base\n", None),
+            ("import=\n", None),
+            ("import=base\n!import=base\n", None),
+            ("opts=a\nimport=base\n", "!import=base\n"),
+        ],
+        ids=["ignored", "ignored by a program", "empty", "ignored where written last", "ignored by an optional one"],
+    )
+    def test_an_import_not_in_use_is_not_refused(self, tmp_path, head, opt):
+        """Rose follows none of these."""
+        conf = TestOptConfPaths.app(tmp_path, head, [] if opt is None else ["a"])
+        if opt is not None:
+            (tmp_path / "opt/rose-app-a.conf").write_text(opt)
+
+        refuse_import(conf, opt_conf_paths(conf))
+
+    def test_settings_of_an_optional_configuration_it_cannot_read_are_named_with_it(self, tmp_path):
+        conf = TestOptConfPaths.app(tmp_path, "opts=a\n", ["a"])
+        opt = tmp_path / "opt/rose-app-a.conf"
+        opt.write_text("=b\n")
+
+        with pytest.raises(Exception, match=rf"while reading {re.escape(str(opt))}$"):
+            refuse_import(conf, opt_conf_paths(conf))
 
 
 class TestRoseProcessGrid:

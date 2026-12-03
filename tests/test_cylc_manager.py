@@ -4,6 +4,7 @@
 import hashlib
 import json
 import logging
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -1190,6 +1191,167 @@ class TestRefusedBeforeANumberIsTaken:
             manager._create_experiments([plan])
 
 
+class TestChangesAnOptionalConfigurationWouldUndo:
+    """A change that an optional configuration named by the file's `opts=` would undo is refused, as Rose applies it."""
+
+    @staticmethod
+    def with_opt(directory, file, opts, text, key="hires"):
+        """Names optional configurations in the `opts=` of a file of a suite, and writes that of `key`."""
+        conf = directory / file
+        conf.write_text(f"opts={opts}\n" + conf.read_text())
+        (conf.parent / "opt").mkdir(exist_ok=True)
+        (conf.parent / f"opt/{conf.stem}-{key}.conf").write_text(text)
+
+    @pytest.mark.parametrize(
+        ("opt", "undone"),
+        [
+            ("[jinja2:suite.rc]\num_layout=4,4\n", "[jinja2:suite.rc]um_layout"),
+            ("[jinja2:suite.rc]\n!um_layout=4,4\n", "[jinja2:suite.rc]um_layout"),
+            ("[jinja2:suite.rc]\n!!um_layout=4,4\n", "[jinja2:suite.rc]um_layout"),
+            ("[!jinja2:suite.rc]\nCLOCK='PT2H'\n", "[jinja2:suite.rc]PROJECT, [jinja2:suite.rc]um_layout"),
+            (
+                "[jinja2:suite.rc]\nCLOCK='PT2H'\n[!jinja2:suite.rc]\n",
+                "[jinja2:suite.rc]PROJECT, [jinja2:suite.rc]um_layout",
+            ),
+            ("[!jinja2:suite.rc]\num_layout=4,4\n[jinja2:suite.rc]\n", "[jinja2:suite.rc]um_layout"),
+        ],
+        ids=[
+            "written in use",
+            "written ignored",
+            "written ignored by a program",
+            "its section ignored",
+            "its section ignored by the header written last",
+            "written under an ignored header before one in use",
+        ],
+    )
+    def test_a_setting_it_writes_is_refused(self, tmp_path, home, opt, undone):
+        """In use, it replaces the value written, and ignored, it leaves the suite without one.
+
+        A section written both in use and ignored is in the state of the header written last, with the settings of
+        every header.
+        """
+        manager = generating_manager(tmp_path)
+        self.with_opt(manager.work_dir / "config", "rose-suite.conf", "hires", opt)
+        changes = {"rose-suite.conf": {"jinja2:suite.rc": {"PROJECT": "'tm70'", "um_layout": "2,2"}}}
+
+        with pytest.raises(
+            ValueError,
+            match=rf"The changes to rose-suite.conf set {re.escape(undone)}, which its optional configuration "
+            r".*/config/opt/rose-suite-hires.conf writes too, or whose section it ignores\.",
+        ):
+            manager.generate(manager.plan_experiments([ConfigurationChoice(changes)]))
+
+        TestRefusedBeforeANumberIsTaken.assert_nothing_was_written(manager)
+
+    def test_every_setting_it_undoes_is_named(self, tmp_path, home):
+        manager = generating_manager(tmp_path)
+        self.with_opt(manager.work_dir / "config", "rose-suite.conf", "hires", "[!jinja2:suite.rc]\n")
+        changes = {"rose-suite.conf": {"jinja2:suite.rc": {"PROJECT": "'tm70'", "um_layout": "2,2"}}}
+
+        with pytest.raises(ValueError, match=r"set \[jinja2:suite.rc\]PROJECT, \[jinja2:suite.rc\]um_layout, which"):
+            manager.generate(manager.plan_experiments([ConfigurationChoice(changes)]))
+
+    @pytest.mark.parametrize("opt", ["root-dir=*=/scratch/a\n", "!root-dir=*=/scratch/a\n"], ids=["in use", "ignored"])
+    def test_a_setting_of_no_section(self, tmp_path, home, opt):
+        manager = generating_manager(tmp_path)
+        self.with_opt(manager.work_dir / "config", "rose-suite.conf", "hires", opt)
+        changes = {"rose-suite.conf": {"": {"root-dir": "*=/scratch/tm70"}}}
+
+        with pytest.raises(ValueError, match=r"set root-dir, which its optional configuration"):
+            manager.generate(manager.plan_experiments([ConfigurationChoice(changes)]))
+
+    def test_the_walltime_and_the_layout_of_a_scaling_study(self, tmp_path, home):
+        """Its walltime and its layout are changes too, made after the plan's."""
+        manager = generating_manager(tmp_path)
+        opt = "[jinja2:suite.rc]\nCLOCK='PT6H'\num_layout=8,8\n"
+        self.with_opt(manager.work_dir / "config", "rose-suite.conf", "hires", opt)
+
+        with pytest.raises(ValueError, match=r"set \[jinja2:suite.rc\]um_layout, \[jinja2:suite.rc\]CLOCK, which"):
+            manager.generate(
+                manager.plan_scaling_experiments([1.0], cores_per_node=4, walltime=2.0, allocations=WHOLE_BUDGET)
+            )
+
+        TestRefusedBeforeANumberIsTaken.assert_nothing_was_written(manager)
+
+    def test_a_control_option_and_another_file(self, tmp_path, home):
+        """The control options are changes too, and an app's `opts=` is applied over its rose-app.conf too."""
+        manager = generating_manager(tmp_path)
+        opt = "[namelist:prnt_param]\nltimer=.false.\n"
+        self.with_opt(manager.work_dir / "config", "app/um/rose-app.conf", "hires", opt)
+        manager.control_options = {"app/um/rose-app.conf": {"namelist:prnt_param": {"ltimer": ".true."}}}
+
+        with pytest.raises(ValueError, match=r"The changes to app/um/rose-app.conf set \[namelist:prnt_param\]ltimer"):
+            manager.generate(manager.plan_experiments([ConfigurationChoice({})]))
+
+    def test_a_file_named_by_a_link(self, tmp_path, home):
+        """As rose-suite.conf is a link to rose-suite.conf_nci_gadi in ACCESS-AM3's suites.
+
+        Rose looks for the optional configurations of the file by the name the suite gives it, beside the link, not by
+        the name of the file the link leads to.
+        """
+        manager = generating_manager(tmp_path)
+        control = manager.work_dir / "config"
+        (control / "rose-suite.conf").rename(control / "rose-suite.conf_nci_gadi")
+        (control / "rose-suite.conf").symlink_to("rose-suite.conf_nci_gadi")
+        self.with_opt(control, "rose-suite.conf", "hires", "[jinja2:suite.rc]\num_layout=8,8\n")
+
+        with pytest.raises(ValueError, match=r"which its optional configuration .*/config/opt/rose-suite-hires.conf"):
+            manager.generate(
+                manager.plan_scaling_experiments([1.0], cores_per_node=4, walltime=2.0, allocations=WHOLE_BUDGET)
+            )
+
+    @pytest.mark.parametrize(
+        ("opts", "opt"),
+        [
+            ("hires", "[jinja2:suite.rc]\nCLOCK='PT6H'\n"),
+            ("hires", "[env]\num_layout=4,4\n"),
+            ("hires", "um_layout=4,4\n"),
+            ("", "[jinja2:suite.rc]\num_layout=4,4\n"),
+            ("(lores)", "[jinja2:suite.rc]\num_layout=4,4\n"),
+            ("hires", "[!jinja2:suite.rc]\n[jinja2:suite.rc]\nCLOCK='PT6H'\n"),
+        ],
+        ids=[
+            "another setting",
+            "the setting of another section",
+            "a setting of no section",
+            "one opts= does not name",
+            "a key in brackets without its file",
+            "a section ignored by a header before one in use",
+        ],
+    )
+    def test_what_it_does_not_undo_is_written(self, tmp_path, home, opts, opt):
+        manager = generating_manager(tmp_path)
+        self.with_opt(manager.work_dir / "config", "rose-suite.conf", opts, opt)
+        changes = {"rose-suite.conf": {"jinja2:suite.rc": {"um_layout": "2,2"}}}
+
+        manager.generate(manager.plan_experiments([ConfigurationChoice(changes)]))
+
+        suite = manager.experiments["exp-0001"].path
+        assert read_section(suite / "rose-suite.conf", "jinja2:suite.rc")["um_layout"] == "2,2"
+
+    def test_each_optional_configuration_it_names(self, tmp_path, home):
+        manager = generating_manager(tmp_path)
+        control = manager.work_dir / "config"
+        self.with_opt(control, "rose-suite.conf", "lores hires", "[jinja2:suite.rc]\nCLOCK='PT6H'\n", key="lores")
+        (control / "opt/rose-suite-hires.conf").write_text("[jinja2:suite.rc]\num_layout=4,4\n")
+        changes = {"rose-suite.conf": {"jinja2:suite.rc": {"um_layout": "2,2"}}}
+
+        with pytest.raises(ValueError, match=r"which its optional configuration .*/config/opt/rose-suite-hires.conf"):
+            manager.generate(manager.plan_experiments([ConfigurationChoice(changes)]))
+
+    def test_a_key_of_opts_without_its_file_is_refused(self, tmp_path, home):
+        """Rose refuses to run the suite too."""
+        manager = generating_manager(tmp_path)
+        conf = manager.work_dir / "config/rose-suite.conf"
+        conf.write_text("opts=hires\n" + conf.read_text())
+        changes = {"rose-suite.conf": {"jinja2:suite.rc": {"um_layout": "2,2"}}}
+
+        with pytest.raises(FileNotFoundError, match=r"There is no .*/config/opt/rose-suite-hires.conf"):
+            manager.generate(manager.plan_experiments([ConfigurationChoice(changes)]))
+
+        TestRefusedBeforeANumberIsTaken.assert_nothing_was_written(manager)
+
+
 class TestRegeneratingSuites:
     """A failed suite generated again has the correction written into its copy."""
 
@@ -1241,6 +1403,24 @@ class TestRegeneratingSuites:
         suite = manager.experiments["exp-0001"].path
         assert read_section(suite / "rose-suite.conf", "jinja2:suite.rc")["PROJECT"] == "'tm70'"
         assert "-l walltime = 36000\n" in (suite / "site/gadi.rc").read_text(), "not 360000"
+
+    def test_the_optional_configurations_of_the_copy_are_those_checked(self, tmp_path, home):
+        """As its rose-suite.conf is edited in the copy, where Rose applies them over it."""
+        manager, options = self.failed_study(tmp_path)
+        suite = manager.experiments["exp-0001"].path
+        TestChangesAnOptionalConfigurationWouldUndo.with_opt(
+            suite, "rose-suite.conf", "hires", "[jinja2:suite.rc]\nCLOCK='PT6H'\n"
+        )
+
+        manager.control_options = options
+        with pytest.raises(
+            ValueError, match=r"set \[jinja2:suite.rc\]CLOCK, which .*/exp-0001/[^/]+/opt/rose-suite-hires.conf writes"
+        ):
+            manager.generate(
+                manager.plan_scaling_experiments(
+                    [1.0], cores_per_node=4, walltime=3.0, allocations=WHOLE_BUDGET, regenerate_failed=True
+                )
+            )
 
 
 class TestDeletingThroughALink:

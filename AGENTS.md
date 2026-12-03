@@ -89,7 +89,7 @@ src/access/profiling/
                         FixedRanksConstraint, payu_model_stdout
   payu_manager.py       PayuManager: experiment-generator, experiment-runner and Payu's job files
   rose_configuration.py RoseSuiteConfiguration, RoseComponent, RoseProcessGrid, RoseRanks, read_section,
-                        opt_conf_paths
+                        opt_conf_paths, refuse_import
   cylc_manager.py       CylcRoseManager: copies of the control suite, rose suite-run and the Cylc suite database
 
   ── models/: the ACCESS models, as data ──
@@ -289,9 +289,12 @@ guide with the change.
   (`_checked`) for `_create_experiments` to write, since a large `.conf` takes seconds to read. A `.conf` file is edited
   with `RoseConfParser` (`{section: {key: value}}`, `""` for no section, an ignored setting enabled where it stands, and
   one written more than once set where it is written last, with `RoseConfig.enable`), any other by text replacement,
-  refused where the text does not occur. A regenerated experiment's `.conf` files are edited in its copy, so that a
-  correction made there by hand survives, and its other files are taken from the control again, since replacing a text
-  twice can apply it twice. A plan's walltime goes into the application's `walltime_variable`, and is refused where
+  refused where the text does not occur. A `.conf` change that an optional configuration named by the file's `opts=`
+  would undo, writing the setting in any state or ignoring its section, is refused too (`_refuse_undone`), since Rose
+  applies it over the file and the experiment would not run as recorded. `import=` undoes nothing, since Rose reads what
+  it imports only where the file has no setting. A regenerated experiment's `.conf` files are edited in its copy, so
+  that a correction made there by hand survives, and its other files are taken from the control again, since replacing a
+  text twice can apply it twice. A plan's walltime goes into the application's `walltime_variable`, and is refused where
   there is none, or where the plan's changes set that variable.
 - **No status is stored.** A new manager finds the experiments of `work_dir` again from their records, as NEW, or
   DONE where the record says `complete`, and the tarballs in `archive_dir`, as ARCHIVED, an archive replacing the
@@ -439,7 +442,7 @@ guide with the change.
   and then that which `EXPT_HORIZ_ATM` in `rose-suite.conf` selects (N512e states its grid there), read over it in
   the order Rose applies them (`opt_conf_paths`, and `read_section`'s `opt_paths`). `EXPT_HORIZ_ATM` is read with
   the optional configurations of `rose-suite.conf`'s own `opts=`. Either file is refused where its `import=` is in
-  use (`opt_conf_paths`), since what it imports is not read. It reproduces the preset of the same control (the OM3
+  use (`refuse_import`), since what it imports is not read. It reproduces the preset of the same control (the OM3
   readers after the blocks `replace`), which the tests check, wherever the control states its grid. An ACCESS-OM2
   control whose CICE5 is compiled for its grid (the `-4.1` and `_bgc` releases) states none, and nothing is read out
   of the executable's name or the paths of the inputs, so `OM2Configuration.from_control` reads it as a configuration
