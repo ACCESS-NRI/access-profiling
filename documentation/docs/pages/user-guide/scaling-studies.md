@@ -139,6 +139,76 @@ print(efficiency.sel(region="Total runtime"))
 
 This prints the parallel efficiency of MOM5's total runtime at every number of CPUs.
 
+## Cost and model years per day
+
+How much does each size cost, and how much does it simulate in a day? NCI charges a job on Gadi in service units
+(SU), and the speed of a climate model is usually given in model years per day. The method
+[`with_cost`][access.profiling.results.ProfilingResults.with_cost] computes both, for every region, from its `tmax`.
+It needs the queue the jobs ran in, which sets the charge rate. The jobs of our example ran on nodes of 104 cores,
+which are those of the `normalsr` queue:
+
+```python
+from access.profiling.metrics import model_years_per_day, service_units, service_units_per_model_year
+
+costed = best.with_cost(queue="normalsr")
+```
+
+`costed` holds new results, in which every log with `tmax` has three more metrics:
+
+| Metric | Units | What it is |
+|---|---|---|
+| `service_units` | SU | What NCI charges for the time in the region: $n \cdot t_h \cdot r$ |
+| `service_units_per_model_year` | SU / year | That cost, divided by the model years one run simulates: $n \cdot t_h \cdot r / y$ |
+| `model_years_per_day` | year / day | The model years one run simulates, divided by the time in the region: $y / t_d$ |
+
+Here $n$ is the number of CPUs of the job, $t_h$ and $t_d$ are the `tmax` of the region in hours and in days, and $r$
+is the charge rate of the queue, in SU per CPU-hour. $y$ is the number of model years one run simulates. The rates
+are those of NCI's [Queue Limits](https://opus.nci.org.au/spaces/Help/pages/236881198/Queue+Limits) page, kept in
+[`GADI_CHARGE_RATES`][access.profiling.nci.GADI_CHARGE_RATES]. A queue that is not there, such as a GPU queue, is
+refused.
+
+You read the new metrics like any other, by passing them as `metric`. For example, this prints the cost of the whole
+model for each number of CPUs:
+
+```python
+print(costed.table(regions[0], "ncpus", metric=service_units))
+```
+
+The table holds the SU of each number of CPUs, and names its units in `attrs["units"]`. This plots the model years
+per day against the number of CPUs:
+
+```python
+ax = costed.plot_metric(regions[0], "ncpus", metric=model_years_per_day)
+```
+
+Which region should you use? The cost of a region is what the job would cost if it took only that time. NCI charges
+for the walltime of the whole job, so the cost of the job is that of a region spanning it. For a Payu model, this is
+`Region("payu", "payu_total_duration_seconds")`, which includes setting up the run and archiving it. The time the
+model itself ran, `payu_model_run_duration_seconds`, gives the cost of running the model alone.
+
+The model years of a run are read from the configuration of each experiment when it is parsed.
+[ACCESS models](../access/index.md) says which setting each model states them in. Years and months are counted
+exactly. A run length in days is counted only in a calendar whose years all have the same length, such as one
+without leap years. In a calendar with leap years, how many years a number of days makes depends on the dates, so
+`with_cost` refuses such an experiment and names it. A study can then give its runs a length in months or years
+instead.
+
+A larger number of model years per day is better, unlike a time or a cost. The selections and the plots that keep
+the best of several experiments therefore keep the largest. For example, this keeps the experiment of each number of
+CPUs that simulates the most model years per day:
+
+```python
+fastest = results.with_cost(queue="normalsr").select_best_experiments(by=regions[0], metric=model_years_per_day)
+```
+
+Like the other readers, `with_cost` refuses data with a `run` dimension, so reduce the runs first, as
+[Repeated runs](analysing-data.md#repeated-runs) explains. `aggregate_runs("min")` keeps the smallest time of each
+region, which gives the smallest cost and the most model years per day.
+
+NCI charges a job for the larger of two numbers: its CPUs, and the memory it asked for divided by the memory that
+each CPU of the queue comes with. The package counts only the CPUs. A job that asked for more memory than its CPUs
+come with therefore costs more than `with_cost` says.
+
 ## Rose suites
 
 The scaling plot works in the same way for [Cylc Rose suites](../access/cylc-rose-suites.md). Their numbers of

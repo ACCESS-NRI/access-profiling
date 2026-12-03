@@ -6,7 +6,8 @@
 `ProfilingManager.parse_profiling_data` returns a `ProfilingResults`: what the logs of every finished experiment hold,
 with what tells each experiment from the others, its labels, its layout and the CPUs its job occupied. They are read
 when the experiment is parsed, while its directory is open, so that nothing is extracted from an archive again, and
-the results need no manager to be read.
+the results need no manager to be read. So are the model years one run simulates, from which `with_cost` computes,
+with the CPUs, what each region costs and how many model years it simulates per day.
 
 The plots return the axes they drew on, and show nothing themselves: a notebook shows the figure at the end of the
 cell, and the axes are what a notebook customises, as `ax.set(yscale="log")` does. A plot given axes draws on them.
@@ -37,10 +38,18 @@ import pandas as pd
 import xarray as xr
 from access.config import ComponentLayout
 from matplotlib.axes import Axes
+from pint import Unit
 
 from access.profiling.application import Application
 from access.profiling.experiment import BUILT_IN_COORDINATES, ExperimentCoordinate, component_cores
-from access.profiling.metrics import ProfilingMetric, tmax
+from access.profiling.metrics import (
+    ProfilingMetric,
+    model_years_per_day,
+    service_units,
+    service_units_per_model_year,
+    tmax,
+)
+from access.profiling.nci import GADI_CHARGE_RATES
 from access.profiling.plotting_utils import plot_bar_metrics, plot_line_metrics
 from access.profiling.scaling import plot_component_scaling, plot_scaling_metrics
 
@@ -246,6 +255,9 @@ class ParsedExperiment:
         layout_error (str | None): Why the layout could not be read, where reading it failed. None (the default)
             where it did not, including for a layout its files do not state.
         ncpus_error (str | None): Why the number of CPUs could not be read, where reading it failed.
+        model_years (float | None): The model years each run of the experiment simulates, or None where they cannot
+            be told: where the application states no run length, or where reading it failed.
+        model_years_error (str | None): Why the model years could not be read, where reading them failed.
 
     Raises:
         ValueError: If a label is named as one of the `BUILT_IN_COORDINATES`.
@@ -257,6 +269,8 @@ class ParsedExperiment:
     ncpus: int | None = None
     layout_error: str | None = None
     ncpus_error: str | None = None
+    model_years: float | None = None
+    model_years_error: str | None = None
 
     def __post_init__(self) -> None:
         reserved = sorted(set(self.labels) & set(BUILT_IN_COORDINATES))
@@ -278,6 +292,8 @@ class ParsedExperiment:
             self.ncpus,
             self.layout_error,
             self.ncpus_error,
+            self.model_years,
+            self.model_years_error,
         )
 
 
@@ -356,6 +372,8 @@ class ProfilingResults:
                     experiment.ncpus,
                     experiment.layout_error,
                     experiment.ncpus_error,
+                    experiment.model_years,
+                    experiment.model_years_error,
                 )
                 for name, experiment in self.experiments.items()
             },
@@ -641,8 +659,9 @@ class ProfilingResults:
         Scaling studies often contain several experiments that use the same number of CPUs, for instance different
         domain decomposition layouts of the same total core count. Plotting all of them produces duplicated ncpus
         coordinates and meaningless speedup and efficiency curves. This method keeps a single experiment for each
-        number of CPUs: the one with the smallest value of the metric in the region. Smaller is always better, and a
-        NaN value ranks after every number.
+        number of CPUs: the one with the best value of the metric in the region. That is the smallest, but for a
+        metric whose `larger_is_better`, such as `model_years_per_day`, where it is the largest. A NaN value ranks
+        after every number.
 
         Experiments are grouped by the number of CPUs they occupied, which is what parse_ncpus reports, so two
         layouts that fill the same compute nodes compete with each other even when they hand different numbers of
@@ -660,7 +679,8 @@ class ProfilingResults:
             per (ExperimentCoordinate | str | Sequence[ExperimentCoordinate | str]): What the experiments are
                 grouped by: one coordinate or several. "ncpus" (the default) keeps one experiment for each number of
                 CPUs.
-            metric (ProfilingMetric): Metric used to rank experiments. The smallest value wins. Defaults to tmax.
+            metric (ProfilingMetric): Metric used to rank experiments. The smallest value wins, or the largest where
+                the metric's `larger_is_better`. Defaults to tmax.
 
         Returns:
             ProfilingResults: The best experiment of each group, in the order these results hold them.
@@ -675,6 +695,8 @@ class ProfilingResults:
         coordinates = [per] if isinstance(per, str | ExperimentCoordinate) else list(per)
         exp_names = self._names()
         ranking = self._region_data(_region_list(by), exp_names, metric)
+        # The largest value of a metric for which larger is better is the smallest of its negation.
+        sign = -1 if metric.larger_is_better else 1
 
         best: dict[tuple, tuple[str, float]] = {}
         for exp_name, ds in ranking.items():
@@ -685,7 +707,11 @@ class ProfilingResults:
             incumbent = best.get(key)
             # A NaN, which a region missing from the run select_best_run kept gives, ranks after every number, as
             # plot_metric passes over it.
-            if incumbent is None or value < incumbent[1] or (math.isnan(incumbent[1]) and not math.isnan(value)):
+            if (
+                incumbent is None
+                or sign * value < sign * incumbent[1]
+                or (math.isnan(incumbent[1]) and not math.isnan(value))
+            ):
                 best[key] = (exp_name, value)
             elif value == incumbent[1]:
                 where = ", ".join(
@@ -703,8 +729,8 @@ class ProfilingResults:
         """Returns results keeping only the best performing run of each experiment.
 
         Configurations that can be run several times produce profiling data with a 'run' dimension. This method
-        keeps a single run per experiment: the one with the smallest value of the metric in the region. Smaller is
-        always better.
+        keeps a single run per experiment: the one with the best value of the metric in the region. That is the
+        smallest, but for a metric whose `larger_is_better`, where it is the largest.
 
         The chosen run is selected in *every* log of the experiment, so the result always describes a single
         run that actually took place, and never mixes measurements taken during different runs. A log that only one
@@ -716,7 +742,8 @@ class ProfilingResults:
 
         Args:
             by (Region): The region the runs are ranked by.
-            metric (ProfilingMetric): Metric used to rank runs. The smallest value wins. Defaults to tmax.
+            metric (ProfilingMetric): Metric used to rank runs. The smallest value wins, or the largest where the
+                metric's `larger_is_better`. Defaults to tmax.
 
         Returns:
             ProfilingResults: The results of the best run of each experiment.
@@ -742,7 +769,8 @@ class ProfilingResults:
                 data[exp_name] = {name: ds.copy(deep=True) for name, ds in logs.items()}
                 continue
             values = ranking[exp_name][metric].isel(region=0).pint.dequantify()
-            run = int(values.run.values[int(values.argmin("run"))])
+            best = values.argmax("run") if metric.larger_is_better else values.argmin("run")
+            run = int(values.run.values[int(best)])
             logger.info(f"Keeping run {run} of experiment '{exp_name}'.")
             # A log without runs may be of another run than the one chosen, so it is left out.
             data[exp_name] = {
@@ -793,10 +821,10 @@ class ProfilingResults:
         of one experiment are compared with each other: a table with a row for each run, or a bar chart with a bar
         for each of a few runs picked with select_experiments("run", ...).
 
-        The experiment made of a run is named "<experiment> run <run>", and keeps the labels, the layout and the CPUs
-        of the experiment it is a run of. A log that only one of the runs produced has no 'run' dimension, so there
-        is no telling which run it is of: it is left out of every one of them. An experiment that ran once is kept
-        as it is, without a label "run". The results this is called on are left as they were.
+        The experiment made of a run is named "<experiment> run <run>", and keeps the labels, the layout, the CPUs and
+        the model years of the experiment it is a run of. A log that only one of the runs produced has no 'run'
+        dimension, so there is no telling which run it is of: it is left out of every one of them. An experiment that
+        ran once is kept as it is, without a label "run". The results this is called on are left as they were.
 
         Returns:
             ProfilingResults: The results of every run.
@@ -831,8 +859,87 @@ class ProfilingResults:
                     experiment.ncpus,
                     experiment.layout_error,
                     experiment.ncpus_error,
+                    experiment.model_years,
+                    experiment.model_years_error,
                 )
         return ProfilingResults(self.application, experiments, self.skipped)
+
+    def with_cost(self, queue: str) -> "ProfilingResults":
+        """Returns results adding what each region costs on NCI's Gadi, and how many model years it simulates per day.
+
+        Three metrics are computed from `tmax` and added beside it, for every region of every log that has it:
+
+        - `service_units`: what NCI charges for the time in the region, in its service units (SU). That is the CPUs
+          of the job, times the hours, times the charge rate of the queue.
+        - `service_units_per_model_year`: that cost, divided by the model years one run of the experiment simulates.
+        - `model_years_per_day`: the model years one run simulates, divided by the time in the region in days. A
+          larger value is better, so the selections and the plots that keep the best of several experiments keep
+          the largest.
+
+        NCI charges for the walltime the whole job used. A region that spans the job, such as Payu's
+        `payu_total_duration_seconds` in the log "payu", therefore gives what the job cost, and a region that spans
+        less gives what that part of the run would cost on its own. The model years are read from the experiment's
+        configuration when it is parsed: those of one Payu run, or of one cycle of a Rose suite, whose task logs
+        each record one cycle. A region spanning several cycles, as the Cylc suite log's `pipeline_elapsed_time`
+        does, is therefore right only for a run of one cycle.
+
+        NCI charges a job for the larger of its CPUs and the memory it asked for, counted in the memory that each
+        CPU of the queue comes with. Only the CPUs are counted here, so a job that asked for more memory than its
+        CPUs come with cost more than this says.
+
+        An experiment whose application states no run length, as ACCESS-rAM3 and ACCESS-CM3 state none, is given
+        its service units only, with a warning. A log without `tmax` is kept as it is. The datasets are deep copies,
+        and the results this is called on are left as they were.
+
+        Args:
+            queue (str): The Gadi queue the jobs ran in, which sets the charge rate, such as "normal" or "normalsr":
+                one of the keys of `GADI_CHARGE_RATES` in `access.profiling.nci`.
+
+        Returns:
+            ProfilingResults: The results, with the three metrics added.
+
+        Raises:
+            ValueError: If the queue is not one of `GADI_CHARGE_RATES`, if these results hold no experiments, if their
+                profiling data still has a 'run' dimension, or if the number of CPUs or the model years of an
+                experiment could not be read.
+        """
+        if queue not in GADI_CHARGE_RATES:
+            raise ValueError(
+                f"There is no charge rate for the queue {queue!r}. The queues of Gadi with one are "
+                f"{list(GADI_CHARGE_RATES)}."
+            )
+        charge = GADI_CHARGE_RATES[queue] * Unit("SU / hour")
+        exp_names = self._names()
+
+        data = {}
+        no_run_length = []
+        for exp_name in exp_names:
+            experiment = self.experiments[exp_name]
+            ncpus = self._ncpus(exp_name)
+            if experiment.model_years_error is not None:
+                raise ValueError(
+                    f"The model years of experiment '{exp_name}' could not be read: {experiment.model_years_error}"
+                )
+            if experiment.model_years is None:
+                no_run_length.append(exp_name)
+            data[exp_name] = {}
+            for log, ds in experiment.data.items():
+                ds = ds.copy(deep=True)
+                if tmax in ds:
+                    ds[service_units] = (ds[tmax] * ncpus * charge).pint.to(service_units.units)
+                    if experiment.model_years is not None:
+                        years = experiment.model_years * Unit("year")
+                        ds[service_units_per_model_year] = (ds[service_units] / years).pint.to(
+                            service_units_per_model_year.units
+                        )
+                        ds[model_years_per_day] = (years / ds[tmax]).pint.to(model_years_per_day.units)
+                data[exp_name][log] = ds
+        if no_run_length:
+            logger.warning(
+                f"{self.application.name!r} reads no run length from experiments {no_run_length}, so they are given "
+                f"no {service_units_per_model_year} and no {model_years_per_day}."
+            )
+        return self._with_data(data)
 
     def plot_scaling_data(
         self,
@@ -1193,7 +1300,8 @@ class ProfilingResults:
         region by region, so with several regions of one component the point at that core count may take its
         value for one region from one run and for another from another: each curve answers how fast its
         own region went on that many cores, and deciding a single winning run would mean picking a region
-        to decide it by.
+        to decide it by. The fastest is the smallest value of the metric, or the largest where the metric's
+        `larger_is_better`.
 
         Args:
             regions (Region | Sequence[Region]): Regions to plot, and what to read each of them against.
@@ -1233,7 +1341,8 @@ class ProfilingResults:
             data = [
                 ds.sel(region=labels).expand_dims({"ncpus": [cores[exp_name]]}) for exp_name, ds in selected.items()
             ]
-            scaling_data.append(xr.concat(data, dim="ncpus", join="outer").groupby("ncpus").min())
+            grouped = xr.concat(data, dim="ncpus", join="outer").groupby("ncpus")
+            scaling_data.append(grouped.max() if metric.larger_is_better else grouped.min())
 
         return plot_component_scaling(scaling_data, metric, xlabel=xlabel, ylabel=ylabel, ax=ax)
 
@@ -1426,8 +1535,9 @@ class ProfilingResults:
 
         Where several experiments share both the value of `x` and the value of `series`, the fastest of them is
         what is plotted, and they are reported at INFO. The fastest is taken region by region, as
-        plot_component_scaling_data takes it, passing over an experiment with no value for the region (NaN). Each
-        region's `component` is ignored here.
+        plot_component_scaling_data takes it, passing over an experiment with no value for the region (NaN). It is
+        the smallest value of the metric, or the largest where the metric's `larger_is_better`. Each region's
+        `component` is ignored here.
 
         Args:
             regions (Region | Sequence[Region]): Regions to plot.
@@ -1460,6 +1570,7 @@ class ProfilingResults:
             _refuse_values_besides_regions(metric, ds[metric].dims, "a line has points")
         points = self._points(exp_names, x, series)
 
+        best_of = max if metric.larger_is_better else min
         lines = []
         # By position rather than by label, as plot_bar_chart reads the regions.
         for index, region in enumerate(listed):
@@ -1472,11 +1583,11 @@ class ProfilingResults:
                     line_label += f", {_coordinate_name(series)} {key}"
                 x_values = sorted(along_x)
                 # NaN, a region an experiment has no value for, is passed over as the xarray reduction of
-                # plot_component_scaling_data passes over it. Python's min() keeps it or not by where it is.
+                # plot_component_scaling_data passes over it. Python's min() and max() keep it or not by where it is.
                 fastest = []
                 for x_value in x_values:
                     measured = [values[name] for name in along_x[x_value] if not math.isnan(values[name])]
-                    fastest.append(min(measured, default=math.nan))
+                    fastest.append(best_of(measured, default=math.nan))
                 lines.append((line_label, x_values, fastest))
 
         return plot_line_metrics(

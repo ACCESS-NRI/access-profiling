@@ -96,11 +96,20 @@ class MockApplication(Application):
         layouts (dict[str, ComponentLayout]): What parse_layout reports, keyed by the name of the directory
             it is asked about. Anything absent reports None, meaning the layout could not be told.
         log_components (dict[str, str]): The component each log belongs to, keyed by log name.
+        model_years (dict[str, float | Exception]): What parse_model_years reports, keyed by the name of the
+            directory it is asked about, an exception being raised. Anything absent reports None, meaning the
+            application states no run length.
     """
 
-    def __init__(self, layouts: dict[str, ComponentLayout] | None = None, log_components: dict[str, str] | None = None):
+    def __init__(
+        self,
+        layouts: dict[str, ComponentLayout] | None = None,
+        log_components: dict[str, str] | None = None,
+        model_years: dict[str, float | Exception] | None = None,
+    ):
         self.layouts = layouts if layouts is not None else {}
         self.log_components = log_components if log_components is not None else {}
+        self.model_years = model_years if model_years is not None else {}
         self.parse_layout_calls: list[Path] = []
 
     name = "mock"
@@ -126,6 +135,12 @@ class MockApplication(Application):
     def parse_layout(self, output_dir):
         self.parse_layout_calls.append(output_dir)
         return self.layouts.get(output_dir.name)
+
+    def parse_model_years(self, output_dir):
+        years = self.model_years.get(output_dir.name)
+        if isinstance(years, Exception):
+            raise years
+        return years
 
 
 def leaf_layout(name: str, n_cores: int) -> ComponentLayout:
