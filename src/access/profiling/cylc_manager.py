@@ -598,8 +598,9 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
 
         The experiment is named after the rose, and gets a record in its directory, from which a manager built
         later finds it again. Where that directory or the working directory cannot be written, as a colleague's may
-        not be, the experiment is added in this session only, with a warning, and a manager built later does not find
-        it again.
+        not be, the experiment is added in this session only, with a warning. It is then added again in each session
+        until it is archived, since adding an archived experiment again replaces it, in that session, with the suite in
+        the working directory. Any other error writing the study, such as a full disk, is raised.
 
         The experiment takes the status the suite database in its run directory records, as parse_status reads
         it: DONE once every task has succeeded, FAILED once one has not, and RUNNING while some are still going. A

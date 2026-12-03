@@ -20,6 +20,7 @@ write leaves the file as it was.
 
 import copy
 import dataclasses
+import errno
 import itertools
 import json
 import logging
@@ -103,6 +104,21 @@ def _write_whole(path: Path, text: str) -> None:
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
+
+
+def _cannot_write(error: OSError) -> bool:
+    """Returns whether an error says that the study cannot be written at all, as a colleague's may not be.
+
+    Only then do the calls that add and forget experiments go on for the session only. Any other error, such as a full
+    disk or an exceeded quota, is one to fix in a study that can be written, and is raised.
+
+    Args:
+        error (OSError): What a write to the study raised.
+
+    Returns:
+        bool: True for a permission denied and for a read-only file system.
+    """
+    return isinstance(error, PermissionError) or error.errno == errno.EROFS
 
 
 def _merge_changes(
@@ -538,8 +554,9 @@ class ProfilingManager(ABC, Generic[AppT]):
     def _add_experiment(self, name: str, experiment: ProfilingExperiment, call: str) -> None:
         """Holds an experiment that a call added, and writes the call to the history and the experiment's record.
 
-        Where either cannot be written, as in a colleague's study, the experiment is held in this session only, with
-        a warning, and a manager built later does not find it again.
+        Where the study cannot be written, as a colleague's may not be, the experiment is held in this session only,
+        with a warning that says whether a manager built later finds it, from a record or an archive it already had.
+        Any other error is raised, with the experiment held.
 
         Args:
             name (str): Name of the experiment.
@@ -547,16 +564,34 @@ class ProfilingManager(ABC, Generic[AppT]):
             call (str): The method that added it, as the history names it.
         """
         self.experiments[name] = experiment
-        # The history first: where it cannot be written, no record is either, so that whichever write fails, a
-        # manager built later does not find the experiment, as the warning says.
+        # The history first: where it cannot be written, no record is either, so that a record already on disk is
+        # left as it was whichever write fails, and the warning can say what a manager built later finds.
         try:
             self._log(call, [name])
             self._write_record(name)
         except OSError as error:
+            if not _cannot_write(error):
+                raise
+            later = (
+                "a manager built later finds it as it was recorded before"
+                if self._found_later(name)
+                else "a manager built later does not find it, so add it again in each session until you archive it"
+            )
             logger.warning(
                 f"Could not update the working directory '{self.work_dir}' ({error}), so experiment '{name}' is "
-                "added in this session only: a manager built later does not find it, so add it again in each session."
+                f"added in this session only: {later}."
             )
+
+    def _found_later(self, name: str) -> bool:
+        """Returns whether a manager built later finds an experiment, from its record or from its archive.
+
+        Args:
+            name (str): Name of the experiment.
+
+        Returns:
+            bool: True where its record is in the working directory or its archive in the archive directory.
+        """
+        return (self.work_dir / name / RECORD_FILENAME).is_file() or (self.archive_dir / f"{name}.tar.gz").is_file()
 
     def _last_number(self) -> int:
         """Returns the highest number given to an experiment of this study so far.
@@ -1389,7 +1424,9 @@ class ProfilingManager(ABC, Generic[AppT]):
 
         The experiment keeps the name it is given, and gets a record in `<work_dir>/<name>`, from which a manager
         built later finds it again. Where the working directory cannot be written, as a colleague's study may not be,
-        the experiment is added in this session only, with a warning, and a manager built later does not find it again.
+        the experiment is added in this session only, with a warning. It is then added again in each session until it
+        is archived, since adding an archived experiment again replaces it, in that session, with the one in the
+        working directory. Any other error writing the study, such as a full disk, is raised.
 
         Args:
             name (str): Name of the experiment: the name of a single directory, other than one of the form
@@ -1426,21 +1463,33 @@ class ProfilingManager(ABC, Generic[AppT]):
         deletes the files.
 
         Where the working directory cannot be written, as a colleague's study may not be, the experiment is
-        forgotten in this session only, with a warning.
+        forgotten in this session only, with a warning that says whether a manager built later finds it again. Any
+        other error writing the study, such as a full disk, is raised, with the experiment still held.
 
         Args:
             name (str): Name of the experiment to forget.
         """
         if name in self.experiments:
-            # The working directory first, so that the experiment is still held if writing it fails part way.
+            # The working directory first, so that the experiment is still held if writing it fails part way, and the
+            # history before the record, so that whichever write fails, the record is still there for the warning to
+            # say that a manager built later finds the experiment again.
             try:
-                self._remove_record(name)
                 self._log("forget_experiment", [name])
+                self._remove_record(name)
             except OSError as error:
-                logger.warning(
-                    f"Could not update the working directory '{self.work_dir}' ({error}), so experiment '{name}' is "
-                    "forgotten in this session only: a manager built later finds it again."
-                )
+                if not _cannot_write(error):
+                    raise
+                if self._found_later(name):
+                    logger.warning(
+                        f"Could not update the working directory '{self.work_dir}' ({error}), so experiment '{name}' "
+                        "is forgotten in this session only: a manager built later finds it again."
+                    )
+                else:
+                    logger.warning(
+                        f"Could not update the working directory '{self.work_dir}' ({error}), so the history does not "
+                        f"say that experiment '{name}' was forgotten. A manager built later does not find it, since it "
+                        "has neither a record nor an archive."
+                    )
             del self.experiments[name]
         else:
             logger.warning(f"Experiment '{name}' not found; cannot forget it.")

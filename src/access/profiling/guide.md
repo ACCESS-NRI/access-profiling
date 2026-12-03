@@ -184,7 +184,9 @@ and the plan then counts the experiments that the study already has. Generating 
 and running the experiments again submits only those that have not run. The table that each of them returns says why
 it skipped the others. Parsing, and the tables and plots after it, can be run again whenever more runs have finished.
 Where the working directory cannot be written, such as a colleague's, an experiment that the notebook adds is held for
-one session only, so a new session runs the cell that adds it again too.
+one session only, so a new session runs the cell that adds it again too. Once the experiment is archived into an
+archive directory of your own, that cell is left out, since adding an archived experiment again replaces it with the
+one in the working directory.
 
 ## Cells that act on the study
 

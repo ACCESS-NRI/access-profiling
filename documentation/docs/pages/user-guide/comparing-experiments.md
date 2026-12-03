@@ -68,7 +68,9 @@ the directories of your own experiments. A relative path starts from the working
 experiment must be inside the working directory, and a symbolic link to an experiment somewhere else is not
 accepted. So choose a working directory that contains all the experiments you want to compare. You do not need
 to be able to write to it. On a working directory that you cannot write to, such as a colleague's, the manager adds
-the experiments in this session only, with a warning. You then add them again in each session.
+the experiments in this session only, with a warning. You then add them again in each session, until you archive
+them, as described below. After that, stop adding them, since adding an archived experiment again replaces it with
+the one in the working directory.
 
 The manager assumes that a registered experiment has finished. Note, however, that `parse_profiling_data` checks
 this again. If the latest run of an experiment failed or is still running, the experiment is skipped, with a
