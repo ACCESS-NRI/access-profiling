@@ -501,7 +501,7 @@ class TestAddedVersions:
         """In the order of the runs, since the run log commits the configuration again before each of them."""
         release = manager.work_dir / "release"
         write_job_file(release, 1, self.job_info("8c1e2f0", payu_version="1.1.7"))
-        write_job_file(release, 0, self.job_info("1f0c3a9"))
+        write_job_file(release, 0, self.job_info("1f0c3a9"), job_id="20260924120000")
 
         assert self.engine_of_added(manager) == {
             "runs": [

@@ -59,9 +59,16 @@ def _suite_version(text: str) -> dict:
 
     Rose writes the suite's directory on the first line. It then runs `svn info`, `svn status` and `svn diff` in that
     directory, and then `git describe`, `git status` and `git diff`. It writes what a command printed only where it
-    printed something, and stops at the first command of a version control system that fails. A diff is therefore
-    written only where the suite had uncommitted changes. Nothing of git is written for a repository without a tag,
-    since `git describe` fails there.
+    printed something, and stops at the first command of a version control system that fails. Nothing of git is
+    written for a repository without an annotated tag, since `git describe` fails there.
+
+    A diff shows only the changes to files under version control that are not staged, so whether the suite had
+    uncommitted changes is read from the status instead. `svn status` prints only where a file differs from the
+    revision or is not under version control, but it also lists the externals of a working copy. `git status` says
+    `nothing to commit` only where nothing is staged, changed or untracked, in English, which Rose asks for with
+    `LANG=C`. A suite is therefore taken to have uncommitted changes wherever its status does not show it clean, so
+    that a change is never missed. This includes a working copy with externals, a `git status` in another language,
+    and one in the short format that `status.short` asks for, which prints nothing for a clean suite.
 
     Args:
         text (str): What the file holds.
@@ -81,10 +88,13 @@ def _suite_version(text: str) -> dict:
         record.update(
             url=info.get("URL"),
             revision=info.get("Revision"),
-            uncommitted_changes="svn diff --internal-diff --non-interactive" in printed,
+            uncommitted_changes="svn status --non-interactive" in printed,
         )
     elif "git describe" in printed:
-        record.update(describe=printed["git describe"].strip(), uncommitted_changes="git diff" in printed)
+        record.update(
+            describe=printed["git describe"].strip(),
+            uncommitted_changes="nothing to commit" not in printed.get("git status", ""),
+        )
     return record
 
 

@@ -530,11 +530,18 @@ these entries:
 | `source` | The directory that the suite was run from. |
 | `url`, `revision` | For a Subversion working copy, its URL and its revision, as `svn info` printed them. |
 | `describe` | For a git repository, what `git describe` printed. |
-| `uncommitted_changes` | Whether the suite had changes that were not committed. Rose writes what `svn diff` or `git diff` printed only when there were. |
+| `uncommitted_changes` | Whether the suite had changes that were not committed, as `svn status` or `git status` listed them. It covers staged changes and files not under version control, which a diff does not show. |
 
-Note that Rose runs no other git command once `git describe` fails, as it does in a repository without a tag. The
-history then only has the directory. Nothing is recorded for a suite that you register without its run directory, or
-before it has run.
+The manager reads `uncommitted_changes` so as never to miss a change. This means that it is `true` wherever the
+status does not show the suite clean. A Subversion working copy with externals reads as changed, since `svn status`
+lists them. So does a git repository whose `git status` is not in English, since the manager looks for the words
+`nothing to commit`. Rose asks for English with `LANG=C`, but an `LC_ALL` that you set overrides it. A git
+repository whose `git status` prints its short format, as the git setting `status.short` asks for, reads as changed
+too, since that format prints nothing for a clean suite.
+
+Note that Rose runs no other git command once `git describe` fails, as it does in a repository without an annotated
+tag. The history then only has the directory. Nothing is recorded for a suite that you register without its run
+directory, or before it has run.
 
 The experiment has the name of the suite, which is the name of its directory in the working directory. It can be
 anything without a `/`, except a name of the form `exp-<digits>`, which is how generated experiments are named. The

@@ -312,8 +312,8 @@ reads the job file of the latest attempt at each run. The history entry of the c
 An entry is `null` where the job file does not record it. Note that Payu only records the commit when its run log is
 on, which it is by default. Before each run, the run log commits the configuration files that changed, and this is
 the commit that the history records. The run log only commits the files that Payu lists for the model, so the commit
-may not hold every file that the run used. For ACCESS-OM3, for example, `MOM_input` and `MOM_override` are not among
-them. A job file that cannot be read is left out, and nothing is recorded for an experiment that has no job file.
+may not hold every file that the run used. A job file that cannot be read is left out, and nothing is recorded for an
+experiment that has no job file.
 
 ## Running failed experiments again
 

@@ -1615,6 +1615,8 @@ class TestStudyFile:
         assert [entry["call"] for entry in history] == ["add_experiment_from_directory", "forget_experiment"]
         assert [entry["call"] for entry in again] == ["add_experiment_from_directory", "delete_experiments"]
         assert all(entry["experiments"] == ["release"] for entry in history + again)
+        # A call that neither generated nor added experiments says nothing of a control or of the engine.
+        assert [(entry["control"], entry["engine"]) for entry in (history[1], again[1])] == [(None, {})] * 2
 
     def test_an_entry_says_what_made_the_call(self, tmp_path):
         manager = added(tmp_path)

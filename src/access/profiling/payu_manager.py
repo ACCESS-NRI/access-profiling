@@ -819,7 +819,7 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         experiment's metadata, whose `url` is the repository of the control. With its run log on, as it is by
         default, Payu also commits the configuration files that changed just before the run starts, and records
         that commit as `payu_run_id`. The run log commits only the files Payu lists for the model, so the commit may
-        not hold every file a run used: for ACCESS-OM3, `MOM_input` and `MOM_override` are not among them.
+        not hold every file a run used.
 
         Each run is read from the job file of its latest attempt, as `_run_job_files` finds it. A job file that
         cannot be read is left out, with the reason at DEBUG.
