@@ -504,7 +504,9 @@ print(costed.table(Region("cost", "experiment"), "ncpus", metric=model_years_per
 ```
 
 The other tasks of the suite are jobs of their own, which ask for CPUs of their own, so the cost leaves them out.
-The suite log's `pipeline_elapsed_time` is not a region to name, since it spans every task of every cycle.
+ACCESS-rAM3 runs each of its two nests as a job of its own, and its number of CPUs is that of the larger nest. Its
+cost is therefore that of the task of the larger nest alone. The suite log's `pipeline_elapsed_time` is not a region to
+name, since it spans every task of every cycle.
 
 ACCESS-rAM3 and ACCESS-CM3 name no variable for the length of a cycle, so they get their cost only, with a warning. If
 your suite states the length in a variable, you can name it in a copy of the configuration. Replace `CYCLE_LENGTH` and
