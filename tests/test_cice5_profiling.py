@@ -87,6 +87,27 @@ def cice5_incorrect_log_text():
                       mean=        0.00 seconds"""
 
 
+@pytest.fixture(scope="module")
+def cice5_unreadable_log_text():
+    """Fixture returning CICE5 timing content in which a nine-character name runs into a time too wide to leave a
+    space between them."""
+    return """Timer   1:     Total   16197.47 seconds
+  Timer stats (node): min =    16197.42 seconds
+                      max =    16197.47 seconds
+                      mean=    16197.44 seconds
+  Timer stats(block): min =        0.00 seconds
+                      max =        0.00 seconds
+                      mean=        0.00 seconds
+Timer   4: Advection12345678.90 seconds
+  Timer stats (node): min = 12345678.90 seconds
+                      max = 12345678.90 seconds
+                      mean= 12345678.90 seconds
+  Timer stats(block): min =        0.00 seconds
+                      max =        0.00 seconds
+                      mean=        0.00 seconds
+"""
+
+
 def test_cice5_profiling(tmp_path, cice5_required_metrics, cice5_parser, cice5_log_text, cice5_profiling):
     """Test the correct parsing of CICE5 timing information."""
     cice5_log_file = tmp_path / "cice5.log"
@@ -97,6 +118,9 @@ def test_cice5_profiling(tmp_path, cice5_required_metrics, cice5_parser, cice5_l
     for metric in cice5_required_metrics:
         assert metric in cice5_parser.metrics, f"{metric.name} metric not found in CICE5 parser metrics."
         assert metric in parsed_log, f"{metric.name} metric not found in CICE5 parsed log."
+
+    # check the regions are exactly these, in this order, so that a name captured too widely fails
+    assert parsed_log["region"] == cice5_profiling["region"]
 
     # check content for each metric is correct
     for idx, region in enumerate(cice5_profiling["region"]):
@@ -112,4 +136,14 @@ def test_cice5_incorrect_profiling(tmp_path, cice5_parser, cice5_incorrect_log_t
     cice5_log_file = tmp_path / "cice5.log"
     cice5_log_file.write_text(cice5_incorrect_log_text)
     with pytest.raises(ValueError):
+        cice5_parser.parse(cice5_log_file)
+
+
+def test_cice5_unreadable_timer(tmp_path, cice5_parser, cice5_unreadable_log_text):
+    """Test that a timer whose block cannot be read is refused, naming it, rather than left out of the result."""
+    cice5_log_file = tmp_path / "cice5.log"
+    cice5_log_file.write_text(cice5_unreadable_log_text)
+    with pytest.raises(
+        ValueError, match=r"Cannot read the CICE timers of .*cice5\.log: 'Timer   4: Advection12345678\.90"
+    ):
         cice5_parser.parse(cice5_log_file)
