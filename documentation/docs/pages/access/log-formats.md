@@ -108,9 +108,14 @@ separately.
 - `FMSProfilingParser` expects every line of the table to be a clock. If it cannot read a line, it raises an
   error instead of silently leaving the clock out.
 - In an ESMF summary, the same region can appear in several places of the call tree. By default,
-  `ESMFSummaryProfilingParser` merges them into one region. The counts are added, the mean times are averaged
-  using the counts as weights, and the smallest minimum and the largest maximum are kept. If you want to keep the
-  call tree instead, use `hierarchical=True`.
+  `ESMFSummaryProfilingParser` merges them into one region. ESMF's mean time is the mean over the persistent
+  execution threads (PETs) of the total time each PET spent in the region. This means that the mean times of the
+  places are added, and so are their counts. The minimum and the maximum of the merged region cannot be worked out
+  from the summary. Its `tmin`, `tmax`, `pemin` and `pemax` are therefore NaN, so you read it with `metric=tavg`.
+  If you want to keep the call tree instead, use `hierarchical=True`.
+- ESMF writes `MULTIPLE` as the count of a region that not every PET ran the same number of times.
+  `ESMFSummaryProfilingParser` keeps such a region, with NaN as its `count`. A merged region has a NaN count too
+  if one of its places has one.
 - The model logs of ACCESS-OM3 and the UM logs of the Rose suites are optional. If a Payu run did not write one of
   them, the log is simply left out. A Rose suite hands the UM parsers the log of every task, so most of these logs are
   not in their format, and a task log that is missing is skipped with an INFO message. A log that its parser refuses
