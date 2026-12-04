@@ -166,9 +166,9 @@ def duplicate_region_profiling():
         "region": ["[ESMF]", "[NEST1] region1"],
         count: [1, 2880],
         tavg: [10.0, 4.0 + 6.0],
-        tmin: [9.0, math.nan],
+        tmin: [9.0, 3.0 + 2.0],
         pemin: [0, math.nan],
-        tmax: [11.0, math.nan],
+        tmax: [11.0, 5.0 + 6.5],
         pemax: [1663, math.nan],
     }
 
@@ -296,24 +296,44 @@ Region                         PETs   PEs    Count    Mean (s)    Min (s)     Mi
 """
 
 
-@pytest.fixture(scope="module")
-def repeated_region_with_multiple_count_log_text():
-    """Fixture returning the log of repeated_region_log_text, but for the Count of one occurrence, which is MULTIPLE."""
-    return """
+@pytest.fixture(scope="module", params=["first", "second"])
+def repeated_region_with_multiple_count_log_text(request):
+    """Fixture returning the log of repeated_region_log_text, but for the Count of one occurrence, which is MULTIPLE.
+
+    MULTIPLE is on the first occurrence read, or on the second, since a merge that starts from a missing count and
+    one that adds a missing count to a known one are two cases.
+    """
+    first, second = ("MULTIPLE", "100     ") if request.param == "first" else ("300     ", "MULTIPLE")
+    return f"""
 Region                         PETs   PEs    Count    Mean (s)    Min (s)     Min PET Max (s)     Max PET
   [ESMF]                       64     64     1        20.0000     19.0000     0       21.0000     63
     [esm] RunPhase1            64     64     1        15.0000     14.0000     0       16.0000     63
-      [ATM-TO-MED] RunPhase1   64     64     MULTIPLE 8.0000      3.0000      42      12.0000     57
-    [ATM-TO-MED] RunPhase1     64     64     100      4.0000      1.0000      7       9.0000      11
+      [ATM-TO-MED] RunPhase1   64     64     {first} 8.0000      3.0000      42      12.0000     57
+    [ATM-TO-MED] RunPhase1     64     64     {second} 4.0000      1.0000      7       9.0000      11
+"""
+
+
+@pytest.fixture(scope="module")
+def repeated_region_on_threaded_pets_log_text():
+    """Fixture returning the log of repeated_region_log_text, run with two PEs on each PET.
+
+    ESMF's PEs column adds up the PEs of each PET that ran the region, so it is twice the PETs here.
+    """
+    return """
+Region                         PETs   PEs    Count    Mean (s)    Min (s)     Min PET Max (s)     Max PET
+  [ESMF]                       64     128    1        20.0000     19.0000     0       21.0000     63
+    [esm] RunPhase1            64     128    1        15.0000     14.0000     0       16.0000     63
+      [ATM-TO-MED] RunPhase1   64     128    300      8.0000      3.0000      42      12.0000     57
+    [ATM-TO-MED] RunPhase1     64     128    100      4.0000      1.0000      7       9.0000      11
 """
 
 
 @pytest.fixture(scope="module")
 def repeated_region_with_children_log_text():
-    """Fixture returning a log where a repeated region is given different children each time it appears.
+    """Fixture returning a log where a region is repeated under one parent, with a different child each time.
 
-    ESMF nests a connector's phases underneath it, so the two occurrences of [ATM-TO-MED] RunPhase1 carry
-    one child apiece. Keeping both children is what makes the hierarchy usable for such regions.
+    ESMF does not write this: it merges the regions of one name under one parent into a single region. The
+    hierarchical parser is still given it, to pin down what it does with two occurrences that share a node.
     """
     return """
 Region                         PETs   PEs    Count    Mean (s)    Min (s)     Min PET Max (s)     Max PET
@@ -331,7 +351,8 @@ class TestMergingRepeatedFlatRegions:
     ESMF genuinely lists some regions twice - [ATM-TO-MED] RunPhase1 appears twice in ACCESS-OM3, under two parents.
     Its Mean is the mean across PETs of the total time each PET spent in the region, not a time per call, so on the
     same PETs the means of the occurrences add up, as their totals and their counts do. The minimum and the maximum of
-    the sum cannot be read off the summary, so they are missing rather than an extreme of either occurrence.
+    the sum cannot be read off the summary, so the merged region has bounds of them instead: the sums of the minimums
+    and of the maximums of the occurrences, rather than an extreme of either occurrence, which may be neither.
     """
 
     def test_the_means_and_the_counts_of_the_occurrences_add_up(
@@ -353,14 +374,15 @@ class TestMergingRepeatedFlatRegions:
         assert parsed_log[pets][idx] == 64
         assert parsed_log[pes][idx] == 64
 
-    def test_the_minimum_and_the_maximum_and_their_pets_are_missing(
+    def test_the_minimum_and_the_maximum_are_sums_that_bound_them_and_their_pets_are_missing(
         self, tmp_path, flat_esmf_summary_parser, repeated_region_log_text
     ):
-        """No extreme of either occurrence is kept, since none is an extreme of the region.
+        """The minimum and the maximum are those of the occurrences added up, and no PET is named for either.
 
-        Every PET spent at least 3 + 1 = 4 s in the region, so the smallest minimum, 1 s, is below the true one. The
-        slowest PET spent at least 12 + 1 = 13 s in it, so the largest maximum, 12 s, is below the true one too, and
-        the PETs that recorded them need not be those of the region's extremes.
+        No PET spent less than 3 + 1 = 4 s in the region, nor more than 12 + 9 = 21 s. Keeping an extreme of either
+        occurrence instead would report a time below the true one: the smallest minimum, 1 s, is below the 4 s of
+        every PET, and the largest maximum, 12 s, below the 12 + 1 = 13 s of the slowest. The PETs that recorded the
+        extremes of an occurrence need not be those of the region's.
         """
         esmf_log_file = tmp_path / "esmf.log"
         esmf_log_file.write_text(repeated_region_log_text)
@@ -368,8 +390,29 @@ class TestMergingRepeatedFlatRegions:
         parsed_log = flat_esmf_summary_parser.parse(esmf_log_file)
         idx = parsed_log["region"].index("[ATM-TO-MED] RunPhase1")
 
-        for metric in (tmin, pemin, tmax, pemax):
+        assert parsed_log[tmin][idx] == 4.0, "The minimums of the two occurrences were not added up."
+        assert parsed_log[tmax][idx] == 21.0, "The maximums of the two occurrences were not added up."
+        for metric in (pemin, pemax):
             assert math.isnan(parsed_log[metric][idx]), f"The merged {metric} is {parsed_log[metric][idx]}, not NaN."
+
+    def test_occurrences_on_pets_of_several_pes_are_merged(
+        self, tmp_path, flat_esmf_summary_parser, repeated_region_on_threaded_pets_log_text
+    ):
+        """Two occurrences with the same PETs and PEs are merged, though each PET holds two PEs.
+
+        Requiring as many PEs as PETs would refuse every repeated region of a threaded run, and with it the whole
+        summary, which an optional log such as OM3's would then lose with a warning.
+        """
+        esmf_log_file = tmp_path / "esmf.log"
+        esmf_log_file.write_text(repeated_region_on_threaded_pets_log_text)
+
+        parsed_log = flat_esmf_summary_parser.parse(esmf_log_file)
+        idx = parsed_log["region"].index("[ATM-TO-MED] RunPhase1")
+
+        assert parsed_log["region"].count("[ATM-TO-MED] RunPhase1") == 1
+        assert parsed_log[tavg][idx] == 12.0
+        assert parsed_log[pets][idx] == 64
+        assert parsed_log[pes][idx] == 128
 
     def test_a_count_missing_from_one_occurrence_is_missing_from_the_merged_region(
         self, tmp_path, flat_esmf_summary_parser, repeated_region_with_multiple_count_log_text
@@ -467,9 +510,9 @@ class TestRegionsWhoseCountIsMultiple:
 class TestRepeatedRegionsInTheHierarchy:
     """How the hierarchical parser treats a region name that appears twice under the same parent.
 
-    The hierarchy keys regions by name, so the two occurrences have to share one node. The children hung
-    off the first occurrence must survive the second one being read, or half of the call-stack below a
-    repeated connector would silently disappear from the parsed tree.
+    ESMF does not write such a summary, since it merges the regions of one name under one parent, but the parser
+    reads one anyway, and these tests pin down what it does with it. The hierarchy keys regions by name, so the two
+    occurrences share one node, and the children hung off the first occurrence survive the second one being read.
     """
 
     def test_a_region_repeated_under_one_parent_keeps_the_children_of_both_occurrences(

@@ -39,9 +39,12 @@ same number of times. The rest of its line is read as on any other, so the regio
 
 Note that the profiling summary stats may contain identical region names
 e.g. [ATM-TO-MED] RunPhase1 is found twice in OM3. ESMF never repeats a name under one parent, so the hierarchical
-format keeps each occurrence under its own parent, while the flat format merges them into one region. On the same PETs,
-the totals of the occurrences add up, and so do their means and their counts. The minimum and the maximum of the sum
-cannot be worked out from those of each occurrence, so they are missing in the merged region, as are their PETs.
+format keeps each occurrence under its own parent, while the flat format merges them into one region. It takes
+occurrences with the same numbers of PETs and of PEs to have run on the same PETs, on which the totals of the
+occurrences add up, and so do their means and their counts. The minimum and the maximum of the sum cannot be worked out
+from those of each occurrence. The merged region has the sums of their minimums and of their maximums instead, which
+bound them: no PET spent less time in the region than the first, and none spent more than the second. No PET can be
+named for either, so their PETs are missing.
 """
 
 import math
@@ -93,8 +96,9 @@ class ESMFSummaryProfilingParser(ProfilingParser):
 
         Returns:
             dict: Parsed timing information, in the flat format, or in the hierarchical one if this parser was
-                created with hierarchical=True. A count ESMF gives as `MULTIPLE` is NaN, and so are the minimum and
-                maximum times, and their PETs, of a region the flat format merges.
+                created with hierarchical=True. A count ESMF gives as `MULTIPLE` is NaN. The minimum and maximum times
+                of a region the flat format merges are the sums of those of its occurrences, which bound its own, and
+                their PETs are NaN.
 
         Raises:
             ValueError: If no ESMF summary profiling data is found.
@@ -176,8 +180,8 @@ def _update_flat_result(result: dict, stats_dict: dict, region: str):
     """Helper function to update flat result.
 
     Besides appending results, this function also checks whether the region already exists
-    and aggregates the metric values in result if possible: the means and the counts are added, and the
-    minimum and maximum times and their PETs are made missing, as the module docstring explains.
+    and aggregates the metric values in result if possible: the counts, the means, and the minimum and maximum
+    times are added, and the PETs of the minimum and maximum are made missing, as the module docstring explains.
 
     Args:
         result (dict): The flat result dictionary to update.
@@ -191,17 +195,15 @@ def _update_flat_result(result: dict, stats_dict: dict, region: str):
     # Flat structure: just use region name as key
     try:
         idx = result["region"].index(region)
-        # only update existing region if PETs and PEs are same
-        if (
-            result[pets][idx] == stats_dict[pets]
-            and result[pes][idx] == stats_dict[pes]
-            and stats_dict[pets] == stats_dict[pes]
-        ):
+        # only update existing region if PETs and PEs are same. PEs is the sum of the PEs of each PET, so it is
+        # larger than PETs where a PET holds several.
+        if result[pets][idx] == stats_dict[pets] and result[pes][idx] == stats_dict[pes]:
             # Mean is a mean of totals, not a time per call, so it adds up as the totals do. A missing count stays
-            # missing, since NaN added to a number is NaN.
-            result[tavg][idx] += stats_dict[tavg]
-            result[count][idx] += stats_dict[count]
-            for metric in (tmin, pemin, tmax, pemax):
+            # missing, since NaN added to a number is NaN. The sums of the minimums and of the maximums bound those of
+            # the region, whose PETs are unknown.
+            for metric in (count, tavg, tmin, tmax):
+                result[metric][idx] += stats_dict[metric]
+            for metric in (pemin, pemax):
                 result[metric][idx] = math.nan
         else:
             raise NotImplementedError(
