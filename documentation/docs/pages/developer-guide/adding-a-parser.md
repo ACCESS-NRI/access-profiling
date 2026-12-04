@@ -89,6 +89,11 @@ Data variables:
     average time  (region) float64 24B [s] 3.602e+03 3.418e+03 104.7
 ```
 
+`ProfilingLog` also checks the values against what their metrics are, as explained in
+[Logs and metrics](../user-guide/logs-and-metrics.md#things-to-watch-for). For example, no minimum time can be above
+the average time of its region. If your parser reads the columns of a log in the wrong order, this check is likely to
+catch it, with a `ValueError` that names the regions.
+
 ## New metrics
 
 What if your log has something that the predefined metrics do not cover? In that case, create a new

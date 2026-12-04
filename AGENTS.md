@@ -156,7 +156,9 @@ guide with the change.
   dimension for per-PE data and quantifies each metric with its units; a parser returns the plain dict, in one of
   the three shapes [Adding a parser](documentation/docs/pages/developer-guide/adding-a-parser.md) describes, with
   every metric it declares, or `ProfilingLog.parse` raises `KeyError`. A parser raises `ValueError` on a log not
-  in its format.
+  in its format, and `ProfilingLog.parse` raises it on data that contradicts its metrics (`_refuse_contradictions`):
+  `tmin`, `tavg` or `tmed`, and `tmax` out of order, or a `pemin` or `pemax` outside the CPUs of the job, which
+  `parse_profiling_data` reads before the logs to give it.
 - **The order of `_metrics` is load-bearing** in `UMProfilingParser`, which builds its regular expression for a
   region in that order, and in `FMSProfilingParser`, which zips them with the column labels.
 - New metrics are named `<base>_<stat>_<dimension>`, as the module docstring of `metrics.py` lays out; the

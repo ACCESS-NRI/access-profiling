@@ -42,8 +42,9 @@ logs: `payu`, Payu's timings of the whole job, and `UM`, `UM_Total_Walltime`, `M
 components. An ACCESS-OM3 experiment has `payu`, `MOM6`, `CICE6` and `ESMF`, each of the last three only if the run
 wrote it, and a log the run did not write is simply left out. Note that an optional log that its parser refuses with
 a `ValueError` is skipped with an INFO message. A parser refuses a log in another format, and a log in its format that
-it can only partly read. An optional log that its parser fails on in any other way is skipped too, with a warning that
-gives the reason.
+it can only partly read. A log whose values contradict their metrics is refused in the same way, as explained in
+[Logs and metrics](logs-and-metrics.md#things-to-watch-for). An optional log that its parser fails on in any other way
+is skipped too, with a warning that gives the reason.
 
 ## Repeated runs
 
