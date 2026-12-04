@@ -168,11 +168,12 @@ guide with the change.
   predefined ones keep their short names.
 - **A metric says which way is better.** `ProfilingMetric.larger_is_better` is False but for a rate,
   `model_years_per_day`, and the readers that keep the best of several values keep the largest of such a metric:
-  `select_best_experiments`, `select_best_run`, `plot_metric` and `plot_component_scaling_data`. A new reader that keeps
-  a best value honours it too.
+  `select_best_experiments`, `select_best_run` and `plot_metric`. A new reader that keeps a best value honours it too.
+  `plot_component_scaling` refuses any metric that is not a time, since its ideal line halves as the cores double, so
+  `plot_component_scaling_data` keeps the smallest.
 - **The cost and the model years per day are computed, never parsed, and only for the job.**
   `ProfilingResults.with_cost(queue, job=Region(...))` adds to each experiment a log of its own, `"cost"`, whose one
-  region, `"experiment"`, holds the `tmax` of the region named as the job, `service_units` (`ncpus` x its hours x the
+  region, `"job"`, holds the `tmax` of the region named as the job, `service_units` (`ncpus` x its hours x the
   rate of the queue in `GADI_CHARGE_RATES`), and, where the model years of a run are known,
   `service_units_per_model_year` and `model_years_per_day`. No other region is costed: `ncpus` is the CPUs of the
   whole job, which no component uses on its own, so don't charge a region at them. The job is named by the study,

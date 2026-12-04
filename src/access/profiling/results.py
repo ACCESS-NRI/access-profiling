@@ -59,9 +59,10 @@ logger = logging.getLogger(__name__)
 # The statistics the runs of an experiment can be reduced with, named as the methods of a dataset computing them.
 _RUN_STATISTICS = ("min", "max", "mean", "median")
 
-# The log and the region with_cost puts the cost of each experiment in, read as Region("cost", "experiment").
+# The log and the region with_cost puts the cost of each experiment in, read as Region("cost", "job"). The region is
+# not named "experiment", which is a coordinate: a table of the cost against the experiments would have both.
 _COST_LOG = "cost"
-_COST_REGION = "experiment"
+_COST_REGION = "job"
 
 
 @dataclass(frozen=True)
@@ -874,8 +875,8 @@ class ProfilingResults:
 
         NCI charges a job for the walltime it used, times the CPUs it was charged for, times the charge rate of its
         queue. No log records that walltime, so you name the region whose `tmax` stands for it: one that spans the
-        job whose CPUs `ncpus` counts. The results gain a log of their own, "cost", with one region, "experiment",
-        which holds four metrics:
+        job whose CPUs `ncpus` counts. The results gain a log of their own, "cost", with one region, "job", which
+        holds four metrics:
 
         - `tmax`: the time of the region you named, which is the time charged.
         - `service_units`: what NCI charges for that time, in its service units (SU). That is the CPUs of the
@@ -891,7 +892,7 @@ class ProfilingResults:
         ```python
         best = results.select_best_run(Region("payu", "payu_model_run_duration_seconds"))
         costed = best.with_cost("normalsr", job=Region("payu", "payu_total_duration_seconds"))
-        costed.table(Region("cost", "experiment"), "ncpus", metric=service_units)
+        costed.table(Region("cost", "job"), "ncpus", metric=service_units)
         ```
 
         For an experiment run by Payu, `payu_total_duration_seconds` in the log "payu" spans Payu's run, from its
@@ -1340,12 +1341,12 @@ class ProfilingResults:
         region by region, so with several regions of one component the point at that core count may take its
         value for one region from one run and for another from another: each curve answers how fast its
         own region went on that many cores, and deciding a single winning run would mean picking a region
-        to decide it by. The fastest is the smallest value of the metric, or the largest where the metric's
-        `larger_is_better`.
+        to decide it by. The fastest is the smallest value of the metric, which is a time, since the ideal line of
+        the plot is that of a time.
 
         Args:
             regions (Region | Sequence[Region]): Regions to plot, and what to read each of them against.
-            metric (ProfilingMetric): The metric to plot. Defaults to tmax.
+            metric (ProfilingMetric): The metric to plot, which is a time. Defaults to tmax.
             xlabel (str | None): Optional label for the x-axis.
             ylabel (str | None): Optional label for the y-axis. If None, the metric names it.
             ax (Axes | None): The axes to draw on. None (the default) draws on a figure of its own, which nothing
@@ -1357,7 +1358,8 @@ class ProfilingResults:
         Raises:
             ValueError: If these results hold no experiments, if one has no data for the log, the region or the
                 metric of a region, if two regions have the same label, if the profiling data still has a 'run'
-                dimension, or if an experiment's layout cannot be told or names no such component.
+                dimension, if an experiment's layout cannot be told or names no such component, or if the metric
+                is not a time.
         """
         listed = _region_list(regions)
         exp_names = self._names()
@@ -1382,7 +1384,7 @@ class ProfilingResults:
                 ds.sel(region=labels).expand_dims({"ncpus": [cores[exp_name]]}) for exp_name, ds in selected.items()
             ]
             grouped = xr.concat(data, dim="ncpus", join="outer").groupby("ncpus")
-            scaling_data.append(grouped.max() if metric.larger_is_better else grouped.min())
+            scaling_data.append(grouped.min())
 
         return plot_component_scaling(scaling_data, metric, xlabel=xlabel, ylabel=ylabel, ax=ax)
 
