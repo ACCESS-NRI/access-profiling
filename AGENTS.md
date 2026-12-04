@@ -167,15 +167,20 @@ guide with the change.
   `model_years_per_day`, and the readers that keep the best of several values keep the largest of such a metric:
   `select_best_experiments`, `select_best_run`, `plot_metric` and `plot_component_scaling_data`. A new reader that keeps
   a best value honours it too.
-- **The cost and the model years per day are computed, never parsed.** `ProfilingResults.with_cost(queue)` adds
-  `service_units` (`ncpus` x the hours of `tmax` x the rate of the queue in `GADI_CHARGE_RATES`), and, where the model
-  years of a run are known, `service_units_per_model_year` and `model_years_per_day`, to every log holding `tmax`.
-  `SU` and `model_year` are dimensions of their own in pint's application registry, defined in `metrics.py`, so that a
-  model year is never converted as a Julian year of 365.25 days. NCI charges for the larger of the CPUs and the memory
-  requested over the memory per CPU; only the CPUs are charged here, which the docstrings and the pages say.
-  `with_cost` refuses a queue without a rate, data with runs and an unknown `ncpus`. Where the application states no
-  run length (rAM3, CM3), or the model years could not be read, it gives the cost alone, with a warning that says
-  which of the two and, for the second, why.
+- **The cost and the model years per day are computed, never parsed, and only for the job.**
+  `ProfilingResults.with_cost(queue, job=Region(...))` adds to each experiment a log of its own, `"cost"`, whose one
+  region, `"experiment"`, holds the `tmax` of the region named as the job, `service_units` (`ncpus` x its hours x the
+  rate of the queue in `GADI_CHARGE_RATES`), and, where the model years of a run are known,
+  `service_units_per_model_year` and `model_years_per_day`. No other region is costed: `ncpus` is the CPUs of the
+  whole job, which no component uses on its own, so don't charge a region at them. The job is named by the study,
+  since no log records the walltime PBS charges: Payu's `payu_total_duration_seconds`, or the UM task's region of a
+  Rose suite. `SU` and `model_year` are dimensions of their own in pint's application registry, defined in
+  `metrics.py`, so that a model year is never converted as a Julian year of 365.25 days. NCI charges for the larger of
+  the CPUs and the memory requested over the memory per CPU; only the CPUs are charged here, which the docstrings and
+  the pages say. `with_cost` refuses a queue without a rate, data with runs, an unknown `ncpus`, a job region that is
+  missing or has more than one `tmax`, and results with a `"cost"` log already. Where the application states no run
+  length (rAM3, CM3), or the model years could not be read, it gives the cost alone, with a warning that says which of
+  the two and, for the second, why.
 
 ### Runs
 

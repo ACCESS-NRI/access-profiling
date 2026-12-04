@@ -2223,71 +2223,102 @@ def costed_study(**model_years):
     return study
 
 
-def values_of(results, exp_name, metric, log="payu"):
+def values_of(results, exp_name, metric, log="cost"):
     return results.data[exp_name][log][metric].pint.dequantify().values.tolist()
 
 
+# The region of costed_study's logs whose time is charged, and the region with_cost puts the cost in.
+JOB = Region("payu", "Total")
+COST = Region("cost", "experiment")
+
+
 class TestWithCost:
-    """What each region costs on Gadi, and the model years it simulates per day, computed from tmax."""
+    """What the job of each experiment cost on Gadi, and the model years it simulated per day, in a log of its own."""
 
     def test_the_cost_is_the_cpus_times_the_hours_times_the_rate_of_the_queue(self):
         """104 CPUs for half an hour in the normal queue, at 2 SU per CPU-hour, cost 104 SU."""
-        costed = costed_study().with_cost("normal")
+        costed = costed_study().with_cost("normal", job=JOB)
 
-        assert values_of(costed, "fast", service_units) == [104.0, 52.0]
-        assert values_of(costed, "slow", service_units) == [208.0, 104.0]
-        assert values_of(costed_study().with_cost("express"), "fast", service_units) == [312.0, 156.0]
+        assert values_of(costed, "fast", service_units) == [104.0]
+        assert values_of(costed, "slow", service_units) == [208.0]
+        assert values_of(costed_study().with_cost("express", job=JOB), "fast", service_units) == [312.0]
+
+    def test_the_time_charged_is_that_of_the_region_named(self):
+        """Whatever its label, since the cost is the experiment's, not the region's."""
+        costed = costed_study().with_cost("normal", job=Region("payu", "Ocean", label="Model run"))
+
+        assert values_of(costed, "fast", tmax) == [900.0]
+        assert values_of(costed, "fast", service_units) == [52.0]
+        assert values_of(costed, "slow", service_units) == [104.0]
+        assert costed.data["fast"]["cost"]["region"].values.tolist() == ["experiment"]
 
     def test_the_cost_per_model_year_divides_it_by_the_model_years_of_a_run(self):
         """A run of three months costs four times as much per model year as it costs."""
-        costed = costed_study(fast=0.25).with_cost("normal")
+        costed = costed_study(fast=0.25).with_cost("normal", job=JOB)
 
-        assert values_of(costed, "fast", service_units_per_model_year) == [416.0, 208.0]
-        assert values_of(costed, "slow", service_units_per_model_year) == [208.0, 104.0]
+        assert values_of(costed, "fast", service_units_per_model_year) == [416.0]
+        assert values_of(costed, "slow", service_units_per_model_year) == [208.0]
 
     def test_the_model_years_per_day_are_those_of_a_run_over_the_days_it_took(self):
         """A year in half an hour is 48 years a day."""
-        costed = costed_study(slow=0.25).with_cost("normal")
+        costed = costed_study(slow=0.25).with_cost("normal", job=JOB)
 
-        assert values_of(costed, "fast", model_years_per_day) == [48.0, 96.0]
-        assert values_of(costed, "slow", model_years_per_day) == [6.0, 12.0]
+        assert values_of(costed, "fast", model_years_per_day) == [48.0]
+        assert values_of(costed, "slow", model_years_per_day) == [6.0]
 
     def test_each_metric_has_its_units(self):
         """A table names them, and pint keeps them through the readers."""
-        ds = costed_study().with_cost("normal").data["fast"]["payu"]
+        ds = costed_study().with_cost("normal", job=JOB).data["fast"]["cost"]
 
+        assert ds[tmax].pint.units == tmax.units
         assert ds[service_units].pint.units == service_units.units
         assert ds[service_units_per_model_year].pint.units == service_units_per_model_year.units
         assert ds[model_years_per_day].pint.units == model_years_per_day.units
-        assert values_of(costed_study().with_cost("normal"), "fast", tmax) == [1800.0, 900.0], "tmax is kept"
 
-    def test_the_readers_take_the_metrics(self):
-        table = costed_study().with_cost("normal").table(Region("payu", "Total"), "experiment", metric=service_units)
-
-        assert table["Total"].tolist() == [104.0, 208.0]
-        assert table.attrs["units"] == service_units.units
-
-    def test_a_log_without_tmax_is_kept_as_it_is(self):
+    def test_the_other_logs_are_kept_as_they_were(self):
+        """No region of them is given a cost, since the CPUs of the job are not those of a region."""
         study = costed_study()
 
-        costed = study.with_cost("normal")
+        costed = study.with_cost("normal", job=JOB)
 
-        xr.testing.assert_identical(costed.data["fast"]["component"], study.data["fast"]["component"])
-        assert service_units not in costed.data["fast"]["component"]
+        assert list(costed.data["fast"]) == ["payu", "component", "cost"]
+        for log in ("payu", "component"):
+            xr.testing.assert_identical(costed.data["fast"][log], study.data["fast"][log])
+
+    def test_the_readers_take_the_cost_as_a_region(self):
+        costed = costed_study(slow=0.25).with_cost("normal", job=JOB)
+
+        table = costed.table(COST, "experiment", metric=service_units)
+        best = costed.select_best_experiments(COST, metric=model_years_per_day)
+
+        assert table["experiment"].tolist() == [104.0, 208.0]
+        assert table.attrs["units"] == service_units.units
+        assert list(best.experiments) == ["fast"]
+
+    def test_the_cost_is_a_dataset_of_its_own(self):
+        """A value changed in place in it is not changed in the log of the region charged."""
+        results = costed_study().results()
+
+        costed = results.with_cost("normal", job=JOB)
+        costed.data["fast"]["cost"][tmax].data.magnitude[...] = -7.0
+        costed.data["fast"]["payu"][tmax].data.magnitude[...] = -7.0
+
+        assert values_of(results, "fast", tmax, log="payu") == [1800.0, 900.0]
 
     def test_the_results_it_is_called_on_are_left_as_they_were(self):
         """So the costs of two queues can be compared side by side."""
         results = costed_study().results()
 
-        results.with_cost("normal")
+        results.with_cost("normal", job=JOB)
 
+        assert list(results.data["fast"]) == ["payu", "component"]
         assert set(results.data["fast"]["payu"].data_vars) == {tmax, count}
 
     def test_what_the_results_say_of_each_experiment_is_kept(self):
         study = costed_study(fast=0.5)
         study.experiments["fast"].labels = {"blocks": 4}
 
-        costed = study.with_cost("normal")
+        costed = study.with_cost("normal", job=JOB)
 
         assert costed.experiments["fast"].labels == {"blocks": 4}
         assert (costed.experiments["fast"].ncpus, costed.experiments["fast"].model_years) == (104, 0.5)
@@ -2297,27 +2328,15 @@ class TestWithCost:
         study = costed_study(slow=None)
 
         with caplog.at_level(logging.WARNING):
-            costed = study.with_cost("normal")
+            costed = study.with_cost("normal", job=JOB)
 
-        assert values_of(costed, "slow", service_units) == [208.0, 104.0]
-        assert service_units_per_model_year not in costed.data["slow"]["payu"]
-        assert model_years_per_day not in costed.data["slow"]["payu"]
-        assert model_years_per_day in costed.data["fast"]["payu"]
+        assert values_of(costed, "slow", service_units) == [208.0]
+        assert service_units_per_model_year not in costed.data["slow"]["cost"]
+        assert model_years_per_day not in costed.data["slow"]["cost"]
+        assert model_years_per_day in costed.data["fast"]["cost"]
         assert "'mock' reads no run length from experiments ['slow'], so they are given no service units per" in (
             caplog.text
         )
-
-    def test_a_queue_without_a_rate_is_refused(self):
-        with pytest.raises(ValueError, match=r"no charge rate for the queue 'gpuvolta'. The queues of Gadi with one"):
-            costed_study().with_cost("gpuvolta")
-
-    def test_an_experiment_whose_cpus_are_not_known_is_refused(self):
-        study = costed_study()
-        study.experiments["slow"].ncpus = None
-        study.experiments["slow"].ncpus_error = "FileNotFoundError: no job file"
-
-        with pytest.raises(ValueError, match="The number of CPUs of experiment 'slow' is not known: FileNotFound"):
-            study.with_cost("normal")
 
     def test_an_experiment_whose_model_years_could_not_be_read_has_its_cost_alone_and_the_reason(self, caplog):
         """Its cost needs no model years, and the warning says why it has no more, which no run length would not."""
@@ -2325,24 +2344,73 @@ class TestWithCost:
         study.experiments["slow"].model_years_error = "ValueError: a run of 864000 seconds"
 
         with caplog.at_level(logging.WARNING):
-            costed = study.with_cost("normal")
+            costed = study.with_cost("normal", job=JOB)
 
-        assert values_of(costed, "slow", service_units) == [208.0, 104.0]
-        assert service_units_per_model_year not in costed.data["slow"]["payu"]
-        assert model_years_per_day not in costed.data["slow"]["payu"]
-        assert model_years_per_day in costed.data["fast"]["payu"]
+        assert values_of(costed, "slow", service_units) == [208.0]
+        assert service_units_per_model_year not in costed.data["slow"]["cost"]
+        assert model_years_per_day not in costed.data["slow"]["cost"]
+        assert model_years_per_day in costed.data["fast"]["cost"]
         assert (
             "The model years of experiment 'slow' could not be read, so it is given no service units per model year "
             "and no model years per day: ValueError: a run of 864000 seconds" in caplog.text
         )
         assert "reads no run length" not in caplog.text
 
+    @pytest.mark.parametrize("job", ["Total", [JOB]], ids=["name", "list"])
+    def test_a_job_that_is_not_one_region_is_refused(self, job):
+        with pytest.raises(TypeError, match=r"charged for the time of one region, given as a Region.*Got"):
+            costed_study().with_cost("normal", job=job)
+
+    def test_a_queue_without_a_rate_is_refused(self):
+        with pytest.raises(ValueError, match=r"no charge rate for the queue 'gpuvolta'. The queues of Gadi with one"):
+            costed_study().with_cost("gpuvolta", job=JOB)
+
+    def test_an_experiment_without_the_region_is_refused(self):
+        study = costed_study()
+        study.data["slow"] = make_component_dataset([1.0, 2.0])
+
+        with pytest.raises(ValueError, match=r"No profiling data found for 'payu' in experiment 'slow'"):
+            study.with_cost("normal", job=JOB)
+        with pytest.raises(ValueError, match=r"Regions \['Atmosphere'\] not found in 'payu' for experiment 'fast'"):
+            study.with_cost("normal", job=Region("payu", "Atmosphere"))
+
+    def test_a_region_without_tmax_is_refused(self):
+        with pytest.raises(ValueError, match=r"The log 'component' of experiment 'fast' has no metric 'maximum time'"):
+            costed_study().with_cost("normal", job=Region("component", "Region 1"))
+
+    def test_a_region_with_a_time_for_each_pe_is_refused(self):
+        """A job has one walltime, and each PE's would give a cost for each PE."""
+        per_pe = xr.DataArray([[1.0, 2.0, 3.0]], dims=["region", "pe"]).pint.quantify(tmax.units)
+        study = ParsedStudy(
+            [Path("exp1")],
+            ncpus=[4],
+            datasets=[{"per_pe": xr.Dataset({tmax: per_pe}, coords={"region": ["Total"], "pe": [0, 1, 2]})}],
+        )
+
+        with pytest.raises(ValueError, match=r"'Total' of log 'per_pe' has a maximum time for each of \['pe'\]"):
+            study.with_cost("normal", job=Region("per_pe", "Total"))
+
+    def test_results_costed_already_are_refused(self):
+        """Their log "cost" would be replaced, as would a log of that name that the application writes."""
+        costed = costed_study().with_cost("normal", job=JOB)
+
+        with pytest.raises(ValueError, match=r"Experiments \['fast', 'slow'\] have a log named 'cost' already"):
+            costed.with_cost("express", job=JOB)
+
+    def test_an_experiment_whose_cpus_are_not_known_is_refused(self):
+        study = costed_study()
+        study.experiments["slow"].ncpus = None
+        study.experiments["slow"].ncpus_error = "FileNotFoundError: no job file"
+
+        with pytest.raises(ValueError, match="The number of CPUs of experiment 'slow' is not known: FileNotFound"):
+            study.with_cost("normal", job=JOB)
+
     def test_runs_are_refused_until_reduced(self):
         """The minimum of the model years per day of aggregate_runs would otherwise be of the slowest run."""
         study = ParsedStudy([Path("exp1")], ncpus=[4], datasets=[{"component": runs_of([[4.0, 1.0], [2.0, 1.0]])}])
 
         with pytest.raises(ValueError, match="'run' dimension"):
-            study.with_cost("normal")
+            study.with_cost("normal", job=Region("component", "Region 1"))
 
     def test_the_model_years_are_kept_by_every_reduction(self, run_data):
         """A run, a reduction and a copy keep them, so the cost can be computed after any of them."""

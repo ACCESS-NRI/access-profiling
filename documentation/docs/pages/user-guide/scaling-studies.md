@@ -143,48 +143,61 @@ This prints the parallel efficiency of MOM5's total runtime at every number of C
 
 How much does each size cost, and how much does it simulate in a day? NCI charges a job on Gadi in service units
 (SU), and the speed of a climate model is usually given in model years per day. The method
-[`with_cost`][access.profiling.results.ProfilingResults.with_cost] computes both, for every region, from its `tmax`.
-It needs the queue the jobs ran in, which sets the charge rate. The jobs of our example ran on nodes of 104 cores,
-which are those of the `normalsr` queue:
+[`with_cost`][access.profiling.results.ProfilingResults.with_cost] computes both for each experiment, from the time
+its job took.
+
+No log records the walltime that NCI charges for, so you name a region that spans the job, and its `tmax` is the time
+charged. For a Payu model, this is `payu_total_duration_seconds` in the log `payu`, which runs from setting up the run
+to archiving it. `with_cost` also needs the queue the jobs ran in, which sets the charge rate. The jobs of our example
+ran on nodes of 104 cores, which are those of the `normalsr` queue:
 
 ```python
+from access.profiling import Region
 from access.profiling.metrics import model_years_per_day, service_units, service_units_per_model_year
 
-costed = best.with_cost(queue="normalsr")
+job = Region("payu", "payu_total_duration_seconds")
+costed = best.with_cost(queue="normalsr", job=job)
 ```
 
-`costed` holds new results, in which every log with `tmax` has three more metrics:
+`costed` holds new results, in which each experiment has one more log, `cost`. Its one region, `experiment`, has four
+metrics:
 
 | Metric | Units | What it is |
 |---|---|---|
-| `service_units` | SU | What NCI charges for the time in the region: $n \cdot t_h \cdot r$ |
+| `tmax` | s | The time of the region you named, which is the time charged |
+| `service_units` | SU | What NCI charges for the job: $n \cdot t_h \cdot r$ |
 | `service_units_per_model_year` | SU / model_year | That cost, divided by the model years one run simulates: $n \cdot t_h \cdot r / y$ |
-| `model_years_per_day` | model_year / day | The model years one run simulates, divided by the time in the region: $y / t_d$ |
+| `model_years_per_day` | model_year / day | The model years one run simulates, divided by the time charged: $y / t_d$ |
 
-Here $n$ is the number of CPUs of the job, $t_h$ and $t_d$ are the `tmax` of the region in hours and in days, and $r$
-is the charge rate of the queue, in SU per CPU-hour. $y$ is the number of model years one run simulates. The rates
-are those of NCI's [Queue Limits](https://opus.nci.org.au/spaces/Help/pages/236881198/Queue+Limits) page, kept in
+Here $n$ is the number of CPUs of the job, $t_h$ and $t_d$ are the time charged in hours and in days, and $r$ is the
+charge rate of the queue, in SU per CPU-hour. $y$ is the number of model years one run simulates. The rates are those
+of NCI's [Queue Limits](https://opus.nci.org.au/spaces/Help/pages/236881198/Queue+Limits) page, kept in
 [`GADI_CHARGE_RATES`][access.profiling.nci.GADI_CHARGE_RATES]. A queue that is not there, such as a GPU queue, is
 refused.
 
-You read the new metrics like any other, by passing them as `metric`. For example, this prints the cost of the whole
-model for each number of CPUs:
+The other logs are kept as they were, and their regions get no cost. This is because NCI charges for the CPUs of the
+whole job, which a component does not use on its own.
+
+You read the cost like any other region, as `Region("cost", "experiment")`, and pass the metric as `metric`. For
+example, this prints the cost of each number of CPUs:
 
 ```python
-print(costed.table(regions[0], "ncpus", metric=service_units))
+cost = Region("cost", "experiment")
+print(costed.table(cost, "ncpus", metric=service_units))
 ```
 
 The table holds the SU of each number of CPUs, and names its units in `attrs["units"]`. This plots the model years
 per day against the number of CPUs:
 
 ```python
-ax = costed.plot_metric(regions[0], "ncpus", metric=model_years_per_day)
+ax = costed.plot_metric(cost, "ncpus", metric=model_years_per_day)
 ```
 
-Which region should you use? The cost of a region is what the job would cost if it took only that time. NCI charges
-for the walltime of the whole job, so the cost of the job is that of a region spanning it. For a Payu model, this is
-`Region("payu", "payu_total_duration_seconds")`, which includes setting up the run and archiving it. The time the
-model itself ran, `payu_model_run_duration_seconds`, gives the cost of running the model alone.
+Which region should you name? It must be of the job whose CPUs `ncpus` counts, and span as much of the job as a log
+records. `payu_total_duration_seconds` leaves out only what the job does before Payu starts timing it and after Payu
+stops. The time the model itself ran, `payu_model_run_duration_seconds`, also leaves out setting up and archiving the
+run. It therefore gives a smaller cost than NCI charges, and more model years per day than the job achieved. For a
+Cylc Rose suite, the region is the time of the UM's task, as [Cylc Rose suites](../access/cylc-rose-suites.md) shows.
 
 The model years of a run are read from the configuration of each experiment when it is parsed.
 [ACCESS models](../access/index.md) says which setting each model states them in. Years and months are counted
@@ -198,12 +211,12 @@ the best of several experiments therefore keep the largest. For example, this ke
 CPUs that simulates the most model years per day:
 
 ```python
-fastest = results.with_cost(queue="normalsr").select_best_experiments(by=regions[0], metric=model_years_per_day)
+fastest = results.with_cost(queue="normalsr", job=job).select_best_experiments(by=cost, metric=model_years_per_day)
 ```
 
 Like the other readers, `with_cost` refuses data with a `run` dimension, so reduce the runs first, as
-[Repeated runs](analysing-data.md#repeated-runs) explains. `aggregate_runs("min")` keeps the smallest time of each
-region, which gives the smallest cost and the most model years per day.
+[Repeated runs](analysing-data.md#repeated-runs) explains. `select_best_run(job)` keeps the run whose job took the
+least time, which gives the smallest cost and the most model years per day.
 
 NCI charges a job for the larger of two numbers: its CPUs, and the memory it asked for divided by the memory that
 each CPU of the queue comes with. The package counts only the CPUs. A job that asked for more memory than its CPUs

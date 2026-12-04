@@ -7,7 +7,8 @@
 with what tells each experiment from the others, its labels, its layout and the CPUs its job occupied. They are read
 when the experiment is parsed, while its directory is open, so that nothing is extracted from an archive again, and
 the results need no manager to be read. So are the model years one run simulates, from which `with_cost` computes,
-with the CPUs, what each region costs and how many model years it simulates per day.
+with the CPUs and the time of a region spanning the job, what each experiment cost and how many model years it
+simulated per day.
 
 The plots return the axes they drew on, and show nothing themselves: a notebook shows the figure at the end of the
 cell, and the axes are what a notebook customises, as `ax.set(yscale="log")` does. A plot given axes draws on them.
@@ -57,6 +58,10 @@ logger = logging.getLogger(__name__)
 
 # The statistics the runs of an experiment can be reduced with, named as the methods of a dataset computing them.
 _RUN_STATISTICS = ("min", "max", "mean", "median")
+
+# The log and the region with_cost puts the cost of each experiment in, read as Region("cost", "experiment").
+_COST_LOG = "cost"
+_COST_REGION = "experiment"
 
 
 @dataclass(frozen=True)
@@ -864,24 +869,39 @@ class ProfilingResults:
                 )
         return ProfilingResults(self.application, experiments, self.skipped)
 
-    def with_cost(self, queue: str) -> "ProfilingResults":
-        """Returns results adding what each region costs on NCI's Gadi, and how many model years it simulates per day.
+    def with_cost(self, queue: str, *, job: Region) -> "ProfilingResults":
+        """Returns results adding what the job of each experiment cost on NCI's Gadi, and its model years per day.
 
-        Three metrics are computed from `tmax` and added beside it, for every region of every log that has it:
+        NCI charges a job for the walltime it used, times the CPUs it was charged for, times the charge rate of its
+        queue. No log records that walltime, so you name the region whose `tmax` stands for it: one that spans the
+        job whose CPUs `ncpus` counts. The results gain a log of their own, "cost", with one region, "experiment",
+        which holds four metrics:
 
-        - `service_units`: what NCI charges for the time in the region, in its service units (SU). That is the CPUs
-          of the job, times the hours, times the charge rate of the queue.
+        - `tmax`: the time of the region you named, which is the time charged.
+        - `service_units`: what NCI charges for that time, in its service units (SU). That is the CPUs of the
+          experiment, times the hours, times the charge rate of the queue.
         - `service_units_per_model_year`: that cost, divided by the model years one run of the experiment simulates.
-        - `model_years_per_day`: the model years one run simulates, divided by the time in the region in days. A
-          larger value is better, so the selections and the plots that keep the best of several experiments keep
-          the largest.
+        - `model_years_per_day`: the model years one run simulates, divided by the time charged in days. A larger
+          value is better, so the selections and the plots that keep the best of several experiments keep the
+          largest.
 
-        NCI charges for the walltime the whole job used. A region that spans the job, such as Payu's
-        `payu_total_duration_seconds` in the log "payu", therefore gives what the job cost, and a region that spans
-        less gives what that part of the run would cost on its own. The model years are read from the experiment's
-        configuration when it is parsed: those of one Payu run, or of one cycle of a Rose suite, whose task logs
-        each record one cycle. A region spanning several cycles, as the Cylc suite log's `pipeline_elapsed_time`
-        does, is therefore right only for a run of one cycle.
+        The other logs are kept as they are, and the cost is read as any other region is. For example, the cost of
+        each experiment of a Payu study, at the best of its runs:
+
+        ```python
+        best = results.select_best_run(Region("payu", "payu_model_run_duration_seconds"))
+        costed = best.with_cost("normalsr", job=Region("payu", "payu_total_duration_seconds"))
+        costed.table(Region("cost", "experiment"), "ncpus", metric=service_units)
+        ```
+
+        For an experiment run by Payu, `payu_total_duration_seconds` in the log "payu" spans Payu's run, from its
+        setup to its archiving. It leaves out only what the job does before Payu starts timing it and after Payu
+        stops. `payu_model_run_duration_seconds` spans the model's run alone, so it gives a lower cost and more model
+        years per day. For a Rose suite, `ncpus` counts the CPUs of the UM's task, so the region is the time of one
+        of its tasks, such as its region in the log "cylc_tasks". The model years are read from the experiment's
+        configuration when it is parsed: those of one Payu run, or of one cycle of a Rose suite, which the UM's task
+        simulates. The Cylc suite log's `pipeline_elapsed_time` spans every task of every cycle, so it is not the time
+        of one job.
 
         NCI charges a job for the larger of its CPUs and the memory it asked for, counted in the memory that each
         CPU of the queue comes with. Only the CPUs are counted here, so a job that asked for more memory than its
@@ -889,22 +909,30 @@ class ProfilingResults:
 
         An experiment whose application states no run length, as ACCESS-rAM3 and ACCESS-CM3 state none, is given
         its service units only, with a warning. So is an experiment whose model years could not be read, such as a
-        run length in days in a calendar with leap years, with a warning that names it and says why. A log without
-        `tmax` is kept as it is. The datasets are deep copies, and the results this is called on are left as they
-        were.
+        run length in days in a calendar with leap years, with a warning that names it and says why. The datasets are
+        deep copies, and the results this is called on are left as they were.
 
         Args:
             queue (str): The Gadi queue the jobs ran in, which sets the charge rate, such as "normal" or "normalsr":
                 one of the keys of `GADI_CHARGE_RATES` in `access.profiling.nci`.
+            job (Region): The region whose `tmax` is the time NCI charged for, in a log of the job whose CPUs
+                `ncpus` counts.
 
         Returns:
-            ProfilingResults: The results, with the three metrics added.
+            ProfilingResults: The results, with the log "cost" added to each experiment.
 
         Raises:
+            TypeError: If `job` is not one Region.
             ValueError: If the queue is not one of `GADI_CHARGE_RATES`, if these results hold no experiments, if their
-                profiling data still has a 'run' dimension, or if the number of CPUs of an experiment could not be
-                read.
+                profiling data still has a 'run' dimension, if an experiment has no `tmax` of the region, or more
+                than one, if an experiment has a log named "cost" already, or if the number of CPUs of an experiment
+                could not be read.
         """
+        if not isinstance(job, Region):
+            raise TypeError(
+                "An experiment is charged for the time of one region, given as a Region, such as "
+                f"Region('payu', 'payu_total_duration_seconds'). Got {job!r}."
+            )
         if queue not in GADI_CHARGE_RATES:
             raise ValueError(
                 f"There is no charge rate for the queue {queue!r}. The queues of Gadi with one are "
@@ -912,12 +940,26 @@ class ProfilingResults:
             )
         charge = GADI_CHARGE_RATES[queue] * Unit("SU / hour")
         exp_names = self._names()
+        costed = [exp_name for exp_name in exp_names if _COST_LOG in self.data[exp_name]]
+        if costed:
+            raise ValueError(
+                f"Experiments {costed} have a log named '{_COST_LOG}' already, which is where with_cost puts the cost. "
+                "Call with_cost on results that are not costed yet."
+            )
+        charged = self._region_data([job], exp_names, tmax)
 
         data = {}
         no_run_length = []
         for exp_name in exp_names:
             experiment = self.experiments[exp_name]
-            ncpus = self._ncpus(exp_name)
+            cost = charged[exp_name].assign_coords(region=[_COST_REGION])
+            extra = sorted(set(cost[tmax].dims) - {"region"})
+            if extra:
+                raise ValueError(
+                    f"The region '{job.name}' of log '{job.log}' has a {tmax} for each of {extra} in experiment "
+                    f"'{exp_name}', so it is not the time of one job. Name a region with one time."
+                )
+            cost[service_units] = (cost[tmax] * self._ncpus(exp_name) * charge).pint.to(service_units.units)
             if experiment.model_years_error is not None:
                 logger.warning(
                     f"The model years of experiment '{exp_name}' could not be read, so it is given no "
@@ -925,18 +967,13 @@ class ProfilingResults:
                 )
             elif experiment.model_years is None:
                 no_run_length.append(exp_name)
-            data[exp_name] = {}
-            for log, ds in experiment.data.items():
-                ds = ds.copy(deep=True)
-                if tmax in ds:
-                    ds[service_units] = (ds[tmax] * ncpus * charge).pint.to(service_units.units)
-                    if experiment.model_years is not None:
-                        years = experiment.model_years * Unit("model_year")
-                        ds[service_units_per_model_year] = (ds[service_units] / years).pint.to(
-                            service_units_per_model_year.units
-                        )
-                        ds[model_years_per_day] = (years / ds[tmax]).pint.to(model_years_per_day.units)
-                data[exp_name][log] = ds
+            else:
+                years = experiment.model_years * Unit("model_year")
+                cost[service_units_per_model_year] = (cost[service_units] / years).pint.to(
+                    service_units_per_model_year.units
+                )
+                cost[model_years_per_day] = (years / cost[tmax]).pint.to(model_years_per_day.units)
+            data[exp_name] = {log: ds.copy(deep=True) for log, ds in experiment.data.items()} | {_COST_LOG: cost}
         if no_run_length:
             logger.warning(
                 f"{self.application.name!r} reads no run length from experiments {no_run_length}, so they are given "
