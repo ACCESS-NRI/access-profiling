@@ -475,6 +475,82 @@ class TestLatestAttempt:
         assert logs["payu"][0].filepath == latest
 
 
+class TestAddedVersions:
+    """The versions the runs of an added experiment used, which the history reads from Payu's job files."""
+
+    @staticmethod
+    def job_info(commit: str, payu_version: str = "1.1.6") -> dict:
+        """A job file as Payu writes it with its run log and the experiment's metadata on, which they are by default."""
+        return {
+            **pbs_job_info(240),
+            "payu_version": payu_version,
+            "payu_config": {"modules": {"use": ["/g/data/vk83/modules"], "load": ["access-esm1p6/2025.06.001"]}},
+            "experiment_metadata": {"url": "https://github.com/ACCESS-NRI/access-esm1.6-configs.git"},
+            "payu_run_id": commit,
+        }
+
+    @staticmethod
+    def engine_of_added(manager) -> dict:
+        """Adds `release`, whose job files a test has written, and returns the engine of its history entry."""
+        manager.add_experiment_from_directory("release", Path("release"))
+        (entry,) = manager._read_study()["history"]
+        assert entry["control"] is None, "it was not made from the manager's control"
+        return entry["engine"]
+
+    def test_each_run_records_its_repository_commit_modules_and_payu_version(self, manager):
+        """In the order of the runs, since the run log commits the configuration again before each of them."""
+        release = manager.work_dir / "release"
+        write_job_file(release, 1, self.job_info("8c1e2f0", payu_version="1.1.7"))
+        write_job_file(release, 0, self.job_info("1f0c3a9"), job_id="20260924120000")
+
+        assert self.engine_of_added(manager) == {
+            "runs": [
+                {
+                    "run": 0,
+                    "repository": "https://github.com/ACCESS-NRI/access-esm1.6-configs.git",
+                    "commit": "1f0c3a9",
+                    "modules": {"use": ["/g/data/vk83/modules"], "load": ["access-esm1p6/2025.06.001"]},
+                    "payu_version": "1.1.6",
+                },
+                {
+                    "run": 1,
+                    "repository": "https://github.com/ACCESS-NRI/access-esm1.6-configs.git",
+                    "commit": "8c1e2f0",
+                    "modules": {"use": ["/g/data/vk83/modules"], "load": ["access-esm1p6/2025.06.001"]},
+                    "payu_version": "1.1.7",
+                },
+            ]
+        }
+
+    def test_a_run_is_read_from_its_latest_attempt(self, manager):
+        """A run submitted again after a failure keeps the job file of each attempt: only the latest one ran it."""
+        release = manager.work_dir / "release"
+        write_job_file(release, 0, self.job_info("1f0c3a9"), job_id="149764665.gadi-pbs")
+        write_job_file(release, 0, self.job_info("8c1e2f0"), job_id="149764670.gadi-pbs")
+
+        assert [run["commit"] for run in self.engine_of_added(manager)["runs"]] == ["8c1e2f0"]
+
+    def test_what_a_job_file_does_not_record_is_null(self, manager):
+        """Without the run log, Payu records no commit, and without metadata, no repository: nothing is guessed."""
+        write_job_file(manager.work_dir / "release", 0, {**pbs_job_info(240), "payu_run_id": None})
+
+        assert self.engine_of_added(manager) == {
+            "runs": [{"run": 0, "repository": None, "commit": None, "modules": None, "payu_version": None}]
+        }
+
+    def test_a_job_file_that_cannot_be_read_is_left_out(self, manager, caplog):
+        release = manager.work_dir / "release"
+        write_job_file(release, 0, self.job_info("1f0c3a9"))
+        unreadable = write_job_file(release, 1, {})
+        unreadable.write_text("{ cut short")
+
+        with caplog.at_level(logging.DEBUG, logger="access.profiling.payu_manager"):
+            engine = self.engine_of_added(manager)
+
+        assert [run["run"] for run in engine["runs"]] == [0]
+        assert f"Could not read the Payu job file {unreadable}" in caplog.text
+
+
 class TestRecordedNcpus:
     """The core count the scheduler recorded, read back from the Payu job files."""
 

@@ -520,6 +520,29 @@ The status of each suite is read from its run directory. A suite is DONE if all 
 one of them failed and is not run again, RUNNING if some tasks are still going, and NEW if it has not run. Note that if you register a
 suite without its run directory, it stays NEW, because the manager has nowhere to read its status from.
 
+The manager also records which version of the suite ran, in the history of the study. When `rose suite-run` runs a
+suite, it writes the version control information of the suite into `log/rose-suite-run.version`, in the run
+directory. The manager reads this file, and the history entry of the call then has `suite` in its `engine`, with
+these entries:
+
+| Entry | What it holds |
+|---|---|
+| `source` | The directory that the suite was run from. |
+| `url`, `revision` | For a Subversion working copy, its URL and its revision, as `svn info` printed them. |
+| `describe` | For a git repository, what `git describe` printed. |
+| `uncommitted_changes` | Whether the suite had changes that were not committed, as `svn status` or `git status` listed them. It covers staged changes and files not under version control, which a diff does not show. |
+
+The manager reads `uncommitted_changes` so as never to miss a change. This means that it is `true` wherever the
+status does not show the suite clean. A Subversion working copy with externals reads as changed, since `svn status`
+lists them. So does a git repository whose `git status` is not in English, since the manager looks for the words
+`nothing to commit`. Rose asks for English with `LANG=C`, but an `LC_ALL` that you set overrides it. A git
+repository whose `git status` prints its short format, as the git setting `status.short` asks for, reads as changed
+too, since that format prints nothing for a clean suite.
+
+Note that Rose runs no other git command once `git describe` fails, as it does in a repository without an annotated
+tag. The history then only has the directory. Nothing is recorded for a suite that you register without its run
+directory, or before it has run.
+
 The experiment has the name of the suite, which is the name of its directory in the working directory. It can be
 anything without a `/`, except a name of the form `exp-<digits>`, which is how generated experiments are named. The
 manager writes a record into the directory of the suite, with the run directory you gave. You therefore register

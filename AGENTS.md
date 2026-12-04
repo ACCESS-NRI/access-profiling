@@ -255,7 +255,9 @@ guide with the change.
   `read_versioned` refuses a file that states another one, or none, naming the file. The record states its own
   because it is written once and read from an archive long after, by whatever version of the package is installed
   then, while the study file is rewritten at every call and cannot speak for it. A change to what either file holds
-  is a new version, and a reader for the old one.
+  is a new version, and a reader for the old one. The exception is what a history entry's `control` and `engine`
+  hold: nothing reads them back (only `application` is read, by `_refuse_another_application`), so a key added
+  there is not a new version, until something reads it.
 - **An experiment is identified by its record, not its name**: the layout it was given, compared by
   `Application.layout_key`, and its `changes`. `layout_key` must therefore be distinct for every layout and the same
   every time for the same one, and changing how a model keys its layouts means generation no longer recognises
