@@ -33,10 +33,21 @@ A warning about identifying load-imbalance.
 ********
 ```
 
+Count is the number of times each PET ran the region, and Mean, Min and Max are the mean, minimum and maximum across
+PETs of the total time each PET spent in it. ESMF writes `MULTIPLE` as the Count of a region that not every PET ran the
+same number of times. The rest of its line is read as on any other, so the region is kept, with its count missing.
+
 Note that the profiling summary stats may contain identical region names
-e.g. [ATM-TO-MED] RunPhase1 is found twice in OM3.
+e.g. [ATM-TO-MED] RunPhase1 is found twice in OM3. ESMF never repeats a name under one parent, so the hierarchical
+format keeps each occurrence under its own parent, while the flat format merges them into one region. It takes
+occurrences with the same numbers of PETs and of PEs to have run on the same PETs, on which the totals of the
+occurrences add up, and so do their means and their counts. The minimum and the maximum of the sum cannot be worked out
+from those of each occurrence. The merged region has the sums of their minimums and of their maximums instead, which
+bound them: no PET spent less time in the region than the first, and none spent more than the second. No PET can be
+named for either, so their PETs are missing.
 """
 
+import math
 import os
 from pathlib import Path
 
@@ -85,7 +96,9 @@ class ESMFSummaryProfilingParser(ProfilingParser):
 
         Returns:
             dict: Parsed timing information, in the flat format, or in the hierarchical one if this parser was
-                created with hierarchical=True.
+                created with hierarchical=True. A count ESMF gives as `MULTIPLE` is NaN. The minimum and maximum times
+                of a region the flat format merges are the sums of those of its occurrences, which bound its own, and
+                their PETs are NaN.
 
         Raises:
             ValueError: If no ESMF summary profiling data is found.
@@ -121,7 +134,7 @@ class ESMFSummaryProfilingParser(ProfilingParser):
                 stats_dict = {
                     pets: int(stats[0]),
                     pes: int(stats[1]),
-                    count: int(stats[2]),
+                    count: math.nan if stats[2] == "MULTIPLE" else int(stats[2]),
                     tavg: float(stats[3]),
                     tmin: float(stats[4]),
                     pemin: int(stats[5]),
@@ -167,7 +180,8 @@ def _update_flat_result(result: dict, stats_dict: dict, region: str):
     """Helper function to update flat result.
 
     Besides appending results, this function also checks whether the region already exists
-    and aggregates the metric values in result if possible.
+    and aggregates the metric values in result if possible: the counts, the means, and the minimum and maximum
+    times are added, and the PETs of the minimum and maximum are made missing, as the module docstring explains.
 
     Args:
         result (dict): The flat result dictionary to update.
@@ -181,23 +195,14 @@ def _update_flat_result(result: dict, stats_dict: dict, region: str):
     # Flat structure: just use region name as key
     try:
         idx = result["region"].index(region)
-        # only update existing region if PETs and PEs are same
-        if (
-            result[pets][idx] == stats_dict[pets]
-            and result[pes][idx] == stats_dict[pes]
-            and stats_dict[pets] == stats_dict[pes]
-        ):
-            # new avg is weighted average using count as the weight
-            result[tavg][idx] = (result[tavg][idx] * result[count][idx] + stats_dict[tavg] * stats_dict[count]) / (
-                result[count][idx] + stats_dict[count]
-            )
-            result[count][idx] += stats_dict[count]
-            if stats_dict[tmin] < result[tmin][idx]:
-                result[tmin][idx] = stats_dict[tmin]
-                result[pemin][idx] = stats_dict[pemin]
-            if stats_dict[tmax] > result[tmax][idx]:
-                result[tmax][idx] = stats_dict[tmax]
-                result[pemax][idx] = stats_dict[pemax]
+        # only update existing region if PETs and PEs are same. PEs is the sum of the PEs of each PET, so it is
+        # larger than PETs where a PET holds several.
+        if result[pets][idx] == stats_dict[pets] and result[pes][idx] == stats_dict[pes]:
+            # A missing count stays missing, since NaN added to a number is NaN.
+            for metric in (count, tavg, tmin, tmax):
+                result[metric][idx] += stats_dict[metric]
+            for metric in (pemin, pemax):
+                result[metric][idx] = math.nan
         else:
             raise NotImplementedError(
                 "I don't know what to do with multiple regions with same name, but different PETs/PEs."
