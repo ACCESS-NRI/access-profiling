@@ -205,6 +205,45 @@ def test_om2_parse_layout_reads_the_cores_of_every_submodel(tmp_path):
     assert layout.n_cores == 241
 
 
+class TestOM2ModelYears:
+    """The model years of a run are read from the restart period libaccessom2 runs each job for."""
+
+    @staticmethod
+    def _accessom2_nml(tmp_path, restart_period):
+        (tmp_path / "accessom2.nml").write_text(
+            "&accessom2_nml\n    log_level = 'DEBUG'\n    ice_ocean_timestep = 3600\n/\n\n"
+            "&date_manager_nml\n    forcing_start_date = '1900-01-01T00:00:00'\n"
+            f"    forcing_end_date = '1901-01-01T00:00:00'\n{restart_period}/\n"
+        )
+        return tmp_path
+
+    def test_years_give_them(self, tmp_path):
+        """The 1° release runs five years at a time."""
+        path = self._accessom2_nml(tmp_path, "    restart_period = 5, 0, 0\n")
+
+        assert OM2_1DEG.parse_model_years(path) == 5.0
+
+    def test_months_are_twelfths_of_a_year(self, tmp_path):
+        """The 0.1° release runs three months at a time."""
+        path = self._accessom2_nml(tmp_path, "    restart_period = 0, 3, 0\n")
+
+        assert OM2_01DEG.parse_model_years(path) == 0.25
+
+    def test_a_length_in_seconds_is_refused(self, tmp_path):
+        """The calendar is the forcing's, which no file states, so the length of a year is not known."""
+        path = self._accessom2_nml(tmp_path, "    restart_period = 0, 0, 864000\n")
+
+        with pytest.raises(ValueError, match=r"The restart_period of .*accessom2.nml states a run length of 864000"):
+            OM2_1DEG.parse_model_years(path)
+
+    def test_a_namelist_stating_no_restart_period_is_refused(self, tmp_path):
+        """Nothing then states how long a run is."""
+        path = self._accessom2_nml(tmp_path, "")
+
+        with pytest.raises(ValueError, match="states the restart_period of its date_manager_nml group as None"):
+            OM2_1DEG.parse_model_years(path)
+
+
 @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
 def test_om2_generate_scaling_experiments(mock_experiment_generator, tmp_path):
     """Test that ACCESS-OM2 scaling experiments can be generated end to end."""

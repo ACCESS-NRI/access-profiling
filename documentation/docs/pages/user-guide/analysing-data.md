@@ -167,6 +167,9 @@ PEs, tells you how much work a region does instead. For example, `results.plot_b
 the mean time. You import the metrics from `access.profiling.metrics`. The difference between the two shows how unevenly
 the work is shared among the PEs. Logs that only give one time per region, such as Payu's timings and the Cylc logs,
 store it as `tmax`. [Log formats](../access/log-formats.md) lists which metrics each log of the ACCESS models provides.
+What the job of an experiment costs on Gadi, and how many model years it simulates per day, are metrics computed from
+the `tmax` of a region that spans the job, as
+[Cost and model years per day](scaling-studies.md#cost-and-model-years-per-day) explains.
 
 ## Working with the data directly
 

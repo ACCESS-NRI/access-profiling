@@ -40,6 +40,23 @@ that some logs only give one time per region. In that case the time is stored as
 A parser can also have metrics of its own, for quantities that the predefined metrics do not cover. Some of the
 [log formats of the ACCESS models](../access/log-formats.md#metrics-of-their-own) do.
 
+No log holds the following metrics. [`with_cost`][access.profiling.results.ProfilingResults.with_cost] computes them
+from the `tmax` of a region that spans the job, and puts them in a log of their own, `cost`, as
+[Cost and model years per day](scaling-studies.md#cost-and-model-years-per-day) shows:
+
+| Constant | Name | Units | Meaning |
+|---|---|---|---|
+| `service_units` | service units | SU | Service units NCI charges for the job |
+| `service_units_per_model_year` | service units per model year | SU / model_year | Service units NCI charges for the job, per model year one run simulates |
+| `model_years_per_day` | model years per day | model_year / day | Model years one run simulates, divided by the time charged for the job in days |
+
+A model year is a year of the model's calendar, which may have 360 or 365 days, or leap years. Its unit is
+therefore `model_year`, which the package defines, rather than pint's `year` of 365.25 days. pint then refuses to
+convert model years per day into days per day, or a cost per model year into a cost per hour.
+
+A larger number of model years per day is better, unlike every other metric. A metric says so in its
+`larger_is_better`, and the selections and the plots that keep the best of several values keep the largest of it.
+
 ## Things to watch for
 
 - When a log names two regions the same way, the second is renamed with a `_2` suffix, the third with `_3`, and so

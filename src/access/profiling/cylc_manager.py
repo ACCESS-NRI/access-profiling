@@ -689,6 +689,23 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         """
         return self.application.read_layout(self._suite_conf(path, run_path))
 
+    def _parse_model_years(self, path: Path, run_path: Path | None) -> float | None:
+        """Returns the model years each cycle of a suite simulates, from the same file as its layout.
+
+        Args:
+            path (Path): Path to the experiment directory.
+            run_path (Path | None): Optional path to a separate runs directory, whose run configuration is
+                preferred.
+
+        Returns:
+            float | None: The model years, or None if the configuration names no `run_length_variable`.
+
+        Raises:
+            FileNotFoundError: If neither configuration file exists.
+            ValueError: For the reasons `RoseSuiteConfiguration.read_model_years` gives.
+        """
+        return self.application.read_model_years(self._suite_conf(path, run_path))
+
     @staticmethod
     def _suite_conf(path: Path, run_path: Path | None) -> Path:
         """Returns the file the variables of a suite are read from.

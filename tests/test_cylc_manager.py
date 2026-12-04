@@ -1623,6 +1623,18 @@ class TestLayoutsOfAddedSuites:
         assert results.experiments["u-aa123"].layout.n_cores == 4
         assert results.experiments["u-aa123"].ncpus == 4
 
+    def test_the_model_years_are_read_from_the_same_file(self, tmp_path):
+        """A cycle of one month, as the run recorded it, rather than the year the suite's own file states."""
+        manager = mock_manager(tmp_path / "work", tmp_path / "archive", run_length_variable="RESUB")
+        write_suite_conf(manager.work_dir / "u-aa123", {"um_layout": "2,2", "RESUB": "'P1Y'"})
+        run_path = tmp_path / "cylc-run" / "u-aa123"
+        write_suite_conf(run_path, {"um_layout": "2,2", "RESUB": "'P1M'"}, "log/rose-suite-run.conf")
+        manager.add_rose_experiment("u-aa123", run_path=run_path)
+
+        results = self.parsed(manager, {"u-aa123": 10.0})
+
+        assert results.experiments["u-aa123"].model_years == pytest.approx(1 / 12)
+
     def test_its_cores_are_a_coordinate(self, tmp_path):
         _, results = self.added(tmp_path, {(4, 2): 10.0, (2, 2): 18.0})
 

@@ -179,6 +179,86 @@ def test_esm15_parse_layout_reads_the_cores_of_every_submodel(esm15, tmp_path):
     assert layout.n_cores == PREINDUSTRIAL_TOTAL_CORES
 
 
+class TestESM15ModelYears:
+    """The model years of a run are read as Payu's driver reads its length: config.yaml first, then the sea ice."""
+
+    CONFIG = "model: access\ncalendar:\n  start:\n    year: 101\n    month: 1\n    days: 1\n"
+
+    @staticmethod
+    def _input_ice(tmp_path, coupling):
+        (tmp_path / "ice").mkdir(exist_ok=True)
+        (tmp_path / "ice" / "input_ice.nml").write_text(f"&coupling\n{coupling}\n/\n")
+
+    def test_the_calendar_runtime_of_config_yaml_gives_them(self, esm15, tmp_path):
+        """The release runs a year at a time, which needs no calendar."""
+        (tmp_path / "config.yaml").write_text(self.CONFIG + "  runtime:\n    years: 1\n    months: 0\n    days: 0\n")
+
+        assert esm15.parse_model_years(tmp_path) == 1.0
+
+    def test_days_of_the_calendar_runtime_count_in_the_calendar_of_the_sea_ice(self, esm15, tmp_path):
+        """caltype 0 has no leap years, so 73 days are a fifth of a year."""
+        (tmp_path / "config.yaml").write_text(self.CONFIG + "  runtime:\n    years: 0\n    months: 0\n    days: 73\n")
+        self._input_ice(tmp_path, "  caltype = 0\n  runtime = 31536000")
+
+        assert esm15.parse_model_years(tmp_path) == pytest.approx(0.2)
+
+    def test_seconds_of_the_calendar_runtime_are_added_to_its_days(self, esm15, tmp_path):
+        """364 days and 86400 seconds are a year without leap years."""
+        (tmp_path / "config.yaml").write_text(
+            self.CONFIG + "  runtime:\n    years: 0\n    months: 0\n    days: 364\n    seconds: 86400\n"
+        )
+        self._input_ice(tmp_path, "  caltype = 0\n  runtime = 0")
+
+        assert esm15.parse_model_years(tmp_path) == 1.0
+
+    def test_an_empty_calendar_runtime_falls_back_on_the_sea_ice(self, esm15, tmp_path):
+        """Payu's driver tests the runtime for truth, so an empty one is not a run of no time."""
+        (tmp_path / "config.yaml").write_text(self.CONFIG + "  runtime: {}\n")
+        self._input_ice(tmp_path, "  caltype = 0\n  runtime = 31536000")
+
+        assert esm15.parse_model_years(tmp_path) == 1.0
+
+    def test_without_a_calendar_runtime_the_sea_ice_states_the_length(self, esm15, tmp_path):
+        """Payu's driver falls back on the runtime of the coupling group, in seconds."""
+        (tmp_path / "config.yaml").write_text(self.CONFIG)
+        self._input_ice(tmp_path, "  caltype = 0\n  runtime0 = 0\n  runtime = 31536000")
+
+        assert esm15.parse_model_years(tmp_path) == 1.0
+
+    def test_a_length_in_seconds_in_the_gregorian_calendar_is_refused(self, esm15, tmp_path):
+        """caltype 1 has leap years, so how many years 365 days are depends on the dates."""
+        (tmp_path / "config.yaml").write_text(self.CONFIG)
+        self._input_ice(tmp_path, "  caltype = 1\n  runtime = 31536000")
+
+        with pytest.raises(ValueError, match=r"The coupling runtime of .*input_ice.nml states a run length"):
+            esm15.parse_model_years(tmp_path)
+
+    def test_a_calendar_it_does_not_know_is_refused(self, esm15, tmp_path):
+        """A length in seconds cannot be counted in a calendar that is not told."""
+        (tmp_path / "config.yaml").write_text(self.CONFIG)
+        self._input_ice(tmp_path, "  caltype = 2\n  runtime = 31104000")
+
+        with pytest.raises(ValueError, match="states the calendar as caltype 2, which is neither 0"):
+            esm15.parse_model_years(tmp_path)
+
+    def test_a_sea_ice_stating_no_runtime_is_refused(self, esm15, tmp_path):
+        """Nothing then states how long a run is."""
+        (tmp_path / "config.yaml").write_text(self.CONFIG)
+        self._input_ice(tmp_path, "  caltype = 0")
+
+        with pytest.raises(ValueError, match="states no runtime either, so the length of a run cannot be told"):
+            esm15.parse_model_years(tmp_path)
+
+    def test_a_sea_ice_namelist_without_its_coupling_group_is_refused(self, esm15, tmp_path):
+        """The group is where both the length and the calendar are."""
+        (tmp_path / "config.yaml").write_text(self.CONFIG)
+        (tmp_path / "ice").mkdir()
+        (tmp_path / "ice" / "input_ice.nml").write_text("&setup_nml\n  diagfreq = 24\n/\n")
+
+        with pytest.raises(ValueError, match="input_ice.nml has no coupling group"):
+            esm15.parse_model_years(tmp_path)
+
+
 @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
 def test_esm15_generate_scaling_experiments(mock_experiment_generator, esm15, tmp_path):
     """Test that ACCESS-ESM1.5 scaling experiments can be generated end to end, as Payu's `access` model."""

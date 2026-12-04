@@ -59,6 +59,43 @@ def log_at(relative_path: str) -> LogLocator:
     return locate
 
 
+def run_length_years(
+    years: int = 0, months: int = 0, seconds: float = 0, *, days_per_year: int | None, source: str
+) -> float:
+    """Returns how many model years a run of the given length simulates, exactly.
+
+    Years and months are counted as model years, twelve months to the year, whatever the calendar. A length in days,
+    or in shorter units, is counted in the years of the model's calendar, which is exact only where every year has the
+    same length: 365 days in a calendar without leap years, 360 in a 360-day one. In a calendar with leap years, how
+    many years a number of days makes depends on the dates, which the configuration of a run does not state, so such a
+    length is refused rather than approximated.
+
+    Args:
+        years (int): Whole years of the run length.
+        months (int): Whole months of the run length.
+        seconds (float): The rest of the run length, in seconds: days are 86400 seconds each.
+        days_per_year (int | None): The days in every year of the model's calendar, or None where its years differ in
+            length, as in a calendar with leap years, or where the calendar is not stated.
+        source (str): What states the run length, such as the path of a file, for a message.
+
+    Returns:
+        float: The model years.
+
+    Raises:
+        ValueError: If the length has seconds and the calendar's years differ in length, or if it is not positive.
+    """
+    if seconds and days_per_year is None:
+        raise ValueError(
+            f"{source} states a run length of {seconds} seconds besides any years and months. How many model years "
+            "that is depends on the dates, since the model's calendar has years of different lengths or is not "
+            "stated, so state the run length in whole months or years."
+        )
+    total = years + months / 12 + (seconds / (86400 * days_per_year) if seconds else 0)
+    if total <= 0:
+        raise ValueError(f"{source} states a run of {total} model years, which simulates no time.")
+    return total
+
+
 @dataclass(frozen=True)
 class LogSpec:
     """One profiling log an application writes, declared rather than discovered.
@@ -184,6 +221,28 @@ class Application(ABC):
         Returns:
             ComponentLayout | None: The layout, or None if the files do not say.
         """
+
+    def parse_model_years(self, output_dir: Path) -> float | None:
+        """Returns the model years one run of an experiment simulates, read out of its configuration files.
+
+        This is what `ProfilingResults.with_cost` divides by and into: an experiment's model years per day, and its
+        cost per model year. The files state a run length in the application's own words, which `run_length_years` turns
+        into model years, exactly or not at all.
+
+        The default states no run length, and returns None: the experiments of such an application are given their
+        cost alone. It is not abstract, so that an application written before it keeps working. An application that
+        states a run length overrides it, and raises where an experiment's files lack one, so that the cost says why.
+
+        Args:
+            output_dir (Path): Directory holding the configuration files the experiment ran with.
+
+        Returns:
+            float | None: The model years, or None if this application states no run length anywhere.
+
+        Raises:
+            ValueError: If the files state no run length, or one that cannot be turned into model years exactly.
+        """
+        return None
 
     @property
     def control_changes(self) -> dict:

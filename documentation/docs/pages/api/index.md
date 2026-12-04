@@ -11,7 +11,7 @@ organised: the general modules first, and then those implementing them for the A
 | [Experiments](experiments.md) | `experiment` | Experiments, their statuses and their logs, configuration choices, and plans |
 | [Results](results.md) | `results` | The parsed data of a study, and the selections, tables and plots made from it |
 | [Parsers](parsers.md) | `parser` | Reading profiling logs |
-| [Metrics](metrics.md) | `metrics` | The quantities parsed for each region |
+| [Metrics](metrics.md) | `metrics`, `nci` | The quantities parsed for each region, and those computed from them with the charge rates of NCI's Gadi |
 | [Scaling and plotting](plotting.md) | `scaling`, `plotting_utils` | Speedup, efficiency and the plots |
 | [Payu](payu.md) | `payu_manager`, `payu_configuration`, `payujson_parser` | Applications run with Payu |
 | [Cylc and Rose](cylc-rose.md) | `cylc_manager`, `rose_configuration`, `cylc_parser` | Cylc suites configured with Rose |

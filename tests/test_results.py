@@ -13,7 +13,14 @@ import xarray as xr
 from conftest import MockApplication, layout_with, legend_labels
 
 from access.profiling.experiment import ExperimentCoordinate, component_cores
-from access.profiling.metrics import count, tavg, tmax
+from access.profiling.metrics import (
+    count,
+    model_years_per_day,
+    service_units,
+    service_units_per_model_year,
+    tavg,
+    tmax,
+)
 from access.profiling.results import ParsedExperiment, ProfilingResults, Region
 
 
@@ -36,7 +43,15 @@ class ParsedStudy:
         self.data = {name: dict(data) for name, data in zip(names, datasets or [{}] * len(names), strict=True)}
         counts = ncpus if ncpus is not None else [None] * len(names)
         self.experiments = {
-            name: SimpleNamespace(labels={}, layout=None, ncpus=n, layout_error=None, ncpus_error=None)
+            name: SimpleNamespace(
+                labels={},
+                layout=None,
+                ncpus=n,
+                layout_error=None,
+                ncpus_error=None,
+                model_years=None,
+                model_years_error=None,
+            )
             for name, n in zip(names, counts, strict=True)
         }
 
@@ -45,7 +60,14 @@ class ParsedStudy:
             self.application,
             {
                 name: ParsedExperiment(
-                    self.data[name], part.labels, part.layout, part.ncpus, part.layout_error, part.ncpus_error
+                    self.data[name],
+                    part.labels,
+                    part.layout,
+                    part.ncpus,
+                    part.layout_error,
+                    part.ncpus_error,
+                    part.model_years,
+                    part.model_years_error,
                 )
                 for name, part in self.experiments.items()
             },
@@ -1524,7 +1546,7 @@ class TestPlotMetric:
         with caplog.at_level(logging.INFO):
             block_study.plot_metric(BLOCK_STUDY_GROUP, component_cores("component"), metric=tavg)
 
-        assert "Experiments ['exp-0002', 'exp-0004'] all have 'component cores' 60. Plotting the fastest" in caplog.text
+        assert "Experiments ['exp-0002', 'exp-0004'] all have 'component cores' 60. Plotting the best" in caplog.text
         assert "Experiments ['exp-0001', 'exp-0003'] all have 'component cores' 120. Plotting" in caplog.text
 
     def test_with_a_series_the_report_says_which_line_the_point_is_on(self, block_study, caplog):
@@ -1534,7 +1556,7 @@ class TestPlotMetric:
             block_study.plot_metric(BLOCK_STUDY_GROUP, component_cores("component"), metric=tavg, series="blocks")
 
         assert "Experiments ['exp-0001', 'exp-0003'] all have 'component cores' 120 and 'blocks' 4." in caplog.text
-        assert caplog.text.count("Plotting the fastest of them") == 1, "no other point is shared"
+        assert caplog.text.count("Plotting the best of them") == 1, "no other point is shared"
 
     @pytest.mark.parametrize("order", [["exp-0001", "exp-0003"], ["exp-0003", "exp-0001"]])
     @mock.patch("access.profiling.results.plot_line_metrics")
@@ -1575,7 +1597,7 @@ class TestPlotMetric:
         with caplog.at_level(logging.INFO):
             block_study.plot_metric(BLOCK_STUDY_GROUP, component_cores("component"), metric=tavg, series="blocks")
 
-        assert "Plotting the fastest of them" not in caplog.text
+        assert "Plotting the best of them" not in caplog.text
 
     @mock.patch("access.profiling.results.plot_line_metrics")
     def test_the_x_axis_is_labelled_with_the_name_of_the_coordinate(self, mock_plot, block_study):
@@ -2159,3 +2181,314 @@ class TestPlotsDrawOnTheAxesTheyAreGiven:
         block_study.plot_component_scaling_data(BLOCK_STUDY_GROUP, metric=tavg, ax=mock.sentinel.ax)
 
         assert mock_plot.call_args.kwargs["ax"] is mock.sentinel.ax
+
+
+def timed(seconds):
+    """Returns the data of a log holding the time of two regions, "Total" and "Ocean", as tmax and as its count.
+
+    Args:
+        seconds (list[float]): The tmax of each region.
+
+    Returns:
+        dict[str, xr.Dataset]: The data, of a log named "payu".
+    """
+    return {
+        "payu": xr.Dataset(
+            {
+                tmax: xr.DataArray(seconds, dims=["region"]).pint.quantify(tmax.units),
+                count: xr.DataArray([1, 1], dims=["region"]).pint.quantify(count.units),
+            },
+            coords={"region": ["Total", "Ocean"]},
+        )
+    }
+
+
+def costed_study(**model_years):
+    """Returns a study of two experiments of 104 CPUs, one taking half an hour and one an hour, with their logs.
+
+    Args:
+        **model_years (float | None): The model years each run of an experiment simulates, keyed by its name. Both
+            simulate a year by default.
+
+    Returns:
+        ParsedStudy: The study.
+    """
+    study = ParsedStudy(
+        [Path("fast"), Path("slow")],
+        ncpus=[104, 104],
+        datasets=[{**timed([1800.0, 900.0]), **make_component_dataset([1.0, 2.0])}, timed([3600.0, 1800.0])],
+    )
+    for name in ("fast", "slow"):
+        study.experiments[name].model_years = model_years.get(name, 1.0)
+    return study
+
+
+def values_of(results, exp_name, metric, log="cost"):
+    return results.data[exp_name][log][metric].pint.dequantify().values.tolist()
+
+
+# The region of costed_study's logs whose time is charged, and the region with_cost puts the cost in.
+JOB = Region("payu", "Total")
+COST = Region("cost", "job")
+
+
+class TestWithCost:
+    """What the job of each experiment cost on Gadi, and the model years it simulated per day, in a log of its own."""
+
+    def test_the_cost_is_the_cpus_times_the_hours_times_the_rate_of_the_queue(self):
+        """104 CPUs for half an hour in the normal queue, at 2 SU per CPU-hour, cost 104 SU."""
+        costed = costed_study().with_cost("normal", job=JOB)
+
+        assert values_of(costed, "fast", service_units) == [104.0]
+        assert values_of(costed, "slow", service_units) == [208.0]
+        assert values_of(costed_study().with_cost("express", job=JOB), "fast", service_units) == [312.0]
+
+    def test_the_time_charged_is_that_of_the_region_named(self):
+        """Whatever its label, since the cost is the experiment's, not the region's."""
+        costed = costed_study().with_cost("normal", job=Region("payu", "Ocean", label="Model run"))
+
+        assert values_of(costed, "fast", tmax) == [900.0]
+        assert values_of(costed, "fast", service_units) == [52.0]
+        assert values_of(costed, "slow", service_units) == [104.0]
+        assert costed.data["fast"]["cost"]["region"].values.tolist() == ["job"]
+
+    def test_the_cost_per_model_year_divides_it_by_the_model_years_of_a_run(self):
+        """A run of three months costs four times as much per model year as it costs."""
+        costed = costed_study(fast=0.25).with_cost("normal", job=JOB)
+
+        assert values_of(costed, "fast", service_units_per_model_year) == [416.0]
+        assert values_of(costed, "slow", service_units_per_model_year) == [208.0]
+
+    def test_the_model_years_per_day_are_those_of_a_run_over_the_days_it_took(self):
+        """A year in half an hour is 48 years a day."""
+        costed = costed_study(slow=0.25).with_cost("normal", job=JOB)
+
+        assert values_of(costed, "fast", model_years_per_day) == [48.0]
+        assert values_of(costed, "slow", model_years_per_day) == [6.0]
+
+    def test_each_metric_has_its_units(self):
+        """A table names them, and pint keeps them through the readers."""
+        ds = costed_study().with_cost("normal", job=JOB).data["fast"]["cost"]
+
+        assert ds[tmax].pint.units == tmax.units
+        assert ds[service_units].pint.units == service_units.units
+        assert ds[service_units_per_model_year].pint.units == service_units_per_model_year.units
+        assert ds[model_years_per_day].pint.units == model_years_per_day.units
+
+    def test_the_other_logs_are_kept_as_they_were(self):
+        """No region of them is given a cost, since the CPUs of the job are not those of a region."""
+        study = costed_study()
+
+        costed = study.with_cost("normal", job=JOB)
+
+        assert list(costed.data["fast"]) == ["payu", "component", "cost"]
+        for log in ("payu", "component"):
+            xr.testing.assert_identical(costed.data["fast"][log], study.data["fast"][log])
+
+    def test_the_readers_take_the_cost_as_a_region(self):
+        """A table of it against the experiments has a column of its own, which no coordinate is named."""
+        costed = costed_study(slow=0.25).with_cost("normal", job=JOB)
+
+        table = costed.table(COST, "experiment", metric=service_units)
+        best = costed.select_best_experiments(COST, metric=model_years_per_day)
+
+        assert table["job"].tolist() == [104.0, 208.0]
+        assert table.reset_index()["experiment"].tolist() == ["fast", "slow"]
+        assert table.attrs["units"] == service_units.units
+        assert list(best.experiments) == ["fast"]
+
+    def test_the_cost_is_a_dataset_of_its_own(self):
+        """A value changed in place in it is not changed in the log of the region charged."""
+        results = costed_study().results()
+
+        costed = results.with_cost("normal", job=JOB)
+        costed.data["fast"]["cost"][tmax].data.magnitude[...] = -7.0
+        costed.data["fast"]["payu"][tmax].data.magnitude[...] = -7.0
+
+        assert values_of(results, "fast", tmax, log="payu") == [1800.0, 900.0]
+
+    def test_the_results_it_is_called_on_are_left_as_they_were(self):
+        """So the costs of two queues can be compared side by side."""
+        results = costed_study().results()
+
+        results.with_cost("normal", job=JOB)
+
+        assert list(results.data["fast"]) == ["payu", "component"]
+        assert set(results.data["fast"]["payu"].data_vars) == {tmax, count}
+
+    def test_what_the_results_say_of_each_experiment_is_kept(self):
+        study = costed_study(fast=0.5)
+        study.experiments["fast"].labels = {"blocks": 4}
+
+        costed = study.with_cost("normal", job=JOB)
+
+        assert costed.experiments["fast"].labels == {"blocks": 4}
+        assert (costed.experiments["fast"].ncpus, costed.experiments["fast"].model_years) == (104, 0.5)
+
+    def test_an_experiment_whose_application_states_no_run_length_has_its_cost_alone(self, caplog):
+        """ACCESS-rAM3 and ACCESS-CM3 name no variable stating the length of a cycle."""
+        study = costed_study(slow=None)
+
+        with caplog.at_level(logging.WARNING):
+            costed = study.with_cost("normal", job=JOB)
+
+        assert values_of(costed, "slow", service_units) == [208.0]
+        assert service_units_per_model_year not in costed.data["slow"]["cost"]
+        assert model_years_per_day not in costed.data["slow"]["cost"]
+        assert model_years_per_day in costed.data["fast"]["cost"]
+        assert "'mock' reads no run length from experiments ['slow'], so they are given no service units per" in (
+            caplog.text
+        )
+
+    def test_an_experiment_whose_model_years_could_not_be_read_has_its_cost_alone_and_the_reason(self, caplog):
+        """Its cost needs no model years, and the warning says why it has no more, which no run length would not."""
+        study = costed_study(slow=None)
+        study.experiments["slow"].model_years_error = "ValueError: a run of 864000 seconds"
+
+        with caplog.at_level(logging.WARNING):
+            costed = study.with_cost("normal", job=JOB)
+
+        assert values_of(costed, "slow", service_units) == [208.0]
+        assert service_units_per_model_year not in costed.data["slow"]["cost"]
+        assert model_years_per_day not in costed.data["slow"]["cost"]
+        assert model_years_per_day in costed.data["fast"]["cost"]
+        assert (
+            "The model years of experiment 'slow' could not be read, so it is given no service units per model year "
+            "and no model years per day: ValueError: a run of 864000 seconds" in caplog.text
+        )
+        assert "reads no run length" not in caplog.text
+
+    @pytest.mark.parametrize("job", ["Total", [JOB]], ids=["name", "list"])
+    def test_a_job_that_is_not_one_region_is_refused(self, job):
+        with pytest.raises(TypeError, match=r"charged for the time of one region, given as a Region.*Got"):
+            costed_study().with_cost("normal", job=job)
+
+    def test_a_queue_without_a_rate_is_refused(self):
+        with pytest.raises(ValueError, match=r"no charge rate for the queue 'gpuvolta'. The queues of Gadi with one"):
+            costed_study().with_cost("gpuvolta", job=JOB)
+
+    def test_an_experiment_without_the_region_is_refused(self):
+        study = costed_study()
+        study.data["slow"] = make_component_dataset([1.0, 2.0])
+
+        with pytest.raises(ValueError, match=r"No profiling data found for 'payu' in experiment 'slow'"):
+            study.with_cost("normal", job=JOB)
+        with pytest.raises(ValueError, match=r"Regions \['Atmosphere'\] not found in 'payu' for experiment 'fast'"):
+            study.with_cost("normal", job=Region("payu", "Atmosphere"))
+
+    def test_a_region_without_tmax_is_refused(self):
+        with pytest.raises(ValueError, match=r"The log 'component' of experiment 'fast' has no metric 'maximum time'"):
+            costed_study().with_cost("normal", job=Region("component", "Region 1"))
+
+    def test_a_region_with_a_time_for_each_pe_is_refused(self):
+        """A job has one walltime, and each PE's would give a cost for each PE."""
+        per_pe = xr.DataArray([[1.0, 2.0, 3.0]], dims=["region", "pe"]).pint.quantify(tmax.units)
+        study = ParsedStudy(
+            [Path("exp1")],
+            ncpus=[4],
+            datasets=[{"per_pe": xr.Dataset({tmax: per_pe}, coords={"region": ["Total"], "pe": [0, 1, 2]})}],
+        )
+
+        with pytest.raises(ValueError, match=r"'Total' of log 'per_pe' has a maximum time for each of \['pe'\]"):
+            study.with_cost("normal", job=Region("per_pe", "Total"))
+
+    def test_results_costed_already_are_refused(self):
+        """Their log "cost" would be replaced, as would a log of that name that the application writes."""
+        costed = costed_study().with_cost("normal", job=JOB)
+
+        with pytest.raises(ValueError, match=r"Experiments \['fast', 'slow'\] have a log named 'cost' already"):
+            costed.with_cost("express", job=JOB)
+
+    def test_an_experiment_whose_cpus_are_not_known_is_refused(self):
+        study = costed_study()
+        study.experiments["slow"].ncpus = None
+        study.experiments["slow"].ncpus_error = "FileNotFoundError: no job file"
+
+        with pytest.raises(ValueError, match="The number of CPUs of experiment 'slow' is not known: FileNotFound"):
+            study.with_cost("normal", job=JOB)
+
+    def test_runs_are_refused_until_reduced(self):
+        """The minimum of the model years per day of aggregate_runs would otherwise be of the slowest run."""
+        study = ParsedStudy([Path("exp1")], ncpus=[4], datasets=[{"component": runs_of([[4.0, 1.0], [2.0, 1.0]])}])
+
+        with pytest.raises(ValueError, match="'run' dimension"):
+            study.with_cost("normal", job=Region("component", "Region 1"))
+
+    def test_the_model_years_are_kept_by_every_reduction(self, run_data):
+        """A run, a reduction and a copy keep them, so the cost can be computed after any of them."""
+        study = ParsedStudy([Path("exp1")], ncpus=[4], datasets=[dict(run_data.data["exp1"])])
+        study.experiments["exp1"].model_years = 0.5
+        results = study.results()
+
+        kept = [
+            results.select_best_run(Region("component", "Region 1"), metric=tavg),
+            results.aggregate_runs("mean"),
+            results.split_runs().select_experiments("run", 3),
+            copy.deepcopy(results),
+        ]
+
+        assert [next(iter(r.experiments.values())).model_years for r in kept] == [0.5, 0.5, 0.5, 0.5]
+
+
+def rates(values):
+    """Returns the data of a log holding the model years per day of "Region 1" and "Region 2".
+
+    Args:
+        values (list[float]): The model years per day of each region.
+
+    Returns:
+        xr.Dataset: The data.
+    """
+    return xr.Dataset(
+        {model_years_per_day: xr.DataArray(values, dims=["region"]).pint.quantify(model_years_per_day.units)},
+        coords={"region": ["Region 1", "Region 2"]},
+    )
+
+
+class TestLargerIsBetter:
+    """The readers that keep the best of several values keep the largest of a metric for which larger is better."""
+
+    def test_the_best_experiment_simulates_the_most_years_a_day(self):
+        """A NaN still ranks after every number."""
+        study = ParsedStudy(
+            [Path("nan"), Path("slow"), Path("fast"), Path("slower")],
+            ncpus=[4, 4, 4, 4],
+            datasets=[{"rate": rates(values)} for values in ([math.nan, 1.0], [10.0, 1.0], [20.0, 1.0], [5.0, 1.0])],
+        )
+
+        best = study.select_best_experiments(Region("rate", "Region 1"), metric=model_years_per_day)
+
+        assert list(best.experiments) == ["fast"]
+
+    def test_the_best_run_simulates_the_most_years_a_day(self):
+        runs = [rates(values).expand_dims({"run": [run]}) for run, values in ((0, [10.0, 1.0]), (3, [20.0, 1.0]))]
+        study = ParsedStudy([Path("exp1")], ncpus=[4], datasets=[{"rate": xr.concat(runs, dim="run")}])
+
+        best = study.select_best_run(Region("rate", "Region 1"), metric=model_years_per_day)
+
+        assert values_of(best, "exp1", model_years_per_day, log="rate") == [20.0, 1.0]
+
+    @mock.patch("access.profiling.results.plot_line_metrics")
+    def test_a_point_shared_by_several_experiments_is_the_largest_of_them(self, mock_plot):
+        study = ParsedStudy(
+            [Path("slow"), Path("fast")],
+            ncpus=[4, 4],
+            datasets=[{"rate": rates([10.0, 1.0])}, {"rate": rates([20.0, 2.0])}],
+        )
+
+        study.plot_metric(Region("rate", "Region 1"), "ncpus", metric=model_years_per_day)
+
+        assert [tuple(line) for line in mock_plot.call_args.args[0]] == [("Region 1", [4], [20.0])]
+
+    def test_the_component_scaling_plot_refuses_a_rate(self):
+        """Its ideal is that of a time, which halves as the cores double, where a rate would double."""
+        study = ParsedStudy(
+            [Path("slow"), Path("fast")],
+            ncpus=[4, 8],
+            datasets=[{"rate": rates([10.0, 1.0])}, {"rate": rates([20.0, 2.0])}],
+        )
+        for name, cores in (("slow", 4), ("fast", 8)):
+            study.experiments[name].layout = layout_with(ocean=cores)
+
+        with pytest.raises(ValueError, match="The metric 'model years per day' is in .*, not a time"):
+            study.plot_component_scaling_data(Region("rate", "Region 1", component="ocean"), metric=model_years_per_day)

@@ -4,13 +4,13 @@
 """The application axis itself: how a log an application declares is found.
 
 The ACCESS models have their own test modules. What is tested here is the machinery their applications are built
-out of - the log locators and LogSpec.
+out of - the log locators, LogSpec, and the count of model years a run simulates.
 """
 
 import pytest
 from conftest import fake_parser
 
-from access.profiling.application import LogSpec, log_at
+from access.profiling.application import Application, LogSpec, log_at, run_length_years
 
 
 class TestLogAt:
@@ -81,3 +81,55 @@ class TestLogSpecResolve:
         spec = LogSpec("MOM5", log_at("access.out"), fake_parser())
 
         assert spec.resolve(tmp_path) is None
+
+
+class TestRunLengthYears:
+    """A run length is counted in model years exactly, or refused where its calendar makes that impossible."""
+
+    def test_years_and_months_count_whatever_the_calendar(self):
+        """Twelve months are a year in every calendar, so no calendar is needed for them."""
+        assert run_length_years(1, 6, days_per_year=None, source="the test") == 1.5
+        assert run_length_years(months=3, days_per_year=None, source="the test") == 0.25
+
+    def test_days_count_in_the_years_of_a_calendar_without_leap_years(self):
+        """73 days of a 365-day calendar are a fifth of a year, and 90 days of a 360-day one a quarter."""
+        assert run_length_years(seconds=73 * 86400, days_per_year=365, source="the test") == pytest.approx(0.2)
+        assert run_length_years(seconds=90 * 86400, days_per_year=360, source="the test") == 0.25
+
+    def test_days_are_added_to_years_and_months(self):
+        """A run of a year and 73 days in a 365-day calendar is 1.2 years."""
+        assert run_length_years(1, 0, 73 * 86400, days_per_year=365, source="the test") == pytest.approx(1.2)
+
+    def test_days_in_a_calendar_with_leap_years_are_refused(self):
+        """How many years 365 days are depends on whether they span a 29 February, which no run length says."""
+        with pytest.raises(ValueError, match=r"config.yaml states a run length of 31536000 seconds .* whole months"):
+            run_length_years(seconds=365 * 86400, days_per_year=None, source="config.yaml")
+
+    def test_a_run_of_no_time_is_refused(self):
+        """Nothing could be divided by its model years."""
+        with pytest.raises(ValueError, match="config.yaml states a run of 0.0 model years, which simulates no time"):
+            run_length_years(days_per_year=365, source="config.yaml")
+
+
+class TestParseModelYears:
+    """An application states no run length unless it overrides parse_model_years."""
+
+    def test_an_application_written_before_it_is_still_made_and_states_none(self, tmp_path):
+        """It is not abstract, so an application implementing only the other members is made, and has its cost alone."""
+
+        class Earlier(Application):
+            name = "earlier"
+            experiment_prefix = "earlier"
+            parallel_component = None
+            logs = ()
+
+            def layout_key(self, layout):
+                return "earlier"
+
+            def config_changes(self, layout):
+                return {}
+
+            def parse_layout(self, output_dir):
+                return None
+
+        assert Earlier().parse_model_years(tmp_path) is None
