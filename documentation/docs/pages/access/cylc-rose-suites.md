@@ -520,6 +520,22 @@ The status of each suite is read from its run directory. A suite is DONE if all 
 one of them failed and is not run again, RUNNING if some tasks are still going, and NEW if it has not run. Note that if you register a
 suite without its run directory, it stays NEW, because the manager has nowhere to read its status from.
 
+The manager also records which version of the suite ran, in the history of the study. When `rose suite-run` runs a
+suite, it writes the version control information of the suite into `log/rose-suite-run.version`, in the run
+directory. The manager reads this file, and the history entry of the call then has `suite` in its `engine`, with
+these entries:
+
+| Entry | What it holds |
+|---|---|
+| `source` | The directory that the suite was run from. |
+| `url`, `revision` | For a Subversion working copy, its URL and its revision, as `svn info` printed them. |
+| `describe` | For a git repository, what `git describe` printed. |
+| `uncommitted_changes` | Whether the suite had changes that were not committed. Rose writes what `svn diff` or `git diff` printed only when there were. |
+
+Note that Rose runs no other git command once `git describe` fails, as it does in a repository without a tag. The
+history then only has the directory. Nothing is recorded for a suite that you register without its run directory, or
+before it has run.
+
 The experiment has the name of the suite, which is the name of its directory in the working directory. It can be
 anything without a `/`, except a name of the form `exp-<digits>`, which is how generated experiments are named. The
 manager writes a record into the directory of the suite, with the run directory you gave. You therefore register

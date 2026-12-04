@@ -812,6 +812,45 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
             logger.debug(f"Could not read the Payu job file {job_file}: {error}.")
             return None
 
+    def _added_versions(self, experiment: ProfilingExperiment) -> dict:
+        """Returns the versions the runs of an added experiment used, as Payu recorded them in its job files.
+
+        Payu writes into the job file of each run the `config.yaml` it ran with, its own version, and the
+        experiment's metadata, whose `url` is the repository of the control. With its run log on, as it is by
+        default, Payu also commits the configuration files that changed just before the run starts, and records
+        that commit as `payu_run_id`. The run log commits only the files Payu lists for the model, so the commit may
+        not hold every file a run used: for ACCESS-OM3, `MOM_input` and `MOM_override` are not among them.
+
+        Each run is read from the job file of its latest attempt, as `_run_job_files` finds it. A job file that
+        cannot be read is left out, with the reason at DEBUG.
+
+        Args:
+            experiment (ProfilingExperiment): The experiment being added.
+
+        Returns:
+            dict: `runs`, a list holding for each run, in order, its number (`run`), the repository of the control
+                (`repository`), the commit the run started from (`commit`), the modules its `config.yaml` loads
+                (`modules`) and the version of Payu (`payu_version`). Each is null where the job file records none.
+                Nothing where no job file can be read.
+        """
+        runs = []
+        for run, job_file in sorted(self._run_job_files(experiment.path).items()):
+            try:
+                job_info = json.loads(job_file.read_text())
+            except (OSError, json.JSONDecodeError) as error:
+                logger.debug(f"Could not read the Payu job file {job_file}: {error}.")
+                continue
+            runs.append(
+                {
+                    "run": run,
+                    "repository": job_info.get("experiment_metadata", {}).get("url"),
+                    "commit": job_info.get("payu_run_id"),
+                    "modules": job_info.get("payu_config", {}).get("modules"),
+                    "payu_version": job_info.get("payu_version"),
+                }
+            )
+        return {"runs": runs} if runs else {}
+
     def parse_status(self, path: Path, run_path: Path | None = None) -> ProfilingExperimentStatus | None:
         """Parses the state the most recent Payu run of an experiment reached.
 

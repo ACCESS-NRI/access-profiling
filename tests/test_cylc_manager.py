@@ -1754,3 +1754,111 @@ class TestSuiteRecords:
         assert manager.experiments == {}, "nothing is held that a later manager would not find"
         assert not (manager.work_dir / self.ROSE / RECORD_FILENAME).exists()
         assert not (manager.work_dir / STUDY_FILENAME).exists()
+
+
+class TestAddedSuiteVersions:
+    """The version of an added suite, which the history reads from what `rose suite-run` wrote in its run directory."""
+
+    ROSE = "u-aa123"
+    SOURCE = "/home/user/roses/u-aa123"
+    SVN_INFO = (
+        "svn info --non-interactive",
+        "Path: .\n"
+        "Working Copy Root Path: /home/user/roses/u-aa123\n"
+        "URL: https://code.metoffice.gov.uk/svn/roses-u/a/a/1/2/3/trunk\n"
+        "Relative URL: ^/a/a/1/2/3/trunk\n"
+        "Repository Root: https://code.metoffice.gov.uk/svn/roses-u\n"
+        "Revision: 245\n"
+        "Node Kind: directory\n"
+        "Last Changed Rev: 241\n"
+        "\n",
+    )
+    SVN_STATUS = ("svn status --non-interactive", "M       rose-suite.conf\n")
+    SVN_DIFF = (
+        "svn diff --internal-diff --non-interactive",
+        "Index: rose-suite.conf\n"
+        "===================================================================\n"
+        "--- rose-suite.conf\t(revision 245)\n"
+        "+++ rose-suite.conf\t(working copy)\n"
+        "@@ -1 +1 @@\n"
+        "-UM_ATM_NPROCX=16\n"
+        "+UM_ATM_NPROCX=24\n",
+    )
+    GIT_DESCRIBE = ("git describe", "v1.2-3-g0a1b2c3\n")
+    GIT_STATUS = ("git status", "On branch main\nnothing to commit, working tree clean\n")
+    GIT_DIFF = ("git diff", "diff --git a/rose-suite.conf b/rose-suite.conf\n")
+
+    @classmethod
+    def write_version(cls, run_path: Path, *printed: tuple[str, str]) -> None:
+        """Writes the version file as `rose suite-run` does: under log/rose-conf, with log/rose-suite-run.version
+        linking to it, the suite's directory on the first line and a banner above what each command printed."""
+        banner = "#" * 80
+        text = cls.SOURCE + "\n" + "".join(f"{banner}\n# {command}\n{banner}\n{out}" for command, out in printed)
+        (run_path / "log" / "rose-conf").mkdir(parents=True)
+        (run_path / "log" / "rose-conf" / "20261203T101112-run.version").write_text(text)
+        (run_path / "log" / "rose-suite-run.version").symlink_to("rose-conf/20261203T101112-run.version")
+
+    @classmethod
+    def engine_of_added(cls, tmp_path, run_path: Path) -> dict:
+        """Adds the suite with its run directory, and returns the engine of its history entry."""
+        manager = mock_manager(tmp_path / "work", tmp_path / "archive")
+        (manager.work_dir / cls.ROSE).mkdir(parents=True)
+        manager.add_rose_experiment(cls.ROSE, run_path=run_path)
+        (entry,) = json.loads((manager.work_dir / STUDY_FILENAME).read_text())["history"]
+        assert entry["control"] is None, "it was not made from a control of the study"
+        return entry["engine"]
+
+    def test_a_subversion_working_copy_records_its_url_and_revision(self, tmp_path):
+        """Rose writes nothing of `svn status` and `svn diff` where they print nothing, as for a clean working copy."""
+        run_path = tmp_path / "cylc-run" / self.ROSE
+        self.write_version(run_path, self.SVN_INFO)
+
+        assert self.engine_of_added(tmp_path, run_path) == {
+            "suite": {
+                "source": self.SOURCE,
+                "url": "https://code.metoffice.gov.uk/svn/roses-u/a/a/1/2/3/trunk",
+                "revision": "245",
+                "uncommitted_changes": False,
+            }
+        }
+
+    def test_a_subversion_diff_is_an_uncommitted_change(self, tmp_path):
+        run_path = tmp_path / "cylc-run" / self.ROSE
+        self.write_version(run_path, self.SVN_INFO, self.SVN_STATUS, self.SVN_DIFF)
+
+        suite = self.engine_of_added(tmp_path, run_path)["suite"]
+
+        assert (suite["revision"], suite["uncommitted_changes"]) == ("245", True)
+
+    @pytest.mark.parametrize(("diff", "uncommitted"), [((), False), ((GIT_DIFF,), True)])
+    def test_a_git_repository_records_what_git_describe_printed(self, tmp_path, diff, uncommitted):
+        run_path = tmp_path / "cylc-run" / self.ROSE
+        self.write_version(run_path, self.GIT_DESCRIBE, self.GIT_STATUS, *diff)
+
+        assert self.engine_of_added(tmp_path, run_path) == {
+            "suite": {"source": self.SOURCE, "describe": "v1.2-3-g0a1b2c3", "uncommitted_changes": uncommitted}
+        }
+
+    def test_a_git_repository_without_a_tag_records_only_its_directory(self, tmp_path):
+        """`git describe` fails without a tag, and Rose runs no other git command after a failed one."""
+        run_path = tmp_path / "cylc-run" / self.ROSE
+        self.write_version(run_path)
+
+        assert self.engine_of_added(tmp_path, run_path) == {"suite": {"source": self.SOURCE}}
+
+    def test_a_diff_that_is_not_utf8_is_read(self, tmp_path):
+        """A diff holds whatever the suite's files do, and a record to keep is no reason to refuse the suite."""
+        run_path = tmp_path / "cylc-run" / self.ROSE
+        self.write_version(run_path, self.SVN_INFO, self.SVN_STATUS, self.SVN_DIFF)
+        version_file = run_path / "log" / "rose-suite-run.version"
+        version_file.write_bytes(version_file.read_bytes() + b"+caf\xe9\n")
+
+        assert self.engine_of_added(tmp_path, run_path)["suite"]["uncommitted_changes"] is True
+
+    def test_a_suite_not_yet_run_records_nothing(self, tmp_path, caplog):
+        run_path = tmp_path / "cylc-run" / self.ROSE
+
+        with caplog.at_level(logging.DEBUG, logger="access.profiling.cylc_manager"):
+            assert self.engine_of_added(tmp_path, run_path) == {}
+
+        assert f"Could not read the version of the suite from {run_path / 'log/rose-suite-run.version'}" in caplog.text

@@ -474,18 +474,37 @@ class ProfilingManager(ABC, Generic[AppT]):
         options = self._control_options()
         return {"control_options": options} if options else {}
 
-    def _log(self, call: str, experiments: list[str], generated: bool = False) -> None:
+    def _added_versions(self, experiment: ProfilingExperiment) -> dict:
+        """Returns what the workflow engine recorded of the versions an added experiment ran.
+
+        An added experiment was not made from this manager's control, so the history entry of the call names no
+        control. What the engine recorded when the experiment ran says instead which versions it used. Whatever
+        cannot be read is left out rather than raised, since it is a record to keep, not something to act on.
+
+        Args:
+            experiment (ProfilingExperiment): The experiment being added.
+
+        Returns:
+            dict: What the engine recorded, for the `engine` of the history entry. Nothing by default, for an engine
+                that records nothing of the kind.
+        """
+        return {}
+
+    def _log(self, call: str, experiments: list[str], control: dict | None = None, engine: dict | None = None) -> None:
         """Adds a call to the history the study file keeps.
 
         What is true of every experiment of a call is written once here rather than in each experiment's
-        record: when it was, what made it, and for a call that generated experiments, what they perturb.
+        record: when it was and what made it. A call that generated experiments also records the control they were
+        made from and what the engine adds, which together are what the experiments perturb. A call that added an
+        experiment records the versions the engine recorded of its runs instead, and one that deleted experiments
+        records neither.
 
         Args:
             call (str): The method called.
             experiments (list[str]): The experiments it created, added or deleted.
-            generated (bool): Whether the call generated the experiments, from this manager's control. False (the
-                default) records no control and nothing of the engine, which is what an experiment added or
-                deleted has to say of them.
+            control (dict | None): The provenance of the control the experiments were generated from. None (the
+                default) records none.
+            engine (dict | None): What the workflow engine adds. None (the default) records nothing of it.
         """
         study = self._read_study()
         study["history"].append(
@@ -495,8 +514,8 @@ class ProfilingManager(ABC, Generic[AppT]):
                 "access_profiling_version": _installed_version(_DISTRIBUTION) or "unknown",
                 "manager": type(self).__name__,
                 "application": {"class": type(self.application).__name__, "name": self.application.name},
-                "control": self.control.provenance() if generated and self.control is not None else None,
-                "engine": self._engine_record() if generated else {},
+                "control": control,
+                "engine": engine if engine is not None else {},
                 "experiments": experiments,
             }
         )
@@ -567,7 +586,7 @@ class ProfilingManager(ABC, Generic[AppT]):
         # The history first: where it cannot be written, no record is either, so that a record already on disk is
         # left as it was whichever write fails, and the warning can say what a manager built later finds.
         try:
-            self._log(call, [name])
+            self._log(call, [name], engine=self._added_versions(experiment))
             self._write_record(name)
         except OSError as error:
             if not _cannot_write(error):
@@ -1246,7 +1265,8 @@ class ProfilingManager(ABC, Generic[AppT]):
             self.experiments[name] = experiment
             self._write_record(name)
         names = [str(plan.name) for plan in plans]
-        self._log(call, names, generated=True)
+        control = self.control.provenance() if self.control is not None else None
+        self._log(call, names, control=control, engine=self._engine_record())
 
     def _refuse_plans(self, plans: list[ExperimentPlan]) -> None:
         """Refuses the planned experiments that this manager's workflow engine can tell it could not create.
@@ -1423,10 +1443,12 @@ class ProfilingManager(ABC, Generic[AppT]):
         will be marked as DONE, so any runs associated with the experiment must already be completed.
 
         The experiment keeps the name it is given, and gets a record in `<work_dir>/<name>`, from which a manager
-        built later finds it again. Where the working directory cannot be written, as a colleague's study may not be,
-        the experiment is added in this session only, with a warning. It is then added again in each session until it
-        is archived, since adding an archived experiment again replaces it, in that session, with the one in the
-        working directory. Any other error writing the study, such as a full disk, is raised.
+        built later finds it again. The history entry of the call records which versions its runs used, as the
+        workflow engine recorded them, where it recorded any. Where the working directory cannot be written, as a
+        colleague's study may not be, the experiment is added in this session only, with a warning. It is then added
+        again in each session until it is archived, since adding an archived experiment again replaces it, in that
+        session, with the one in the working directory. Any other error writing the study, such as a full disk, is
+        raised.
 
         Args:
             name (str): Name of the experiment: the name of a single directory, other than one of the form
