@@ -58,6 +58,10 @@ New metric names encode the aggregation dimension(s) as underscore-separated suf
 The pre-defined constants below keep their short legacy names. In this convention they are statistics over the
 `pe` dimension of a value aggregated over calls, so their implicit suffix is `_pe`. New metrics should always make
 the dimension suffix explicit.
+
+The metrics computed rather than parsed, `service_units`, `service_units_per_model_year` and `model_years_per_day`,
+are the exception. They are not statistics over any of these dimensions, but quantities of the whole job, so they
+are named for what they are, with no suffix.
 """
 
 from pint import Unit, get_application_registry
@@ -65,9 +69,7 @@ from pint import Unit, get_application_registry
 # NCI's service unit, which pint does not know. It is a dimension of its own, since a charge is neither a time nor a
 # count, and its name is its symbol, so that the units of a metric print as "SU" and "SU / model_year".
 get_application_registry().define("SU = [service_unit]")
-# A year of the model's calendar, which may have 360 or 365 days, or leap years. It is a dimension of its own, so that
-# pint never converts it as its own year of 365.25 days: model years per day are not a number, and a cost per model
-# year is not a charge rate.
+# A year of the model's calendar: the module docstring says why it is a dimension of its own.
 get_application_registry().define("model_year = [model_time]")
 
 

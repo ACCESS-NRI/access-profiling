@@ -135,12 +135,12 @@ class ToyConfiguration(SubmodelsConfiguration):
 
     def parse_model_years(self, output_dir: Path) -> float:
         runtime = read_calendar_runtime(output_dir)
-        if runtime is None:
+        if not runtime:
             raise ValueError(f"{output_dir / 'config.yaml'} states no calendar runtime.")
         return run_length_years(
             runtime.get("years", 0),
             runtime.get("months", 0),
-            runtime.get("days", 0) * 86400,
+            runtime.get("days", 0) * 86400 + runtime.get("seconds", 0),
             days_per_year=None,
             source=f"The calendar runtime of {output_dir / 'config.yaml'}",
         )
@@ -169,11 +169,14 @@ the changes to the files of each component. And the layout is read back from `co
 The model years of a run are not a matter of the submodels. The results need them for
 [`with_cost`][access.profiling.results.ProfilingResults.with_cost], which gives the cost per model year and the
 model years per day. `parse_model_years` reads them from the files of an experiment directory when its logs are
-parsed. Payu's `access` driver runs each job for the `calendar: runtime:` of `config.yaml`, so our toy reads that, with
-[`read_calendar_runtime`][access.profiling.payu_configuration.read_calendar_runtime].
+parsed. Our toy runs each job for the `calendar: runtime:` of `config.yaml`, which it reads with
+[`read_calendar_runtime`][access.profiling.payu_configuration.read_calendar_runtime]. It adds the seconds to the days,
+and takes an empty runtime for a missing one. A real model reads the runtime as its Payu driver does, which may differ:
+Payu's `access` driver reads it only for a model with CICE, for example, and the ACCESS-ESM1.6 driver leaves out the
+seconds.
 [`run_length_years`][access.profiling.application.run_length_years] then counts the years and the months exactly.
-It counts days only in a calendar whose years all have the same length, given as `days_per_year`. The toy does not say
-whether its calendar has leap years, so it passes None, and a run length in days is refused.
+It counts days and seconds only in a calendar whose years all have the same length, given as `days_per_year`. The toy
+does not say whether its calendar has leap years, so it passes None, and a run length in days or seconds is refused.
 
 The toy always runs for its calendar runtime, so a `config.yaml` without one is an error, and it raises a `ValueError`.
 `with_cost` then gives that experiment its cost alone, with a warning that gives the reason. A model whose files never

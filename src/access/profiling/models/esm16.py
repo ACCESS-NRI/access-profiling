@@ -144,7 +144,8 @@ class ESM16Configuration(SubmodelsConfiguration):
         """
         config_path = output_dir / "config.yaml"
         runtime = read_calendar_runtime(output_dir)
-        if runtime is None:
+        # Payu's drivers test the runtime for truth, so an empty one is a missing one.
+        if not runtime:
             raise ValueError(
                 f"{config_path} states no calendar runtime, which is where the length of a run is read from."
             )
