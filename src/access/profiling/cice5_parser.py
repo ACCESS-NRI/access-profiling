@@ -48,7 +48,7 @@ class CICE5ProfilingParser(ProfilingParser):
             dict: Parsed timing information.
 
         Raises:
-            ValueError: If matching timings aren't found.
+            ValueError: If matching timings aren't found, or a timer's block cannot be read.
             TypeError: If file_path cannot be converted to a valid Path object.
             FileNotFoundError: If file_path doesn't exist or isn't a file.
         """
@@ -59,21 +59,33 @@ class CICE5ProfilingParser(ProfilingParser):
         result = {"region": [], tmin: [], tmax: [], tavg: []}
 
         # Regex pattern to match timer blocks
-        # This captures the region name and the three node timing values
+        # This captures the region name and the three node timing values. A timer's name can hold a space or
+        # punctuation, as `Cat Conv` and `Rcv->Snd` do, so the name is all of its line up to the time.
         pattern = (
-            r"Timer\s+\d+:\s+(\w+)\s+[\d.]+\s+seconds\s+Timer stats \(node\): min =\s+([\d.]+) seconds\s+max ="
-            r"\s+([\d.]+) seconds\s+mean=\s+([\d.]+) seconds"
+            r"Timer\s+\d+:\s+([^\n]+?)\s+[\d.]+\s+seconds\s+Timer stats \(node\): min =\s+([\d.]+) seconds"
+            r"\s+max =\s+([\d.]+) seconds\s+mean=\s+([\d.]+) seconds"
         )
 
         # Find all matches
-        matches = re.findall(pattern, stream, re.MULTILINE | re.DOTALL)
+        matches = list(re.finditer(pattern, stream, re.MULTILINE | re.DOTALL))
 
         if not matches:
             raise ValueError("No CICE5 profiling data found")
 
+        # A timer whose block the pattern cannot read is refused rather than left out of the result, as a time too
+        # wide for CICE's columns would be (`Advection12345678.90 seconds`, or `***********`).
+        read = {match.start() for match in matches}
+        unread = [
+            timer.group()
+            for timer in re.finditer(r"^Timer\s+\d+:.*$", stream, re.MULTILINE)
+            if timer.start() not in read
+        ]
+        if unread:
+            raise ValueError(f"Cannot read the CICE timers of {file_path}: {', '.join(map(repr, unread))}")
+
         # Extract data from matches
         for match in matches:
-            region, min_time, max_time, mean_time = match
+            region, min_time, max_time, mean_time = match.groups()
             result["region"].append(region)
             result[tmin].append(float(min_time))
             result[tmax].append(float(max_time))
