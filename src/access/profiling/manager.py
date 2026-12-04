@@ -1558,24 +1558,26 @@ class ProfilingManager(ABC, Generic[AppT]):
         self._log("delete_experiments", names_to_delete)
 
     @staticmethod
-    def _parse_optional(log: ProfilingLog) -> xr.Dataset | None:
+    def _parse_optional(log: ProfilingLog, ncpus: int | None) -> xr.Dataset | None:
         """Parses an optional log, or says why it was skipped.
 
         Args:
             log (ProfilingLog): The log, which a run need not have written.
+            ncpus (int | None): The number of CPUs of the experiment's job, or None where it is not known.
 
         Returns:
             xr.Dataset | None: The parsed log, or None if it was skipped.
         """
         try:
-            return log.parse()
+            return log.parse(ncpus=ncpus)
         except FileNotFoundError:
             logger.info(f"Optional profiling log '{log.filepath}' not found. Skipping.")
         except ValueError as e:
             # A parser raises ValueError on a log it cannot read. An optional log is often one in another format: a
             # Rose suite hands every parser the log of every task, and a run may be configured not to write the timers
-            # its log holds. It can also be one in the parser's format that it can only partly read, which the
-            # ValueError does not tell apart, so the message names what the parser said rather than a cause.
+            # its log holds. It can also be one in the parser's format that it can only partly read, or that it misread
+            # into data ProfilingLog refuses, which the ValueError does not tell apart, so the message names what was
+            # said rather than a cause.
             logger.info(f"Optional profiling log '{log.filepath}' could not be read by its parser ({e}). Skipping.")
         except Exception as e:
             # A warning, unlike a log that is not there or that its parser cannot read: the parser failed in a way it
@@ -1602,7 +1604,9 @@ class ProfilingManager(ABC, Generic[AppT]):
         read too, since the selections and the plots need them, unless the experiment has them already, as the record
         of a generated or an archived experiment gives them. One that cannot be read is kept with the reason, which a
         selection or a plot that needs it raises with the name of the experiment. Both are kept on the experiment, so
-        they are read once.
+        they are read once. The CPUs are read before the logs, and each log is checked against them, as
+        ProfilingLog.parse() describes: a log whose data contradicts its metrics is refused as one its parser cannot
+        read.
 
         Every call parses the logs again and returns new results. Those an earlier call returned are left as they
         were.
@@ -1612,7 +1616,8 @@ class ProfilingManager(ABC, Generic[AppT]):
                 number of CPUs.
 
         Raises:
-            Exception: Whatever the parser of a log that is not optional raises.
+            Exception: Whatever the parser of a log that is not optional raises, or the ValueError of
+                ProfilingLog.parse() for such a log whose data contradicts its metrics.
         """
         # A run that finished since the last look is one whose data is wanted now, so ask before deciding
         # which experiments have any.
@@ -1630,31 +1635,35 @@ class ProfilingManager(ABC, Generic[AppT]):
                 continue
             logger.info(f"Parsing profiling data for experiment '{exp_name}'.")
             with exp.directory() as (exp_path, run_path):
-                data = self._parse_logs(exp_path, run_path)
+                # The CPUs are read first, since a log is checked against them.
                 ncpus_error = self._read_ncpus(exp, exp_path, run_path)
+                data = self._parse_logs(exp_path, run_path, exp.ncpus)
                 layout_error = self._read_layout(exp, exp_path, run_path)
             parsed[exp_name] = ParsedExperiment(data, exp.labels, exp.layout, exp.ncpus, layout_error, ncpus_error)
         return ProfilingResults(self.application, parsed, skipped)
 
-    def _parse_logs(self, exp_path: Path, run_path: Path | None) -> dict[str, xr.Dataset]:
+    def _parse_logs(self, exp_path: Path, run_path: Path | None, ncpus: int | None) -> dict[str, xr.Dataset]:
         """Returns the profiling data of the logs of one experiment, keyed by log name.
 
         Args:
             exp_path (Path): Path to the experiment directory, extracted where it is archived.
             run_path (Path | None): Optional path to a separate runs directory.
+            ncpus (int | None): The number of CPUs of the experiment's job, which each log is checked against, or
+                None where it is not known.
 
         Returns:
             dict[str, xr.Dataset]: The data of each log, with a 'run' dimension where several runs produced it.
 
         Raises:
-            Exception: Whatever the parser of a log that is not optional raises.
+            Exception: Whatever the parser of a log that is not optional raises, or the ValueError of
+                ProfilingLog.parse() for such a log whose data contradicts its metrics.
         """
         data = {}
         for log_name, run_logs in self.profiling_logs(exp_path, run_path).items():
             datasets: dict[int, xr.Dataset] = {}
             for run, log in run_logs.items():
                 logger.info(f"Parsing {log_name} profiling log for run {run}: {log.filepath}. ")
-                dataset = self._parse_optional(log) if log.optional else log.parse()
+                dataset = self._parse_optional(log, ncpus) if log.optional else log.parse(ncpus=ncpus)
                 if dataset is None:
                     continue
                 datasets[run] = dataset

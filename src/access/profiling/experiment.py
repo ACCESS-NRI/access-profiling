@@ -6,7 +6,8 @@
 A `ProfilingExperiment` is one experiment held by a manager: the directory it runs in, the status it has reached
 and, once they are known, the cores it occupied and the layout it ran. Once finished it can be archived to a
 tarball, and it is read from the tarball after that. A `ProfilingLog` pairs one log file with the parser that
-reads it. A `ConfigurationChoice` is one configuration a study asks an experiment for, and an `ExperimentPlan` is
+reads it, and refuses what the parser read where it contradicts its metrics.
+A `ConfigurationChoice` is one configuration a study asks an experiment for, and an `ExperimentPlan` is
 an experiment a manager has decided to create, before any workflow engine has touched it. A `StudyPlan` holds the
 experiments one call planned, which a notebook shows before it creates them. An `ExperimentCoordinate`
 is a quantity of an experiment's layout that a table or a plot puts the experiments side by side by, such as the
@@ -40,6 +41,7 @@ import pandas as pd
 import xarray as xr
 from access.config import ComponentLayout
 
+from access.profiling.metrics import pemax, pemin, tavg, tmax, tmed, tmin
 from access.profiling.parser import ProfilingParser, flatten_hierarchical
 
 logger = logging.getLogger(__name__)
@@ -96,7 +98,7 @@ class ProfilingLog:
         """
         return self._optional
 
-    def parse(self) -> xr.Dataset:
+    def parse(self, *, ncpus: int | None = None) -> xr.Dataset:
         """Parses the log file and returns the profiling data as an xarray Dataset.
 
         Accepts all three parser output formats (see parser.py module docstring):
@@ -107,8 +109,20 @@ class ProfilingLog:
         - **Per-PE**: produces a 2D Dataset with both `region` and `pe` dimensions.
           Use `aggregate_pe_data` on the result to compute summary statistics.
 
+        The data is then checked against what its metrics are. Of the times across PEs the parser reports, `tmin`
+        is at most `tavg` and `tmed`, and they are at most `tmax`. The PEs of `pemin` and `pemax` are numbered from
+        0, or from 1, so neither is negative, nor larger than the CPUs of the job, where those are given. A missing
+        value, NaN, is not checked.
+
+        Args:
+            ncpus (int | None): The number of CPUs the job that wrote the log occupied, or None where it is not known.
+
         Returns:
            xr.Dataset: Parsed profiling data.
+
+        Raises:
+            ValueError: If the data contradicts its metrics, naming the regions where it does, since the parser cannot
+                have read the log correctly.
         """
         data = self.parser.parse(self.filepath)
 
@@ -122,7 +136,7 @@ class ProfilingLog:
         if has_pe:
             coords["pe"] = data["pe"]
 
-        return xr.Dataset(
+        dataset = xr.Dataset(
             data_vars=dict(
                 zip(
                     self.parser.metrics,
@@ -132,6 +146,55 @@ class ProfilingLog:
             ),
             coords=coords,
         )
+        self._refuse_contradictions(dataset, ncpus)
+        return dataset
+
+    def _refuse_contradictions(self, dataset: xr.Dataset, ncpus: int | None) -> None:
+        """Refuses data that contradicts what its metrics are, as parse() describes.
+
+        No log of timers can hold such data, so a parser that returns it has misread the log, for example a log in a
+        format close to its own, with its columns in another order. It is refused as a log the parser cannot read is,
+        rather than plotted as if it were right.
+
+        Args:
+            dataset (xr.Dataset): The data of the log.
+            ncpus (int | None): The number of CPUs of the job, or None where it is not known.
+
+        Raises:
+            ValueError: If the data contradicts its metrics.
+        """
+        values = dataset.pint.dequantify()
+        # A comparison with NaN is false, so a missing value contradicts nothing.
+        for low, high in ((tmin, tavg), (tavg, tmax), (tmin, tmed), (tmed, tmax), (tmin, tmax)):
+            if low in values and high in values:
+                self._refuse_where(values[low] > values[high], f"a {low} above its {high}")
+        for metric in (pemin, pemax):
+            if metric in values:
+                if ncpus is None:
+                    self._refuse_where(values[metric] < 0, f"a negative {metric}")
+                else:
+                    outside = (values[metric] < 0) | (values[metric] > ncpus)
+                    self._refuse_where(outside, f"a {metric} that is not one of the {ncpus} CPUs of its job")
+
+    def _refuse_where(self, contradicts: xr.DataArray, what: str) -> None:
+        """Refuses the log where its data contradicts its metrics, naming the regions where it does.
+
+        Args:
+            contradicts (xr.DataArray): Whether the data contradicts its metrics, for each region and any other
+                dimension.
+            what (str): What the data has that it cannot have, for the message.
+
+        Raises:
+            ValueError: If the data contradicts its metrics anywhere.
+        """
+        others = [dim for dim in contradicts.dims if dim != "region"]
+        by_region = contradicts.any(others) if others else contradicts
+        regions = [str(region) for region in by_region.region.values[by_region.values]]
+        if regions:
+            raise ValueError(
+                f"{type(self.parser).__name__} read {what} in the regions {regions} of '{self.filepath}', which no log "
+                "of timers has, so it cannot have read the log correctly."
+            )
 
 
 BUILT_IN_COORDINATES: tuple[str, ...] = ("experiment", "ncpus")
