@@ -198,9 +198,7 @@ def _update_flat_result(result: dict, stats_dict: dict, region: str):
         # only update existing region if PETs and PEs are same. PEs is the sum of the PEs of each PET, so it is
         # larger than PETs where a PET holds several.
         if result[pets][idx] == stats_dict[pets] and result[pes][idx] == stats_dict[pes]:
-            # Mean is a mean of totals, not a time per call, so it adds up as the totals do. A missing count stays
-            # missing, since NaN added to a number is NaN. The sums of the minimums and of the maximums bound those of
-            # the region, whose PETs are unknown.
+            # A missing count stays missing, since NaN added to a number is NaN.
             for metric in (count, tavg, tmin, tmax):
                 result[metric][idx] += stats_dict[metric]
             for metric in (pemin, pemax):
