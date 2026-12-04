@@ -1,9 +1,13 @@
 # Copyright 2025 ACCESS-NRI and contributors. See the top-level COPYRIGHT file for details.
 # SPDX-License-Identifier: Apache-2.0
 
+import math
+
 import pytest
 
 from access.profiling import ESMFSummaryProfilingParser
+from access.profiling.esmf_parser import pes, pets
+from access.profiling.experiment import ProfilingLog
 from access.profiling.metrics import count, pemax, pemin, tavg, tmax, tmin
 
 
@@ -161,11 +165,11 @@ def duplicate_region_profiling():
     return {
         "region": ["[ESMF]", "[NEST1] region1"],
         count: [1, 2880],
-        tavg: [10.0, (960 * 4.0 + 1920 * 6.0) / (960 + 1920)],
-        tmin: [9.0, 2.0],
-        pemin: [0, 1],
-        tmax: [11.0, 6.5],
-        pemax: [1663, 1662],
+        tavg: [10.0, 4.0 + 6.0],
+        tmin: [9.0, math.nan],
+        pemin: [0, math.nan],
+        tmax: [11.0, math.nan],
+        pemax: [1663, math.nan],
     }
 
 
@@ -261,8 +265,8 @@ def test_esmf_repeat_region(tmp_path, flat_esmf_summary_parser, duplicate_region
     parsed_log = flat_esmf_summary_parser.parse(esmf_log_file)
     for idx, region in enumerate(duplicate_region_profiling["region"]):
         assert region in parsed_log["region"], f"{region} not found in ESMF parsed summary timings."
-        for metric in (tavg, tmin, pemin, tmax, pemax):
-            assert duplicate_region_profiling[metric][idx] == parsed_log[metric][idx], (
+        for metric in (count, tavg, tmin, pemin, tmax, pemax):
+            assert parsed_log[metric][idx] == pytest.approx(duplicate_region_profiling[metric][idx], nan_ok=True), (
                 f"Incorrect {metric.name} for region {region} (idx: {idx}). \
                     {duplicate_region_profiling[metric][idx]}, got {parsed_log[metric][idx]}."
             )
@@ -278,47 +282,29 @@ def test_esmf_repeat_region_nonmatching_pes(
 
 
 @pytest.fixture(scope="module")
-def second_occurrence_with_higher_minimum_log_text():
-    """Fixture returning a log whose repeated region is slower, not faster, on its second occurrence.
+def repeated_region_log_text():
+    """Fixture returning a log that reports [ATM-TO-MED] RunPhase1 twice, under two parents, as OM3's summary does.
 
-    The second [ATM-TO-MED] RunPhase1 row has a higher minimum (3.0 against 1.0) but a higher maximum
-    (12.0 against 9.0), so only the maximum should move when the two rows are merged.
+    On an average PET, the region takes 8 s under [esm] RunPhase1 and 4 s under [ESMF], so 12 s in all.
     """
     return """
 Region                         PETs   PEs    Count    Mean (s)    Min (s)     Min PET Max (s)     Max PET
   [ESMF]                       64     64     1        20.0000     19.0000     0       21.0000     63
+    [esm] RunPhase1            64     64     1        15.0000     14.0000     0       16.0000     63
+      [ATM-TO-MED] RunPhase1   64     64     300      8.0000      3.0000      42      12.0000     57
     [ATM-TO-MED] RunPhase1     64     64     100      4.0000      1.0000      7       9.0000      11
-    [ATM-TO-MED] RunPhase1     64     64     300      8.0000      3.0000      42      12.0000     57
 """
 
 
 @pytest.fixture(scope="module")
-def second_occurrence_with_lower_maximum_log_text():
-    """Fixture returning a log whose repeated region is uniformly faster on its second occurrence.
-
-    The second [ATM-TO-MED] RunPhase1 row has a lower minimum (0.5 against 1.0) and a lower maximum
-    (6.0 against 9.0), so only the minimum should move when the two rows are merged.
-    """
+def repeated_region_with_multiple_count_log_text():
+    """Fixture returning the log of repeated_region_log_text, but for the Count of one occurrence, which is MULTIPLE."""
     return """
 Region                         PETs   PEs    Count    Mean (s)    Min (s)     Min PET Max (s)     Max PET
   [ESMF]                       64     64     1        20.0000     19.0000     0       21.0000     63
+    [esm] RunPhase1            64     64     1        15.0000     14.0000     0       16.0000     63
+      [ATM-TO-MED] RunPhase1   64     64     MULTIPLE 8.0000      3.0000      42      12.0000     57
     [ATM-TO-MED] RunPhase1     64     64     100      4.0000      1.0000      7       9.0000      11
-    [ATM-TO-MED] RunPhase1     64     64     300      8.0000      0.5000      42      6.0000      57
-"""
-
-
-@pytest.fixture(scope="module")
-def second_occurrence_tying_both_extremes_log_text():
-    """Fixture returning a log whose repeated region ties on both extremes but reports different PETs.
-
-    Both [ATM-TO-MED] RunPhase1 rows bottom out at 1.0 s and peak at 9.0 s, but blame different PETs for
-    those times - the only way to tell a strict comparison from a non-strict one.
-    """
-    return """
-Region                         PETs   PEs    Count    Mean (s)    Min (s)     Min PET Max (s)     Max PET
-  [ESMF]                       64     64     1        20.0000     19.0000     0       21.0000     63
-    [ATM-TO-MED] RunPhase1     64     64     100      4.0000      1.0000      7       9.0000      11
-    [ATM-TO-MED] RunPhase1     64     64     300      8.0000      1.0000      42      9.0000      57
 """
 
 
@@ -342,85 +328,140 @@ Region                         PETs   PEs    Count    Mean (s)    Min (s)     Mi
 class TestMergingRepeatedFlatRegions:
     """How the flat parser folds a region that the summary reports more than once into a single row.
 
-    ESMF genuinely lists some regions twice - [ATM-TO-MED] RunPhase1 appears twice in ACCESS-OM3 - so the
-    merge has to end up holding the extremes over both occurrences together with the PET that recorded
-    each one. A merge that moved a time without moving its PET, or vice versa, would quietly point the
-    load-imbalance analysis at a rank that was never the slowest, and nothing downstream could detect it.
+    ESMF genuinely lists some regions twice - [ATM-TO-MED] RunPhase1 appears twice in ACCESS-OM3, under two parents.
+    Its Mean is the mean across PETs of the total time each PET spent in the region, not a time per call, so on the
+    same PETs the means of the occurrences add up, as their totals and their counts do. The minimum and the maximum of
+    the sum cannot be read off the summary, so they are missing rather than an extreme of either occurrence.
     """
 
-    def test_a_second_occurrence_with_a_higher_minimum_leaves_the_minimum_where_it_was(
-        self, tmp_path, flat_esmf_summary_parser, second_occurrence_with_higher_minimum_log_text
+    def test_the_means_and_the_counts_of_the_occurrences_add_up(
+        self, tmp_path, flat_esmf_summary_parser, repeated_region_log_text
     ):
-        """The fastest call over the whole run is the fastest of the occurrences, not the latest one.
+        """4 s in one occurrence and 8 s in the other are 12 s in the region on an average PET.
 
-        Without the comparison, a second occurrence that never ran as fast as the first would overwrite
-        the minimum and report the run as slower than it was.
+        Weighting the means by the calls, as if each were a time per call, would report 7 s.
         """
         esmf_log_file = tmp_path / "esmf.log"
-        esmf_log_file.write_text(second_occurrence_with_higher_minimum_log_text)
+        esmf_log_file.write_text(repeated_region_log_text)
 
         parsed_log = flat_esmf_summary_parser.parse(esmf_log_file)
         idx = parsed_log["region"].index("[ATM-TO-MED] RunPhase1")
 
-        assert parsed_log[tmin][idx] == 1.0, "The higher minimum of the second occurrence replaced the lower one."
-        assert parsed_log[pemin][idx] == 7, "The minimum PET followed the second occurrence despite its slower time."
-        assert parsed_log[tmax][idx] == 12.0, "The higher maximum of the second occurrence was not taken up."
-        assert parsed_log[pemax][idx] == 57, "The maximum moved to the second occurrence but its PET did not."
+        assert parsed_log["region"].count("[ATM-TO-MED] RunPhase1") == 1, "The two occurrences were not merged."
+        assert parsed_log[tavg][idx] == 12.0, "The means of the two occurrences were not added up."
+        assert parsed_log[count][idx] == 400, "The calls each PET made in the two occurrences were not added up."
+        assert parsed_log[pets][idx] == 64
+        assert parsed_log[pes][idx] == 64
 
-    def test_a_second_occurrence_with_a_lower_maximum_leaves_the_maximum_where_it_was(
-        self, tmp_path, flat_esmf_summary_parser, second_occurrence_with_lower_maximum_log_text
+    def test_the_minimum_and_the_maximum_and_their_pets_are_missing(
+        self, tmp_path, flat_esmf_summary_parser, repeated_region_log_text
     ):
-        """The slowest call over the whole run is the slowest of the occurrences, not the latest one.
+        """No extreme of either occurrence is kept, since none is an extreme of the region.
 
-        Without the comparison, a second, uniformly quicker occurrence would hide the worst call of the
-        run - exactly the call the profiling is meant to surface.
+        Every PET spent at least 3 + 1 = 4 s in the region, so the smallest minimum, 1 s, is below the true one. The
+        slowest PET spent at least 12 + 1 = 13 s in it, so the largest maximum, 12 s, is below the true one too, and
+        the PETs that recorded them need not be those of the region's extremes.
         """
         esmf_log_file = tmp_path / "esmf.log"
-        esmf_log_file.write_text(second_occurrence_with_lower_maximum_log_text)
+        esmf_log_file.write_text(repeated_region_log_text)
 
         parsed_log = flat_esmf_summary_parser.parse(esmf_log_file)
         idx = parsed_log["region"].index("[ATM-TO-MED] RunPhase1")
 
-        assert parsed_log[tmax][idx] == 9.0, "The lower maximum of the second occurrence replaced the higher one."
-        assert parsed_log[pemax][idx] == 11, "The maximum PET followed the second occurrence despite its faster time."
-        assert parsed_log[tmin][idx] == 0.5, "The lower minimum of the second occurrence was not taken up."
-        assert parsed_log[pemin][idx] == 42, "The minimum moved to the second occurrence but its PET did not."
+        for metric in (tmin, pemin, tmax, pemax):
+            assert math.isnan(parsed_log[metric][idx]), f"The merged {metric} is {parsed_log[metric][idx]}, not NaN."
 
-    def test_an_occurrence_that_only_ties_the_extremes_does_not_claim_them(
-        self, tmp_path, flat_esmf_summary_parser, second_occurrence_tying_both_extremes_log_text
+    def test_a_count_missing_from_one_occurrence_is_missing_from_the_merged_region(
+        self, tmp_path, flat_esmf_summary_parser, repeated_region_with_multiple_count_log_text
     ):
-        """A tie is resolved in favour of the first occurrence, so the reported PETs stay put.
+        """Where not every PET ran one occurrence the same number of times, the calls of the region are unknown.
 
-        Both occurrences are equally extreme here, so either PET would be defensible - but the choice has
-        to be stable, otherwise the PET reported for a region would depend on the order of the summary.
+        The means still add up, since a mean of totals does not depend on the counts.
         """
         esmf_log_file = tmp_path / "esmf.log"
-        esmf_log_file.write_text(second_occurrence_tying_both_extremes_log_text)
+        esmf_log_file.write_text(repeated_region_with_multiple_count_log_text)
 
         parsed_log = flat_esmf_summary_parser.parse(esmf_log_file)
         idx = parsed_log["region"].index("[ATM-TO-MED] RunPhase1")
 
-        assert parsed_log[tmin][idx] == 1.0
-        assert parsed_log[tmax][idx] == 9.0
-        assert parsed_log[pemin][idx] == 7, "A tied minimum handed the PET over to the second occurrence."
-        assert parsed_log[pemax][idx] == 11, "A tied maximum handed the PET over to the second occurrence."
+        assert math.isnan(parsed_log[count][idx]), "A count missing from one occurrence was given to the merge."
+        assert parsed_log[tavg][idx] == 12.0
 
-    def test_the_merged_mean_is_weighted_by_the_calls_each_occurrence_made(
-        self, tmp_path, flat_esmf_summary_parser, second_occurrence_with_higher_minimum_log_text
+
+@pytest.fixture(scope="module")
+def multiple_count_log_text():
+    """Fixture returning a log with a region that not every PET ran the same number of times, and a child of it.
+
+    ESMF writes MULTIPLE in the Count column of such a region, and the rest of its line as on any other.
+    """
+    return """
+Region                           PETs   PEs    Count    Mean (s)    Min (s)     Min PET Max (s)     Max PET
+  [ESMF]                         4      4      1        20.0000     19.9000     0       20.1000     1
+    [esm] RunPhase1              4      4      1        15.0000     14.9000     0       15.1000     1
+    [MED] RunPhase1              4      4      MULTIPLE 3.0000      2.0000      1       4.0000      2
+      med_phases_history_write   4      4      MULTIPLE 1.0000      0.5000      1       1.5000      2
+"""
+
+
+class TestRegionsWhoseCountIsMultiple:
+    """How the parser reads a region whose Count is MULTIPLE, as ESMF writes it where the PETs ran it unequally.
+
+    Only the count is unknown: the times and their PETs are read as on any other line. Skipping the line would lose
+    the region, and in the hierarchy would hand its children to the region above it.
+    """
+
+    def test_the_flat_format_keeps_the_region_with_its_count_missing(
+        self, tmp_path, flat_esmf_summary_parser, multiple_count_log_text
     ):
-        """The mean of a merged region has to be weighted by call count, not a plain average of the means.
-
-        Here 100 calls averaging 4 s merge with 300 calls averaging 8 s: the answer is 7 s, whereas an
-        unweighted average would report 6 s and understate the region by a sixth.
-        """
+        """The region is read with every statistic of its line, and NaN as its count."""
         esmf_log_file = tmp_path / "esmf.log"
-        esmf_log_file.write_text(second_occurrence_with_higher_minimum_log_text)
+        esmf_log_file.write_text(multiple_count_log_text)
 
         parsed_log = flat_esmf_summary_parser.parse(esmf_log_file)
-        idx = parsed_log["region"].index("[ATM-TO-MED] RunPhase1")
 
-        assert parsed_log[count][idx] == 400, "The call counts of the two occurrences were not added up."
-        assert parsed_log[tavg][idx] == pytest.approx((100 * 4.0 + 300 * 8.0) / 400)
+        assert "[MED] RunPhase1" in parsed_log["region"], "The region whose Count is MULTIPLE was left out."
+        idx = parsed_log["region"].index("[MED] RunPhase1")
+        assert math.isnan(parsed_log[count][idx])
+        assert parsed_log[pets][idx] == 4
+        assert parsed_log[pes][idx] == 4
+        assert parsed_log[tavg][idx] == 3.0
+        assert parsed_log[tmin][idx] == 2.0
+        assert parsed_log[pemin][idx] == 1
+        assert parsed_log[tmax][idx] == 4.0
+        assert parsed_log[pemax][idx] == 2
+
+    def test_the_hierarchy_keeps_the_region_with_its_children_under_it(
+        self, tmp_path, hierarchical_esmf_summary_parser, multiple_count_log_text
+    ):
+        """A child of the region stays its child, rather than becoming a child of the region above it."""
+        esmf_log_file = tmp_path / "esmf.log"
+        esmf_log_file.write_text(multiple_count_log_text)
+
+        parsed_log = hierarchical_esmf_summary_parser.parse(esmf_log_file)
+        esmf = parsed_log["[ESMF]"]
+
+        assert {k for k in esmf if isinstance(k, str)} == {"[esm] RunPhase1", "[MED] RunPhase1"}, (
+            "The children of [ESMF] are not the regions indented under it."
+        )
+        med = esmf["[MED] RunPhase1"]
+        assert math.isnan(med[count])
+        assert med[tavg] == 3.0
+        assert {k for k in med if isinstance(k, str)} == {"med_phases_history_write"}
+        assert math.isnan(med["med_phases_history_write"][count])
+
+    def test_the_dataset_of_the_log_holds_the_missing_count_as_nan(
+        self, tmp_path, flat_esmf_summary_parser, multiple_count_log_text
+    ):
+        """ProfilingLog builds the dataset from counts that are numbers and NaN alike, keeping the units of count."""
+        esmf_log_file = tmp_path / "esmf.log"
+        esmf_log_file.write_text(multiple_count_log_text)
+
+        dataset = ProfilingLog(esmf_log_file, flat_esmf_summary_parser).parse()
+
+        counts = dataset[count].pint.dequantify()
+        assert counts.sel(region="[ESMF]").item() == 1
+        assert math.isnan(counts.sel(region="[MED] RunPhase1").item())
+        assert dataset[count].pint.units == count.units
 
 
 class TestRepeatedRegionsInTheHierarchy:
