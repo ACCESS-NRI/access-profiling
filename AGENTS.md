@@ -165,7 +165,8 @@ guide with the change.
 - **The order of `_metrics` is load-bearing** in `UMProfilingParser`, which builds its regular expression for a
   region in that order, and in `FMSProfilingParser`, which zips them with the column labels.
 - New metrics are named `<base>_<stat>_<dimension>`, as the module docstring of `metrics.py` lays out; the
-  predefined ones keep their short names.
+  predefined ones keep their short names. Those `with_cost` computes are not statistics over a dimension, but
+  quantities of the whole job, so they are named for what they are, with no suffix.
 - **A metric says which way is better.** `ProfilingMetric.larger_is_better` is False but for a rate,
   `model_years_per_day`, and the readers that keep the best of several values keep the largest of such a metric:
   `select_best_experiments`, `select_best_run` and `plot_metric`. A new reader that keeps a best value honours it too.

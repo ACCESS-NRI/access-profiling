@@ -1546,7 +1546,7 @@ class TestPlotMetric:
         with caplog.at_level(logging.INFO):
             block_study.plot_metric(BLOCK_STUDY_GROUP, component_cores("component"), metric=tavg)
 
-        assert "Experiments ['exp-0002', 'exp-0004'] all have 'component cores' 60. Plotting the fastest" in caplog.text
+        assert "Experiments ['exp-0002', 'exp-0004'] all have 'component cores' 60. Plotting the best" in caplog.text
         assert "Experiments ['exp-0001', 'exp-0003'] all have 'component cores' 120. Plotting" in caplog.text
 
     def test_with_a_series_the_report_says_which_line_the_point_is_on(self, block_study, caplog):
@@ -1556,7 +1556,7 @@ class TestPlotMetric:
             block_study.plot_metric(BLOCK_STUDY_GROUP, component_cores("component"), metric=tavg, series="blocks")
 
         assert "Experiments ['exp-0001', 'exp-0003'] all have 'component cores' 120 and 'blocks' 4." in caplog.text
-        assert caplog.text.count("Plotting the fastest of them") == 1, "no other point is shared"
+        assert caplog.text.count("Plotting the best of them") == 1, "no other point is shared"
 
     @pytest.mark.parametrize("order", [["exp-0001", "exp-0003"], ["exp-0003", "exp-0001"]])
     @mock.patch("access.profiling.results.plot_line_metrics")
@@ -1597,7 +1597,7 @@ class TestPlotMetric:
         with caplog.at_level(logging.INFO):
             block_study.plot_metric(BLOCK_STUDY_GROUP, component_cores("component"), metric=tavg, series="blocks")
 
-        assert "Plotting the fastest of them" not in caplog.text
+        assert "Plotting the best of them" not in caplog.text
 
     @mock.patch("access.profiling.results.plot_line_metrics")
     def test_the_x_axis_is_labelled_with_the_name_of_the_coordinate(self, mock_plot, block_study):

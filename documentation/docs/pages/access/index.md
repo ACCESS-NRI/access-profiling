@@ -105,7 +105,7 @@ The AMIP configuration runs the atmosphere on its own, without an ocean, a sea i
 | Components | `UM7` on the N96 grid, 192 × 144; `MOM5` on the one-degree grid, 360 × 300; `CICE4` on 12 ranks |
 | Whole model | `ACCESS-ESM1.5 preindustrial+concentrations` |
 | Release cores | `UM7` 240, `MOM5` 180 and `CICE4` 12, on 9 nodes of 48 cores ([`ESM15_PREINDUSTRIAL_CORES`][access.profiling.models.esm15.ESM15_PREINDUSTRIAL_CORES]) |
-| Model time | The years, months, days and seconds of `calendar: runtime:` in `config.yaml`, or else `runtime` in the `coupling` group of `ice/input_ice.nml`. Days and seconds are counted in the calendar of its `caltype`, and refused where it is 1, the Gregorian calendar |
+| Model time | The years, months, days and seconds of `calendar: runtime:` in `config.yaml`. Where that is missing or empty, `runtime` in the `coupling` group of `ice/input_ice.nml`. Days and seconds are counted in the calendar of its `caltype`, and refused where it is 1, the Gregorian calendar |
 
 The UM and MOM5 run as in ACCESS-ESM1.6, and their layouts follow the same rules. The difference is CICE4. Its grid,
 its blocks and its number of ranks are compiled into its executable, `cice_access_360x300_12x1_12p.exe`. Every

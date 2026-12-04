@@ -145,7 +145,8 @@ class ESM15Configuration(SubmodelsConfiguration):
         """Returns the model years one run simulates, as Payu's ACCESS-ESM1.5 driver works out its length.
 
         The driver reads the years, months, days and seconds of `calendar: runtime:` in `config.yaml`. Where that
-        states none, it reads `runtime`, in seconds, from the `coupling` group of the sea ice's `ice/input_ice.nml`. A
+        states none, or an empty one, it reads `runtime`, in seconds, from the `coupling` group of the sea ice's
+        `ice/input_ice.nml`. A
         length in days or seconds is counted in the calendar that `caltype` states in the same group: 0 is one
         without leap years, and 1 the proleptic Gregorian, whose years differ in length, so it is refused there.
 
@@ -163,7 +164,8 @@ class ESM15Configuration(SubmodelsConfiguration):
         """
         runtime = read_calendar_runtime(output_dir)
         coupling = None
-        if runtime is not None:
+        # Payu's driver tests the runtime for truth, so an empty one falls back on the sea ice as a missing one does.
+        if runtime:
             years, months = runtime.get("years", 0), runtime.get("months", 0)
             seconds = runtime.get("days", 0) * 86400 + runtime.get("seconds", 0)
             source = f"The calendar runtime of {output_dir / 'config.yaml'}"

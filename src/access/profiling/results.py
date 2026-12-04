@@ -1506,8 +1506,8 @@ class ProfilingResults:
     ) -> dict[str | None, dict[Real, list[str]]]:
         """Returns which experiments are at each point of a plot of a metric against a coordinate.
 
-        Says, at INFO, which experiments share a point: the fastest of them is what gets plotted, and a reader
-        of the figure should be told that the point is the best of several. The series are divided by `_series`.
+        Says, at INFO, which experiments share a point: the best of them is what gets plotted, and a reader of the
+        figure should be told that the point is the best of several. The series are divided by `_series`.
 
         Args:
             exp_names (list[str]): Experiments to place.
@@ -1545,7 +1545,7 @@ class ProfilingResults:
                     if series is not None:
                         where += f" and '{_coordinate_name(series)}' {key}"
                     logger.info(
-                        f"Experiments {sorted(names)} all have {where}. Plotting the fastest of them at that point."
+                        f"Experiments {sorted(names)} all have {where}. Plotting the best of them at that point."
                     )
         return points
 
@@ -1575,10 +1575,11 @@ class ProfilingResults:
         shown under whichever comes first, and True and 1 are two. Two values that differ but are shown alike, such
         as 1 and "1", are refused.
 
-        Where several experiments share both the value of `x` and the value of `series`, the fastest of them is
-        what is plotted, and they are reported at INFO. The fastest is taken region by region, as
-        plot_component_scaling_data takes it, passing over an experiment with no value for the region (NaN). It is
-        the smallest value of the metric, or the largest where the metric's `larger_is_better`. Each region's
+        Where several experiments share both the value of `x` and the value of `series`, the best of them is what
+        is plotted, and they are reported at INFO. The best is taken region by region, as
+        plot_component_scaling_data takes the fastest, passing over an experiment with no value for the region
+        (NaN). It is the smallest value of the metric, such as the fastest time or the cheapest cost, or the largest
+        where the metric's `larger_is_better`. Each region's
         `component` is ignored here.
 
         Args:

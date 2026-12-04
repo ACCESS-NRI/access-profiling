@@ -402,6 +402,12 @@ class TestESM16ModelYears:
         with pytest.raises(ValueError, match="cice_in.nml states no use_leap_years in its setup_nml group"):
             esm16.parse_model_years(tmp_path)
 
+    def test_seconds_with_a_sea_ice_are_left_out(self, esm16, tmp_path):
+        """Payu's ACCESS-ESM1.6 driver reads the years, months and days of the runtime, and not its seconds."""
+        self._config(tmp_path, "    years: 1\n    months: 0\n    days: 0\n    seconds: 86400\n")
+
+        assert esm16.parse_model_years(tmp_path) == 1.0
+
     def test_days_without_a_sea_ice_are_counted_in_the_gregorian_calendar_and_refused(self, tmp_path):
         """The atmosphere alone runs the UM's calendar, which has leap years."""
         self._config(tmp_path, "    years: 0\n    months: 0\n    days: 365\n")
@@ -421,10 +427,14 @@ class TestESM16ModelYears:
 
         assert ESM16_AMIP.parse_model_years(tmp_path) == 1.0
 
+    @pytest.mark.parametrize("runtime", ["", "calendar:\n  runtime: {}\n"], ids=["none", "empty"])
     @pytest.mark.parametrize("configuration", ["esm16", "amip"])
-    def test_a_configuration_without_a_calendar_runtime_is_refused(self, esm16, tmp_path, configuration):
-        """With sea ice, Payu requires one. Without, the UM runs for the RUN_TARGET_END of its namelist, unread here."""
-        (tmp_path / "config.yaml").write_text("model: access-esm1.6\n")
+    def test_a_configuration_without_a_calendar_runtime_is_refused(self, esm16, tmp_path, configuration, runtime):
+        """With sea ice, Payu requires one. Without, the UM runs for the RUN_TARGET_END of its namelist, unread here.
+
+        Payu tests the runtime for truth, so an empty one is refused as a missing one, not as a run of no time.
+        """
+        (tmp_path / "config.yaml").write_text("model: access-esm1.6\n" + runtime)
         application = esm16 if configuration == "esm16" else ESM16_AMIP
 
         with pytest.raises(ValueError, match="states no calendar runtime, which is where the length of a run is read"):

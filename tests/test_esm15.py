@@ -202,6 +202,22 @@ class TestESM15ModelYears:
 
         assert esm15.parse_model_years(tmp_path) == pytest.approx(0.2)
 
+    def test_seconds_of_the_calendar_runtime_are_added_to_its_days(self, esm15, tmp_path):
+        """364 days and 86400 seconds are a year without leap years."""
+        (tmp_path / "config.yaml").write_text(
+            self.CONFIG + "  runtime:\n    years: 0\n    months: 0\n    days: 364\n    seconds: 86400\n"
+        )
+        self._input_ice(tmp_path, "  caltype = 0\n  runtime = 0")
+
+        assert esm15.parse_model_years(tmp_path) == 1.0
+
+    def test_an_empty_calendar_runtime_falls_back_on_the_sea_ice(self, esm15, tmp_path):
+        """Payu's driver tests the runtime for truth, so an empty one is not a run of no time."""
+        (tmp_path / "config.yaml").write_text(self.CONFIG + "  runtime: {}\n")
+        self._input_ice(tmp_path, "  caltype = 0\n  runtime = 31536000")
+
+        assert esm15.parse_model_years(tmp_path) == 1.0
+
     def test_without_a_calendar_runtime_the_sea_ice_states_the_length(self, esm15, tmp_path):
         """Payu's driver falls back on the runtime of the coupling group, in seconds."""
         (tmp_path / "config.yaml").write_text(self.CONFIG)
