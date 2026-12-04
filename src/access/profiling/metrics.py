@@ -24,13 +24,13 @@ suite log and task database, and the UM's total walltime - store it as `tmax`.
 
 **Metrics computed rather than parsed**
 
-No log reports what a region cost or how fast it simulated. `ProfilingResults.with_cost` computes both from `tmax`,
-the time the rest of the run waited for, with the CPUs the job was charged for and the model years one run
-simulates:
+No log reports what an experiment cost or how fast it simulated. `ProfilingResults.with_cost` computes both from the
+`tmax` of a region spanning the job, which stands for the walltime NCI charges for, with the CPUs the job was charged
+for and the model years one run simulates:
 
-- `service_units` is what NCI charges for the time in the region, in its service units (SU).
+- `service_units` is what NCI charges for the job, in its service units (SU).
 - `service_units_per_model_year` is that cost divided by the model years one run simulates.
-- `model_years_per_day` is the model years one run simulates, divided by the time in the region in days.
+- `model_years_per_day` is the model years one run simulates, divided by the time charged in days.
 
 pint knows no service unit, so this module defines `SU` in pint's application registry, which `pint.Unit` reads.
 It defines `model_year` there too, as a dimension of its own. pint's `year` is a Julian year of 365.25 days, so a
@@ -160,18 +160,18 @@ tstd = ProfilingMetric(
 tfrac = ProfilingMetric("time fraction", Unit("%"), "Mean time in the region as a fraction of the total runtime")
 """Mean across PEs of the total time spent in the region, as a percentage of the total runtime."""
 
-# The metrics ProfilingResults.with_cost computes from tmax; the module docstring says what each one is.
-service_units = ProfilingMetric("service units", Unit("SU"), "Service units NCI charges for the time in the region")
-"""Service units NCI charges for the time in the region: the CPUs of the job, times the hours, times the charge rate
-of its queue."""
+# The metrics ProfilingResults.with_cost computes from the tmax of the job; the module docstring says what each one is.
+service_units = ProfilingMetric("service units", Unit("SU"), "Service units NCI charges for the job")
+"""Service units NCI charges for the job of an experiment: its CPUs, times the hours charged, times the charge rate of
+its queue."""
 service_units_per_model_year = ProfilingMetric(
     "service units per model year", Unit("SU / model_year"), "Service units NCI charges per model year simulated"
 )
-"""Service units NCI charges for the time in the region, divided by the model years one run simulates."""
+"""Service units NCI charges for the job of an experiment, divided by the model years one run simulates."""
 model_years_per_day = ProfilingMetric(
     "model years per day",
     Unit("model_year / day"),
-    "Model years simulated per day of the time in the region",
+    "Model years simulated per day of the job",
     larger_is_better=True,
 )
-"""Model years one run simulates, divided by the time in the region in days. A larger value is better."""
+"""Model years one run simulates, divided by the time charged for its job in days. A larger value is better."""

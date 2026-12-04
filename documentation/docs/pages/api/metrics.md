@@ -5,6 +5,7 @@ package use, and those that `ProfilingResults.with_cost` computes from them.
 
 ::: access.profiling.metrics
 
-The charge rates of NCI's Gadi, which `ProfilingResults.with_cost` charges each region at, are in a module of their own:
+The charge rates of NCI's Gadi, which `ProfilingResults.with_cost` charges the job of each experiment at, are in a
+module of their own:
 
 ::: access.profiling.nci

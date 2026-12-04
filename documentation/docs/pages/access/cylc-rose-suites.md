@@ -489,20 +489,26 @@ The cost of each suite and its model years per day are computed with
 [Cost and model years per day](../user-guide/scaling-studies.md#cost-and-model-years-per-day) shows. Each cycle runs
 the UM's task once, so the model years of a task are the length of a cycle. For ACCESS-AM3, the manager reads it from
 the variable `EXPT_RESUB`, in the same file as the layout. A length in days is counted in the calendar of
-`EXPT_CALENDAR`, and refused in `'gregorian'`, whose years differ in length. We give `with_cost` the queue that the
-jobs ran in, and print the model years per day of the UM's task in the first cycle:
+`EXPT_CALENDAR`, and refused in `'gregorian'`, whose years differ in length.
+
+The number of CPUs of a suite is that of the UM's task, so the time charged is that of one of its tasks. We give
+`with_cost` the queue that the jobs ran in and the region `um` as the job, and print the model years per day of the
+UM's task in the first cycle:
 
 ```python
+from access.profiling import Region
 from access.profiling.metrics import model_years_per_day
 
-costed = best.with_cost(queue="normal")
-print(costed.table(um, "ncpus", metric=model_years_per_day))
+costed = best.with_cost(queue="normal", job=um)
+print(costed.table(Region("cost", "experiment"), "ncpus", metric=model_years_per_day))
 ```
 
-A region that spans several cycles, such as `pipeline_elapsed_time`, is right only for a run of one cycle, since the
-model years are those of one cycle. ACCESS-rAM3 and ACCESS-CM3 name no variable for the length of a cycle, so they get
-their cost only, with a warning. If your suite states the length in a variable, you can name it in a copy of the
-configuration. Replace `CYCLE_LENGTH` and `CALENDAR` with the variables of your suite:
+The other tasks of the suite are jobs of their own, which ask for CPUs of their own, so the cost leaves them out.
+The suite log's `pipeline_elapsed_time` is not a region to name, since it spans every task of every cycle.
+
+ACCESS-rAM3 and ACCESS-CM3 name no variable for the length of a cycle, so they get their cost only, with a warning. If
+your suite states the length in a variable, you can name it in a copy of the configuration. Replace `CYCLE_LENGTH` and
+`CALENDAR` with the variables of your suite:
 
 ```python
 from dataclasses import replace
