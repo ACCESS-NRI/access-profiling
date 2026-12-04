@@ -120,6 +120,13 @@ The number of cores of each component comes from the layout of each experiment. 
 one can use all the experiments of a study. If several experiments give a component the same number of cores, the
 fastest value is kept.
 
+The metric must be a time, such as `tmax` or `tavg`, since the black lines are those of a time. Any other metric is
+refused. A rate, such as the model years per day, would double as the cores double, and a cost would stay flat. To
+plot another metric against the cores of a component, use
+[`plot_metric`][access.profiling.results.ProfilingResults.plot_metric] with
+[`component_cores`][access.profiling.experiment.component_cores], which draws no ideal line, as
+[Configuration choices](configuration-choices.md#plotting-against-a-setting) shows.
+
 ## Computing speedup and efficiency
 
 You can also compute the speedup and the efficiency yourself. The functions used by the scaling plots are in
@@ -159,7 +166,7 @@ job = Region("payu", "payu_total_duration_seconds")
 costed = best.with_cost(queue="normalsr", job=job)
 ```
 
-`costed` holds new results, in which each experiment has one more log, `cost`. Its one region, `experiment`, has four
+`costed` holds new results, in which each experiment has one more log, `cost`. Its one region, `job`, has four
 metrics:
 
 | Metric | Units | What it is |
@@ -178,11 +185,11 @@ refused.
 The other logs are kept as they were, and their regions get no cost. This is because NCI charges for the CPUs of the
 whole job, which a component does not use on its own.
 
-You read the cost like any other region, as `Region("cost", "experiment")`, and pass the metric as `metric`. For
+You read the cost like any other region, as `Region("cost", "job")`, and pass the metric as `metric`. For
 example, this prints the cost of each number of CPUs:
 
 ```python
-cost = Region("cost", "experiment")
+cost = Region("cost", "job")
 print(costed.table(cost, "ncpus", metric=service_units))
 ```
 

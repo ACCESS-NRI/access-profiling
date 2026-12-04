@@ -500,7 +500,7 @@ from access.profiling import Region
 from access.profiling.metrics import model_years_per_day
 
 costed = best.with_cost(queue="normal", job=um)
-print(costed.table(Region("cost", "experiment"), "ncpus", metric=model_years_per_day))
+print(costed.table(Region("cost", "job"), "ncpus", metric=model_years_per_day))
 ```
 
 The other tasks of the suite are jobs of their own, which ask for CPUs of their own, so the cost leaves them out.

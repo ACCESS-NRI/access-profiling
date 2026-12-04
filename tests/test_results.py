@@ -2229,7 +2229,7 @@ def values_of(results, exp_name, metric, log="cost"):
 
 # The region of costed_study's logs whose time is charged, and the region with_cost puts the cost in.
 JOB = Region("payu", "Total")
-COST = Region("cost", "experiment")
+COST = Region("cost", "job")
 
 
 class TestWithCost:
@@ -2250,7 +2250,7 @@ class TestWithCost:
         assert values_of(costed, "fast", tmax) == [900.0]
         assert values_of(costed, "fast", service_units) == [52.0]
         assert values_of(costed, "slow", service_units) == [104.0]
-        assert costed.data["fast"]["cost"]["region"].values.tolist() == ["experiment"]
+        assert costed.data["fast"]["cost"]["region"].values.tolist() == ["job"]
 
     def test_the_cost_per_model_year_divides_it_by_the_model_years_of_a_run(self):
         """A run of three months costs four times as much per model year as it costs."""
@@ -2286,12 +2286,14 @@ class TestWithCost:
             xr.testing.assert_identical(costed.data["fast"][log], study.data["fast"][log])
 
     def test_the_readers_take_the_cost_as_a_region(self):
+        """A table of it against the experiments has a column of its own, which no coordinate is named."""
         costed = costed_study(slow=0.25).with_cost("normal", job=JOB)
 
         table = costed.table(COST, "experiment", metric=service_units)
         best = costed.select_best_experiments(COST, metric=model_years_per_day)
 
-        assert table["experiment"].tolist() == [104.0, 208.0]
+        assert table["job"].tolist() == [104.0, 208.0]
+        assert table.reset_index()["experiment"].tolist() == ["fast", "slow"]
         assert table.attrs["units"] == service_units.units
         assert list(best.experiments) == ["fast"]
 
@@ -2478,17 +2480,15 @@ class TestLargerIsBetter:
 
         assert [tuple(line) for line in mock_plot.call_args.args[0]] == [("Region 1", [4], [20.0])]
 
-    @mock.patch("access.profiling.results.plot_component_scaling")
-    def test_a_core_count_shared_by_several_experiments_is_the_largest_of_them(self, mock_plot):
+    def test_the_component_scaling_plot_refuses_a_rate(self):
+        """Its ideal is that of a time, which halves as the cores double, where a rate would double."""
         study = ParsedStudy(
             [Path("slow"), Path("fast")],
-            ncpus=[4, 4],
+            ncpus=[4, 8],
             datasets=[{"rate": rates([10.0, 1.0])}, {"rate": rates([20.0, 2.0])}],
         )
-        for name in ("slow", "fast"):
-            study.experiments[name].layout = layout_with(ocean=4)
+        for name, cores in (("slow", 4), ("fast", 8)):
+            study.experiments[name].layout = layout_with(ocean=cores)
 
-        study.plot_component_scaling_data(Region("rate", "Region 1", component="ocean"), metric=model_years_per_day)
-
-        (stat,) = mock_plot.call_args.args[0]
-        assert stat[model_years_per_day].pint.dequantify().values.tolist() == [[20.0]]
+        with pytest.raises(ValueError, match="The metric 'model years per day' is in .*, not a time"):
+            study.plot_component_scaling_data(Region("rate", "Region 1", component="ocean"), metric=model_years_per_day)
