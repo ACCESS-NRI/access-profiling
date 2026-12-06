@@ -291,6 +291,30 @@ In a later session, the manager finds your experiments again from their records,
 plan and generate the study again with the same arguments. This is safe: the layouts that already have an experiment
 are skipped, so the generator is not called for them.
 
+## Experiments added from existing runs
+
+An experiment that was run some other way is added with
+[`add_experiment_from_directory`][access.profiling.manager.ProfilingManager.add_experiment_from_directory], as
+described in [Managing experiments](../user-guide/managing-experiments.md#picking-a-study-up-in-a-later-session). It
+was not created from the control of the study, so the history of the study cannot name a control for it. Instead, the
+manager reads which versions its runs used from the job files that Payu wrote for them, under `archive/payu_jobs`. It
+reads the job file of the latest attempt at each run. The history entry of the call then has a list, `runs`, in its
+`engine`, with these entries for each run:
+
+| Entry | What it holds |
+|---|---|
+| `run` | The number of the run. |
+| `repository` | The repository of the control, which Payu writes as `url` in the experiment's `metadata.yaml`. |
+| `commit` | The commit that the run started from. |
+| `modules` | The `modules` of the `config.yaml` that the run used, which say which build of the model it loaded. |
+| `payu_version` | The version of Payu that ran it. |
+
+An entry is `null` where the job file does not record it. Note that Payu only records the commit when its run log is
+on, which it is by default. Before each run, the run log commits the configuration files that changed, and this is
+the commit that the history records. The run log only commits the files that Payu lists for the model, so the commit
+may not hold every file that the run used. A job file that cannot be read is left out, and nothing is recorded for an
+experiment that has no job file.
+
 ## Running failed experiments again
 
 To find out why a run failed, look at its outputs. They are in the directory of the experiment,

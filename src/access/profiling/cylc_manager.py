@@ -48,6 +48,55 @@ _PBS_NCPUS = re.compile(r"^#PBS\s+-l\s+(?:[^\s,]+,)*ncpus=(?P<ncpus>\d+)\b", re.
 # directory the suite is run from: letters, digits, '_', '.' and '-', beginning with a letter or a digit.
 _SUITE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 
+# The version control information `rose suite-run` writes into the run directory of a suite, and the banner it writes
+# above what each command printed: a line of 80 '#', the command after a '# ', and another line of 80 '#'.
+_VERSION_FILE = "log/rose-suite-run.version"
+_VERSION_SECTION = re.compile(r"^#{80}\n# (.*)\n#{80}\n", re.MULTILINE)
+
+
+def _suite_version(text: str) -> dict:
+    """Returns what the version control information `rose suite-run` wrote says of a suite.
+
+    Rose writes the suite's directory on the first line. It then runs `svn info`, `svn status` and `svn diff` in that
+    directory, and then `git describe`, `git status` and `git diff`. It writes what a command printed only where it
+    printed something, and stops at the first command of a version control system that fails. Nothing of git is
+    written for a repository without an annotated tag, since `git describe` fails there.
+
+    A diff shows only the changes to files under version control that are not staged, so whether the suite had
+    uncommitted changes is read from the status instead. `svn status` prints only where a file differs from the
+    revision or is not under version control, but it also lists the externals of a working copy. `git status` says
+    `nothing to commit` only where nothing is staged, changed or untracked, in English, which Rose asks for with
+    `LANG=C`. A suite is therefore taken to have uncommitted changes wherever its status does not show it clean, so
+    that a change is never missed. This includes a working copy with externals, a `git status` in another language,
+    and one in the short format that `status.short` asks for, which prints nothing for a clean suite.
+
+    Args:
+        text (str): What the file holds.
+
+    Returns:
+        dict: The suite's directory (`source`). For a Subversion working copy, also its URL (`url`), its revision
+            (`revision`) and whether it had uncommitted changes (`uncommitted_changes`). For a git repository, what
+            `git describe` printed (`describe`) and whether it had uncommitted changes.
+    """
+    source, _, rest = text.partition("\n")
+    pieces = _VERSION_SECTION.split(rest)
+    printed = dict(zip(pieces[1::2], pieces[2::2], strict=True))
+    record = {"source": source}
+    if "svn info --non-interactive" in printed:
+        lines = printed["svn info --non-interactive"].splitlines()
+        info = {key: value for key, _, value in (line.partition(": ") for line in lines)}
+        record.update(
+            url=info.get("URL"),
+            revision=info.get("Revision"),
+            uncommitted_changes="svn status --non-interactive" in printed,
+        )
+    elif "git describe" in printed:
+        record.update(
+            describe=printed["git describe"].strip(),
+            uncommitted_changes="nothing to commit" not in printed.get("git status", ""),
+        )
+    return record
+
 
 def _suite_name(application_name: str, work_dir: Path, experiment: str) -> str:
     """Returns the name of the suite an experiment of a study runs as.
@@ -721,10 +770,12 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         """Adds the given rose as an experiment to this manager.
 
         The experiment is named after the rose, and gets a record in its directory, from which a manager built
-        later finds it again. Where that directory or the working directory cannot be written, as a colleague's may
-        not be, the experiment is added in this session only, with a warning. It is then added again in each session
-        until it is archived, since adding an archived experiment again replaces it, in that session, with the suite in
-        the working directory. Any other error writing the study, such as a full disk, is raised.
+        later finds it again. The history entry of the call records the version of the suite that `rose suite-run`
+        wrote into the run directory, where the suite has run. Where that directory or the working directory cannot
+        be written, as a colleague's may not be, the experiment is added in this session only, with a warning. It is
+        then added again in each session until it is archived, since adding an archived experiment again replaces it,
+        in that session, with the suite in the working directory. Any other error writing the study, such as a full
+        disk, is raised.
 
         The experiment takes the status the suite database in its run directory records, as parse_status reads
         it: DONE once every task has succeeded, FAILED once one has not, and RUNNING while some are still going. A
@@ -754,6 +805,30 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         status = self.parse_status(experiment_path, run_path)
         experiment.status = status if status is not None else ProfilingExperimentStatus.NEW
         self._add_experiment(rose, experiment, "add_rose_experiment")
+
+    def _added_versions(self, experiment: ProfilingExperiment) -> dict:
+        """Returns the version of an added suite, as `rose suite-run` recorded it when it last ran the suite.
+
+        `rose suite-run` writes the version control information of the suite into its run directory, as
+        `log/rose-suite-run.version`, which `_suite_version` reads. A suite added without its run directory, or not
+        run yet, has none. A file that cannot be read is left out, with the reason at DEBUG.
+
+        Args:
+            experiment (ProfilingExperiment): The suite being added.
+
+        Returns:
+            dict: `suite`, what `_suite_version` reads, or nothing where there is no file to read.
+        """
+        if experiment.run_path is None:
+            return {}
+        version_file = experiment.run_path / _VERSION_FILE
+        try:
+            # A diff holds whatever the suite's files do, which need not be UTF-8.
+            text = version_file.read_text(errors="replace")
+        except OSError as error:
+            logger.debug(f"Could not read the version of the suite from {version_file}: {error}.")
+            return {}
+        return {"suite": _suite_version(text)}
 
     def run_experiments(self, retry_failed: bool = False) -> pd.DataFrame:
         """Runs Rose Cylc experiments via `rose suite-run` for profiling data generation.

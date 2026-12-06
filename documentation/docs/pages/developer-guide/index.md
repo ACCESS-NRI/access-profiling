@@ -186,7 +186,9 @@ returns select the best experiments and plot them, the same way for every workfl
 with what is specific to its engine. This is where the logs are, how many CPUs a job used, what the status of a run is,
 and how experiments are created, run and deleted. The layout of an experiment that was given none is read from the files
 of the experiment directory by default. An engine that keeps a copy of the configuration a run used overrides
-`_parse_layout`, so that the layout and the CPU count come from the same file, as `CylcRoseManager` does.
+`_parse_layout`, so that the layout and the CPU count come from the same file, as `CylcRoseManager` does. An engine
+that records which versions a run used overrides `_added_versions`, so that the history of a study says which
+versions an experiment added from an existing run used. `PayuManager` and `CylcRoseManager` both do.
 
 ## Generating a study
 

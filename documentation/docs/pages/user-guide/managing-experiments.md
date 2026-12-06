@@ -97,8 +97,8 @@ that created, added or deleted experiments:
 | `call` | The method that was called. |
 | `access_profiling_version` | The version of the package that made the call. |
 | `manager`, `application` | The class of the manager, and the class and the name of the application. |
-| `control` | The control that the experiments were created from. |
-| `engine` | What the workflow engine adds. For Payu, this is the laboratory and the control options, and for Cylc, the control options. |
+| `control` | The control that the experiments were created from. It is `null` for a call that added or deleted experiments. |
+| `engine` | What the workflow engine adds. For Payu, this is the laboratory and the control options, and for Cylc, the control options. For an experiment that was added, it is the versions that its runs used, as the engine recorded them. |
 | `experiments` | The names of the experiments that the call created, added or deleted. |
 
 Note that neither file holds a status. The status of an experiment changes, so the manager always reads it from the
@@ -150,7 +150,9 @@ Adapt the name and the path to your own experiment. The experiment keeps the nam
 name of a directory, so it cannot contain a `/`. It can be anything else except a name of the form `exp-<digits>`,
 which is how the manager names the experiments it creates. The
 `labels` are optional. They must be JSON values, such as strings, numbers and lists, since they are kept in the
-record. The manager writes a record for the experiment, in `<work_dir>/<name>`, so you only add it once. On a
+record. The manager writes a record for the experiment, in `<work_dir>/<name>`, so you only add it once. It also
+writes into the history of the study which versions the runs of the experiment used, as Payu recorded them. You can
+find what these are in [Experiments with Payu](../access/payu.md#experiments-added-from-existing-runs). On a
 working directory that you cannot write to, such as a colleague's, the manager adds the experiment in this session
 only, with a warning. You then add it again in each session, until you archive it into an archive directory of
 your own. After that, stop adding it: a manager created later finds it from its archive, and adding it again would
