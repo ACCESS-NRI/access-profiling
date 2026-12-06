@@ -65,7 +65,6 @@ classDiagram
         layout_key(layout)
         config_changes(layout)
         parse_layout(output_dir)
-        parse_model_years(output_dir)
     }
 
     class ControlSource {
@@ -111,6 +110,7 @@ classDiagram
         <<abstract>>
         model_type
         model_name
+        parse_model_years(output_dir)
     }
     class SubmodelsConfiguration {
         <<abstract>>
@@ -166,17 +166,24 @@ else. `RoseSuiteConfiguration` writes and reads the layout of every suite from t
 than a class. There is also one parser for each log format of the ACCESS models, and they are listed in
 [Log formats](../access/log-formats.md).
 
+The cost of a job on NCI's Gadi and the model years it simulates per day hold for the ACCESS models alone, so the
+general classes know nothing of them. They are functions, in `access.profiling.nci` and `access.profiling.model_years`,
+which take results and return new ones. Each adds a log of its own to every experiment, with
+[`with_log`][access.profiling.results.ProfilingResults.with_log], and reads the model years from the `attrs` that the
+managers fill. Another computation of the same kind, such as the cost on another machine, is a module of its own too,
+and changes no general class.
+
 ## Contracts
 
 To extend the package, you implement one of these abstract classes:
 
 | Class | To implement | Guide |
 |---|---|---|
-| [`Application`][access.profiling.application.Application] | `parallel_component`, `logs`, `layout_key`, `config_changes` and `parse_layout`, and the `name` and `experiment_prefix` attributes. `control_changes` too, where the control needs changes for the logs to be written, and `parse_model_years`, where its files state the length of a run | [Adding an application](adding-an-application.md) |
+| [`Application`][access.profiling.application.Application] | `parallel_component`, `logs`, `layout_key`, `config_changes` and `parse_layout`, and the `name` and `experiment_prefix` attributes. `control_changes` too, where the control needs changes for the logs to be written | [Adding an application](adding-an-application.md) |
 | [`ProfilingParser`][access.profiling.parser.ProfilingParser] | `parse`, and the `_metrics` it reports | [Adding a parser](adding-a-parser.md) |
 | [`ProfilingManager`][access.profiling.manager.ProfilingManager] | `profiling_logs`, `parse_ncpus`, `parse_status`, `_create_experiments`, `run_experiments` and `_delete_experiments` | |
 | [`ControlSource`][access.profiling.control.ControlSource] | `origin` and `provenance`, and the `directory`, `label` and `start_point` attributes | |
-| [`PayuConfiguration`][access.profiling.payu_configuration.PayuConfiguration] | For an application run with Payu: as `Application`, plus the `model_type` and `model_name` attributes | [Adding an application](adding-an-application.md) |
+| [`PayuConfiguration`][access.profiling.payu_configuration.PayuConfiguration] | For an application run with Payu: as `Application`, plus the `model_type` and `model_name` attributes. `parse_model_years` too, where its files state the length of a run | [Adding an application](adding-an-application.md) |
 | [`SubmodelsConfiguration`][access.profiling.payu_configuration.SubmodelsConfiguration] | For a Payu model whose components are its submodels: `submodels`, from the fields of a frozen dataclass | [Adding an application](adding-an-application.md) |
 | [`PayuComponent`][access.profiling.payu_configuration.PayuComponent] | For one code of a Payu model: `domain`, `local_constraints` and `config_changes`, and the `name`, `token` and `logs` attributes | [Adding an application](adding-an-application.md) |
 | [`RoseComponent`][access.profiling.rose_configuration.RoseComponent] | For one code of a Rose suite: `suite_variables`, `leaf`, `variable_changes`, `read_layout` and `occupied_cpus`, and the `name` and `token` attributes | [Cylc Rose suites](../access/cylc-rose-suites.md#other-suites) |
@@ -186,13 +193,19 @@ elsewhere: the base class chooses which experiments to create and parses their l
 returns select the best experiments and plot them, the same way for every workflow engine. The subclass only has to deal
 with what is specific to its engine. This is where the logs are, how many CPUs a job used, what the status of a run is,
 and how experiments are created, run and deleted. The layout of an experiment that was given none is read from the files
-of the experiment directory by default, and so are the model years of a run. An engine that keeps a copy of the
-configuration a run used overrides `_parse_layout` and `_parse_model_years`, so that the layout, the CPU count and the
-model years come from the same file, as `CylcRoseManager` does. An engine that records which versions a run used
-overrides `_added_versions`, so that the history of a study says which versions an experiment added from an existing
-run used. `PayuManager` and `CylcRoseManager` both do. The logs of a run are checked against the CPUs that
-`parse_ncpus` reports, which assumes that one job wrote them all. An engine whose logs come from jobs of other sizes
-sets `_one_job_writes_every_log` to `False`, as `CylcRoseManager` does, and its logs are then checked without the CPUs.
+of the experiment directory by default. An engine that keeps a copy of the configuration a run used overrides
+`_parse_layout`, so that the layout and the CPU count come from the same file, as `CylcRoseManager` does. An engine
+that records which versions a run used overrides `_added_versions`, so that the history of a study says which
+versions an experiment added from an existing run used. `PayuManager` and `CylcRoseManager` both do. The logs of a
+run are checked against the CPUs that `parse_ncpus` reports, which assumes that one job wrote them all. An engine
+whose logs come from jobs of other sizes sets `_one_job_writes_every_log` to `False`, as `CylcRoseManager` does, and
+its logs are then checked without the CPUs.
+
+An engine can also read more of an experiment's files when its logs are parsed, by overriding `_parse_attrs`. What it
+returns is kept in the `attrs` of the parsed experiment, and an error reading it in its `attrs_error`, which parsing
+never raises. The managers of the ACCESS models read the model years of a run there, under
+[`MODEL_YEARS`][access.profiling.run_length.MODEL_YEARS]. `PayuManager` asks the application, and `CylcRoseManager`
+reads them from the same file as the layout.
 
 ## Generating a study
 

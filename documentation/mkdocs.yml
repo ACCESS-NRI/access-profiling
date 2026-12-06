@@ -66,6 +66,7 @@ nav:
       - Cylc and Rose: pages/api/cylc-rose.md
       - Models: pages/api/models.md
       - Log formats: pages/api/log-formats.md
+      - Cost and model years: pages/api/cost.md
 
 # Report pages missing from the nav and links to anchors that do not exist, which --strict turns into errors
 validation:

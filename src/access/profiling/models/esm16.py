@@ -19,7 +19,6 @@ from pathlib import Path
 
 from access.config import Domain, FortranNMLParser
 
-from access.profiling.application import run_length_years
 from access.profiling.control import GitControlSource
 from access.profiling.models.cice import CICEPartitioning
 from access.profiling.models.components import CICEComponent, MOM5Component, UMComponent
@@ -30,6 +29,7 @@ from access.profiling.payu_configuration import (
     read_calendar_runtime,
     read_submodels,
 )
+from access.profiling.run_length import run_length_years
 
 ESM16_UM7_NAME: str = UMComponent.name
 """Component name of the atmosphere, UM7."""

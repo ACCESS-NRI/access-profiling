@@ -27,13 +27,14 @@ from pathlib import Path
 from access.config import ComponentLayout, CoreSharing, NUOPCParser, ParallelComponent
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
-from access.profiling.application import LogSpec, log_at, run_length_years
+from access.profiling.application import LogSpec, log_at
 from access.profiling.control import GitControlSource
 from access.profiling.esmf_parser import ESMFSummaryProfilingParser
 from access.profiling.experiment import ConfigurationChoice
 from access.profiling.models.cice import CICEPartitioning
 from access.profiling.models.components import CICEComponent, MOM6Component
 from access.profiling.payu_configuration import PayuComponent, PayuConfiguration, PlainComponent, control_name
+from access.profiling.run_length import run_length_years
 
 logger = logging.getLogger(__name__)
 

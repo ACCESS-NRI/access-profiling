@@ -35,6 +35,7 @@ from access.profiling.models.esm16 import (
     ESM16Configuration,
 )
 from access.profiling.payu_manager import PayuManager
+from access.profiling.run_length import MODEL_YEARS
 from access.profiling.um_parser import UMProfilingParser, UMTotalRuntimeParser
 
 PI_CONTROL_NODES = 5.0
@@ -401,6 +402,13 @@ class TestESM16ModelYears:
 
         with pytest.raises(ValueError, match="cice_in.nml states no use_leap_years in its setup_nml group"):
             esm16.parse_model_years(tmp_path)
+
+    def test_payu_manager_keeps_them_as_the_attributes_of_an_experiment(self, esm16, tmp_path):
+        """What the cost and the model years per day read, from the directory of the experiment being parsed."""
+        self._config(tmp_path, "    years: 1\n    months: 0\n    days: 0\n")
+        manager = PayuManager(tmp_path / "work", tmp_path / "archive", esm16)
+
+        assert manager._parse_attrs(tmp_path, None) == {MODEL_YEARS: 1.0}
 
     def test_seconds_with_a_sea_ice_are_left_out(self, esm16, tmp_path):
         """Payu's ACCESS-ESM1.6 driver reads the years, months and days of the runtime, and not its seconds."""

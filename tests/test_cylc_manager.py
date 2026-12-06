@@ -33,6 +33,7 @@ from access.profiling.manager import STUDY_FILENAME, ProfilingManager
 from access.profiling.metrics import pemax, tmax
 from access.profiling.results import Region
 from access.profiling.rose_configuration import RoseProcessGrid, RoseSuiteConfiguration, read_section
+from access.profiling.run_length import MODEL_YEARS
 
 
 def mock_configuration(**kwargs) -> RoseSuiteConfiguration:
@@ -1657,7 +1658,7 @@ class TestLayoutsOfAddedSuites:
 
         results = self.parsed(manager, {"u-aa123": 10.0})
 
-        assert results.experiments["u-aa123"].model_years == pytest.approx(1 / 12)
+        assert results.experiments["u-aa123"].attrs[MODEL_YEARS] == pytest.approx(1 / 12)
 
     def test_its_cores_are_a_coordinate(self, tmp_path):
         _, results = self.added(tmp_path, {(4, 2): 10.0, (2, 2): 18.0})

@@ -11,12 +11,13 @@ organised: the general modules first, and then those implementing them for the A
 | [Experiments](experiments.md) | `experiment` | Experiments, their statuses and their logs, configuration choices, and plans |
 | [Results](results.md) | `results` | The parsed data of a study, and the selections, tables and plots made from it |
 | [Parsers](parsers.md) | `parser` | Reading profiling logs |
-| [Metrics](metrics.md) | `metrics`, `nci` | The quantities parsed for each region, and those computed from them with the charge rates of NCI's Gadi |
+| [Metrics](metrics.md) | `metrics` | The quantities parsed for each region |
 | [Scaling and plotting](plotting.md) | `scaling`, `plotting_utils` | Speedup, efficiency and the plots |
 | [Payu](payu.md) | `payu_manager`, `payu_configuration`, `payujson_parser` | Applications run with Payu |
 | [Cylc and Rose](cylc-rose.md) | `cylc_manager`, `rose_configuration`, `cylc_parser` | Cylc suites configured with Rose |
 | [Models](models.md) | `models.components`, `models.esm16`, `models.esm15`, `models.om2`, `models.om3`, `models.cice`, `models.um_suites` | The ACCESS models, the components of their codes and their presets |
 | [Log formats](log-formats.md) | `fms_parser`, `esmf_parser`, `cice5_parser`, `um_parser` | The timers of the components of the ACCESS models |
+| [Cost and model years](cost.md) | `nci`, `model_years`, `run_length` | What the jobs cost on NCI's Gadi, and the model years they simulate per day |
 
 All module names are relative to `access.profiling`.
 

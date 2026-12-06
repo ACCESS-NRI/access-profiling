@@ -6,9 +6,9 @@
 `ProfilingManager.parse_profiling_data` returns a `ProfilingResults`: what the logs of every finished experiment hold,
 with what tells each experiment from the others, its labels, its layout and the CPUs its job occupied. They are read
 when the experiment is parsed, while its directory is open, so that nothing is extracted from an archive again, and
-the results need no manager to be read. So are the model years one run simulates, from which `with_cost` computes,
-with the CPUs and the time of a region spanning the job, what each experiment cost and how many model years it
-simulated per day.
+the results need no manager to be read. So is what else the workflow engine reads out of the experiment's files, its
+`attrs`, which a function computing from the results reads. Such a function adds what it computes to each experiment
+as a log of its own, with `with_log`.
 
 The plots return the axes they drew on, and show nothing themselves: a notebook shows the figure at the end of the
 cell, and the axes are what a notebook customises, as `ax.set(yscale="log")` does. A plot given axes draws on them.
@@ -39,18 +39,10 @@ import pandas as pd
 import xarray as xr
 from access.config import ComponentLayout
 from matplotlib.axes import Axes
-from pint import Unit
 
 from access.profiling.application import Application
 from access.profiling.experiment import BUILT_IN_COORDINATES, ExperimentCoordinate, component_cores
-from access.profiling.metrics import (
-    ProfilingMetric,
-    model_years_per_day,
-    service_units,
-    service_units_per_model_year,
-    tmax,
-)
-from access.profiling.nci import GADI_CHARGE_RATES
+from access.profiling.metrics import ProfilingMetric, tmax
 from access.profiling.plotting_utils import plot_bar_metrics, plot_line_metrics
 from access.profiling.scaling import plot_component_scaling, plot_scaling_metrics
 
@@ -58,11 +50,6 @@ logger = logging.getLogger(__name__)
 
 # The statistics the runs of an experiment can be reduced with, named as the methods of a dataset computing them.
 _RUN_STATISTICS = ("min", "max", "mean", "median")
-
-# The log and the region with_cost puts the cost of each experiment in, read as Region("cost", "job"). The region is
-# not named "experiment", which is a coordinate: a table of the cost against the experiments would have both.
-_COST_LOG = "cost"
-_COST_REGION = "job"
 
 
 @dataclass(frozen=True)
@@ -249,8 +236,9 @@ def _note_shared_core_counts(component: str, cores: dict[str, int]) -> None:
 class ParsedExperiment:
     """What parsing read of one experiment: its profiling data, and what tells it from the other experiments.
 
-    The data and the labels are copied into read-only mappings, so that the results they are part of do not change
-    under a caller who goes on editing what they passed. The labels are copied whole, since a label can be a list.
+    The data, the labels and the attributes are copied into read-only mappings, so that the results they are part of
+    do not change under a caller who goes on editing what they passed. The labels and the attributes are copied
+    whole, since a value of either can be a list.
 
     Args:
         data (Mapping[str, xr.Dataset]): The parsed profiling data, keyed by the name of the log. A dataset has a
@@ -261,9 +249,9 @@ class ParsedExperiment:
         layout_error (str | None): Why the layout could not be read, where reading it failed. None (the default)
             where it did not, including for a layout its files do not state.
         ncpus_error (str | None): Why the number of CPUs could not be read, where reading it failed.
-        model_years (float | None): The model years each run of the experiment simulates, or None where they cannot
-            be told: where the application states no run length, or where reading it failed.
-        model_years_error (str | None): Why the model years could not be read, where reading them failed.
+        attrs (Mapping[str, Any]): What the workflow engine read out of the experiment's files besides its layout
+            and its CPUs, keyed by name, for the functions that compute from it. Empty by default.
+        attrs_error (str | None): Why the attributes could not be read, where reading them failed.
 
     Raises:
         ValueError: If a label is named as one of the `BUILT_IN_COORDINATES`.
@@ -275,8 +263,8 @@ class ParsedExperiment:
     ncpus: int | None = None
     layout_error: str | None = None
     ncpus_error: str | None = None
-    model_years: float | None = None
-    model_years_error: str | None = None
+    attrs: Mapping[str, Any] = field(default_factory=dict)
+    attrs_error: str | None = None
 
     def __post_init__(self) -> None:
         reserved = sorted(set(self.labels) & set(BUILT_IN_COORDINATES))
@@ -287,6 +275,7 @@ class ParsedExperiment:
             )
         object.__setattr__(self, "data", MappingProxyType(dict(self.data)))
         object.__setattr__(self, "labels", MappingProxyType(copy.deepcopy(dict(self.labels))))
+        object.__setattr__(self, "attrs", MappingProxyType(copy.deepcopy(dict(self.attrs))))
 
     def __deepcopy__(self, memo: dict) -> "ParsedExperiment":
         # A mappingproxy cannot be deep-copied, so the copy is made from plain dicts, which __post_init__ makes
@@ -298,8 +287,8 @@ class ParsedExperiment:
             self.ncpus,
             self.layout_error,
             self.ncpus_error,
-            self.model_years,
-            self.model_years_error,
+            dict(self.attrs),
+            self.attrs_error,
         )
 
 
@@ -378,8 +367,8 @@ class ProfilingResults:
                     experiment.ncpus,
                     experiment.layout_error,
                     experiment.ncpus_error,
-                    experiment.model_years,
-                    experiment.model_years_error,
+                    experiment.attrs,
+                    experiment.attrs_error,
                 )
                 for name, experiment in self.experiments.items()
             },
@@ -666,7 +655,7 @@ class ProfilingResults:
         domain decomposition layouts of the same total core count. Plotting all of them produces duplicated ncpus
         coordinates and meaningless speedup and efficiency curves. This method keeps a single experiment for each
         number of CPUs: the one with the best value of the metric in the region. That is the smallest, but for a
-        metric whose `larger_is_better`, such as `model_years_per_day`, where it is the largest. A NaN value ranks
+        metric whose `larger_is_better`, such as a rate, where it is the largest. A NaN value ranks
         after every number.
 
         Experiments are grouped by the number of CPUs they occupied, which is what parse_ncpus reports, so two
@@ -828,7 +817,7 @@ class ProfilingResults:
         for each of a few runs picked with select_experiments("run", ...).
 
         The experiment made of a run is named "<experiment> run <run>", and keeps the labels, the layout, the CPUs and
-        the model years of the experiment it is a run of. A log that only one of the runs produced has no 'run'
+        the attributes of the experiment it is a run of. A log that only one of the runs produced has no 'run'
         dimension, so there is no telling which run it is of: it is left out of every one of them. An experiment that
         ran once is kept as it is, without a label "run". The results this is called on are left as they were.
 
@@ -865,122 +854,59 @@ class ProfilingResults:
                     experiment.ncpus,
                     experiment.layout_error,
                     experiment.ncpus_error,
-                    experiment.model_years,
-                    experiment.model_years_error,
+                    experiment.attrs,
+                    experiment.attrs_error,
                 )
         return ProfilingResults(self.application, experiments, self.skipped)
 
-    def with_cost(self, queue: str, *, job: Region) -> "ProfilingResults":
-        """Returns results adding what the job of each experiment cost on NCI's Gadi, and its model years per day.
+    def with_log(self, log: str, data: Mapping[str, xr.Dataset]) -> "ProfilingResults":
+        """Returns results adding a log to every experiment, such as one computed from the logs it has.
 
-        NCI charges a job for the walltime it used, times the CPUs it was charged for, times the charge rate of its
-        queue. No log records that walltime, so you name the region whose `tmax` stands for it: one that spans the
-        job whose CPUs `ncpus` counts. The results gain a log of their own, "cost", with one region, "job", which
-        holds four metrics:
-
-        - `tmax`: the time of the region you named, which is the time charged.
-        - `service_units`: what NCI charges for that time, in its service units (SU). That is the CPUs of the
-          experiment, times the hours, times the charge rate of the queue.
-        - `service_units_per_model_year`: that cost, divided by the model years one run of the experiment simulates.
-        - `model_years_per_day`: the model years one run simulates, divided by the time charged in days. A larger
-          value is better, so the selections and the plots that keep the best of several experiments keep the
-          largest.
-
-        The other logs are kept as they are, and the cost is read as any other region is. For example, the cost of
-        each experiment of a Payu study, at the best of its runs:
-
-        ```python
-        best = results.select_best_run(Region("payu", "payu_model_run_duration_seconds"))
-        costed = best.with_cost("normalsr", job=Region("payu", "payu_total_duration_seconds"))
-        costed.table(Region("cost", "job"), "ncpus", metric=service_units)
-        ```
-
-        For an experiment run by Payu, `payu_total_duration_seconds` in the log "payu" spans Payu's run, from its
-        setup to its archiving. It leaves out only what the job does before Payu starts timing it and after Payu
-        stops. `payu_model_run_duration_seconds` spans the model's run alone, so it gives a lower cost and more model
-        years per day. For a Rose suite, `ncpus` counts the CPUs of the UM's task, so the region is the time of one
-        of its tasks, such as its region in the log "cylc_tasks". The model years are read from the experiment's
-        configuration when it is parsed: those of one Payu run, or of one cycle of a Rose suite, which the UM's task
-        simulates. The Cylc suite log's `pipeline_elapsed_time` spans every task of every cycle, so it is not the time
-        of one job.
-
-        NCI charges a job for the larger of its CPUs and the memory it asked for, counted in the memory that each
-        CPU of the queue comes with. Only the CPUs are counted here, so a job that asked for more memory than its
-        CPUs come with cost more than this says.
-
-        An experiment whose application states no run length, as ACCESS-rAM3 and ACCESS-CM3 state none, is given
-        its service units only, with a warning. So is an experiment whose model years could not be read, such as a
-        run length in days in a calendar with leap years, with a warning that names it and says why. The datasets are
-        deep copies, and the results this is called on are left as they were.
+        A log computed rather than parsed is read as any other is, its regions named with `Region(log, ...)`. The
+        function computing it makes a dataset for each experiment, along a `region` dimension, and this adds them.
+        The logs the experiments have are kept as they are, and the datasets given are copied, so that the results do
+        not change under a caller who goes on editing them. Every dataset is a deep copy, and the results this is
+        called on are left as they were.
 
         Args:
-            queue (str): The Gadi queue the jobs ran in, which sets the charge rate, such as "normal" or "normalsr":
-                one of the keys of `GADI_CHARGE_RATES` in `access.profiling.nci`.
-            job (Region): The region whose `tmax` is the time NCI charged for, in a log of the job whose CPUs
-                `ncpus` counts.
+            log (str): The name of the log, which no experiment may have already.
+            data (Mapping[str, xr.Dataset]): The dataset of the log for each experiment, keyed by its name.
 
         Returns:
-            ProfilingResults: The results, with the log "cost" added to each experiment.
+            ProfilingResults: The results, with the log added to each experiment.
 
         Raises:
-            TypeError: If `job` is not one Region.
-            ValueError: If the queue is not one of `GADI_CHARGE_RATES`, if these results hold no experiments, if their
-                profiling data still has a 'run' dimension, if an experiment has no `tmax` of the region, or more
-                than one, if an experiment has a log named "cost" already, or if the number of CPUs of an experiment
-                could not be read.
+            ValueError: If these results hold no experiments, if their profiling data still has a 'run' dimension, if
+                an experiment has a log of that name already, if `data` does not name every experiment and no other,
+                or if a dataset has no `region` dimension.
         """
-        if not isinstance(job, Region):
-            raise TypeError(
-                "An experiment is charged for the time of one region, given as a Region, such as "
-                f"Region('payu', 'payu_total_duration_seconds'). Got {job!r}."
-            )
-        if queue not in GADI_CHARGE_RATES:
-            raise ValueError(
-                f"There is no charge rate for the queue {queue!r}. The queues of Gadi with one are "
-                f"{list(GADI_CHARGE_RATES)}."
-            )
-        charge = GADI_CHARGE_RATES[queue] * Unit("SU / hour")
         exp_names = self._names()
-        costed = [exp_name for exp_name in exp_names if _COST_LOG in self.data[exp_name]]
-        if costed:
+        held = [exp_name for exp_name in exp_names if log in self.data[exp_name]]
+        if held:
             raise ValueError(
-                f"Experiments {costed} have a log named '{_COST_LOG}' already, which is where with_cost puts the cost. "
-                "Call with_cost on results that are not costed yet."
+                f"Experiments {held} have a log named '{log}' already, which the new log would replace. Add it to "
+                "results that do not have it, or give it another name."
             )
-        charged = self._region_data([job], exp_names, tmax)
-
-        data = {}
-        no_run_length = []
-        for exp_name in exp_names:
-            experiment = self.experiments[exp_name]
-            cost = charged[exp_name].assign_coords(region=[_COST_REGION])
-            extra = sorted(set(cost[tmax].dims) - {"region"})
-            if extra:
-                raise ValueError(
-                    f"The region '{job.name}' of log '{job.log}' has a {tmax} for each of {extra} in experiment "
-                    f"'{exp_name}', so it is not the time of one job. Name a region with one time."
-                )
-            cost[service_units] = (cost[tmax] * self._ncpus(exp_name) * charge).pint.to(service_units.units)
-            if experiment.model_years_error is not None:
-                logger.warning(
-                    f"The model years of experiment '{exp_name}' could not be read, so it is given no "
-                    f"{service_units_per_model_year} and no {model_years_per_day}: {experiment.model_years_error}"
-                )
-            elif experiment.model_years is None:
-                no_run_length.append(exp_name)
-            else:
-                years = experiment.model_years * Unit("model_year")
-                cost[service_units_per_model_year] = (cost[service_units] / years).pint.to(
-                    service_units_per_model_year.units
-                )
-                cost[model_years_per_day] = (years / cost[tmax]).pint.to(model_years_per_day.units)
-            data[exp_name] = {log: ds.copy(deep=True) for log, ds in experiment.data.items()} | {_COST_LOG: cost}
-        if no_run_length:
-            logger.warning(
-                f"{self.application.name!r} reads no run length from experiments {no_run_length}, so they are given "
-                f"no {service_units_per_model_year} and no {model_years_per_day}."
+        missing = [exp_name for exp_name in exp_names if exp_name not in data]
+        others = sorted(set(data) - set(exp_names))
+        if missing or others:
+            raise ValueError(
+                f"A log is added to every experiment of the results and to no other, but its data lacks experiments "
+                f"{missing} and has experiments {others} that the results do not hold."
             )
-        return self._with_data(data)
+        without_regions = [exp_name for exp_name in exp_names if "region" not in data[exp_name].dims]
+        if without_regions:
+            raise ValueError(
+                f"The data of experiments {without_regions} has no 'region' dimension, along which the regions of a "
+                "log are read."
+            )
+        return self._with_data(
+            {
+                exp_name: {name: ds.copy(deep=True) for name, ds in self.data[exp_name].items()}
+                | {log: data[exp_name].copy(deep=True)}
+                for exp_name in exp_names
+            }
+        )
 
     def plot_scaling_data(
         self,
@@ -1135,7 +1061,11 @@ class ProfilingResults:
         return self._coordinate_value(exp_name, component_cores(component))
 
     def gather(
-        self, regions: "Region | Sequence[Region]", coords: Sequence[ExperimentCoordinate | str] = ()
+        self,
+        regions: "Region | Sequence[Region]",
+        coords: Sequence[ExperimentCoordinate | str] = (),
+        *,
+        metric: ProfilingMetric | None = None,
     ) -> xr.Dataset:
         """Collects the given regions of every experiment into one dataset.
 
@@ -1147,7 +1077,8 @@ class ProfilingResults:
         from the layout of each experiment, and the coordinate has its name.
 
         The dataset is the one a table is made from. Its `region` coordinate holds the labels of the regions, as
-        the plots show them, and its variables are the metrics that every log of the regions has, with their units.
+        the plots show them, and its variables are the metrics that every log of the regions has, or the one metric
+        given, with their units.
 
         Experiments that ran several times are refused, as the plots refuse them: select_best_run(),
         aggregate_runs() or split_runs() returns results without their runs. Gathering both the fastest and the
@@ -1157,18 +1088,21 @@ class ProfilingResults:
             regions (Region | Sequence[Region]): Regions to collect. Their `component` is ignored.
             coords (Sequence[ExperimentCoordinate | str]): What to tell the experiments apart by: keys of
                 labels, quantities of the layouts, "ncpus" and "experiment". Empty by default.
+            metric (ProfilingMetric | None): The one metric to keep, which every log of the regions must have. None
+                (the default) keeps the metrics every log of the regions has.
 
         Returns:
             xr.Dataset: The regions of every experiment, along `experiment` and `region`.
 
         Raises:
             ValueError: If these results hold no experiments, if one of them has no data for the log or the region
-                of a region, if the logs of the regions have no metric in common, if two regions have the same label,
-                if the profiling data still has a 'run' dimension, if two coordinates have the same name or one is
-                named as a coordinate the data has of its own, if an experiment has no such label or the label is a
-                list or a mapping, or if an experiment's layout cannot be told or does not have the quantity.
+                of a region, if the logs of the regions have no metric in common, or a log has no `metric` where one
+                is given, if two regions have the same label, if the profiling data still has a 'run' dimension, if
+                two coordinates have the same name or one is named as a coordinate the data has of its own, if an
+                experiment has no such label or the label is a list or a mapping, or if an experiment's layout cannot
+                be told or does not have the quantity.
         """
-        return self._gather(_region_list(regions), coords)
+        return self._gather(_region_list(regions), coords, metric)
 
     def _gather(
         self,
@@ -1383,8 +1317,7 @@ class ProfilingResults:
             data = [
                 ds.sel(region=labels).expand_dims({"ncpus": [cores[exp_name]]}) for exp_name, ds in selected.items()
             ]
-            grouped = xr.concat(data, dim="ncpus", join="outer").groupby("ncpus")
-            scaling_data.append(grouped.min())
+            scaling_data.append(xr.concat(data, dim="ncpus", join="outer").groupby("ncpus").min())
 
         return plot_component_scaling(scaling_data, metric, xlabel=xlabel, ylabel=ylabel, ax=ax)
 

@@ -111,8 +111,8 @@ one run simulates:
 from pathlib import Path
 
 from access.profiling import MOM5Component, PayuSubmodel, SubmodelsConfiguration
-from access.profiling.application import run_length_years
 from access.profiling.payu_configuration import read_calendar_runtime
+from access.profiling.run_length import run_length_years
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -166,22 +166,24 @@ those of the components. The key of a layout is made of the tokens of the compon
 received. The changes request the whole budget of the layout as `ncpureq`, give every submodel its cores, and add
 the changes to the files of each component. And the layout is read back from `config.yaml`.
 
-The model years of a run are not a matter of the submodels. The results need them for
-[`with_cost`][access.profiling.results.ProfilingResults.with_cost], which gives the cost per model year and the
-model years per day. `parse_model_years` reads them from the files of an experiment directory when its logs are
-parsed. Our toy runs each job for the `calendar: runtime:` of `config.yaml`, which it reads with
+The model years of a run are not a matter of the submodels. They give the cost per model year of
+[`with_cost`][access.profiling.nci.with_cost], and the model years per day of
+[`with_model_years_per_day`][access.profiling.model_years.with_model_years_per_day]. `parse_model_years` reads them
+from the files of an experiment directory when its logs are parsed, and `PayuManager` keeps them in the `attrs` of the
+parsed experiment. Our toy runs each job for the `calendar: runtime:` of `config.yaml`, which it reads with
 [`read_calendar_runtime`][access.profiling.payu_configuration.read_calendar_runtime]. It adds the seconds to the days,
 and takes an empty runtime for a missing one. A real model reads the runtime as its Payu driver does, which may differ:
 Payu's `access` driver reads it only for a model with CICE, for example, and the ACCESS-ESM1.6 driver leaves out the
 seconds.
-[`run_length_years`][access.profiling.application.run_length_years] then counts the years and the months exactly.
+[`run_length_years`][access.profiling.run_length.run_length_years] then counts the years and the months exactly.
 It counts days and seconds only in a calendar whose years all have the same length, given as `days_per_year`. The toy
 does not say whether its calendar has leap years, so it passes None, and a run length in days or seconds is refused.
 
 The toy always runs for its calendar runtime, so a `config.yaml` without one is an error, and it raises a `ValueError`.
-`with_cost` then gives that experiment its cost alone, with a warning that gives the reason. A model whose files never
-state the length of a run does not implement `parse_model_years` at all. Its default, in `Application`, returns None,
-and the experiments of such a model get a cost, but no cost per model year and no model years per day.
+Parsing keeps the error, and that experiment then gets no cost per model year and no model years per day, with a
+warning that gives the reason. A model whose files never state the length of a run does not implement
+`parse_model_years` at all. Its default, in `PayuConfiguration`, returns None, and the experiments of such a model get
+a cost, but no cost per model year and no model years per day.
 
 ## Trying it out
 
@@ -232,9 +234,9 @@ experiment, so a list has to be wrapped in another list.
 ## Other arrangements
 
 Not every model has components that are submodels side by side. A model that is arranged differently is a direct
-subclass of `PayuConfiguration`, and implements the five abstract members of `Application` itself, from whatever
-components it has. It implements `parse_model_years` too, where its files state the length of a run. ACCESS-OM3 is
-such a model. Its mediator, its data components and its sea ice take turns on one range of cores, and NUOPC lays them
+subclass of `PayuConfiguration`, and implements the five members of `Application` itself, from whatever components
+it has. It implements `parse_model_years` too, where its files state the length of a run. ACCESS-OM3 is such a
+model. Its mediator, its data components and its sea ice take turns on one range of cores, and NUOPC lays them
 out. [`OM3Configuration`][access.profiling.models.om3.OM3Configuration] shows how this is described.
 
 A model may also need a change to its control before it writes one of its logs, whatever the layout. ACCESS-OM3, for

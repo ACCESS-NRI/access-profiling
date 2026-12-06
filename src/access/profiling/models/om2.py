@@ -29,7 +29,6 @@ from pathlib import Path
 
 from access.config import ComponentLayout, Domain, FortranNMLParser, ParallelComponent
 
-from access.profiling.application import run_length_years
 from access.profiling.control import GitControlSource
 from access.profiling.models.cice import CICEPartitioning
 from access.profiling.models.components import CICEComponent, MOM5Component
@@ -40,6 +39,7 @@ from access.profiling.payu_configuration import (
     control_name,
     read_submodels,
 )
+from access.profiling.run_length import run_length_years
 
 OM2_YATM_NAME: str = "YATM"
 """Component name of the data atmosphere, YATM."""

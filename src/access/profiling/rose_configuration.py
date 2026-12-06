@@ -44,8 +44,9 @@ from access.config import (
     RoseConfParser,
 )
 
-from access.profiling.application import Application, LogSpec, run_length_years
+from access.profiling.application import Application, LogSpec
 from access.profiling.parser import ProfilingParser
+from access.profiling.run_length import run_length_years
 
 SUITE_CONF: str = "rose-suite.conf"
 """The file of a suite that states its variables, relative to the suite directory."""
@@ -750,24 +751,6 @@ class RoseSuiteConfiguration(Application):
             core_sharing=self.core_sharing,
         )
 
-    def parse_model_years(self, output_dir: Path) -> float | None:
-        """Returns the model years one task of the model simulates, read out of the variables of its `rose-suite.conf`.
-
-        `CylcRoseManager` reads a suite that ran from the configuration its run recorded instead, with
-        `read_model_years`.
-
-        Args:
-            output_dir (Path): The suite directory. Must contain a `rose-suite.conf`.
-
-        Returns:
-            float | None: The model years, or None if this configuration names no `run_length_variable`.
-
-        Raises:
-            FileNotFoundError: If the suite has no `rose-suite.conf`.
-            ValueError: For the reasons `read_model_years` gives.
-        """
-        return self.read_model_years(output_dir / SUITE_CONF)
-
     def read_model_years(self, conf_path: Path) -> float | None:
         """Returns the model years one task of the model simulates, from the file the suite's variables are read from.
 
@@ -775,6 +758,9 @@ class RoseSuiteConfiguration(Application):
         each cycle runs the model's task once, so each of its logs records one cycle. Years and months are counted as
         model years, and a length in days or shorter units in the calendar `calendar_variable` names, which is refused
         where its years differ in length, as in the gregorian, or where the configuration names no calendar.
+
+        `CylcRoseManager` reads them when an experiment is parsed, from the configuration its run recorded, and keeps
+        them in the experiment's attributes, under `access.profiling.run_length.MODEL_YEARS`.
 
         Args:
             conf_path (Path): The suite's `rose-suite.conf`, or the copy of it the run recorded.

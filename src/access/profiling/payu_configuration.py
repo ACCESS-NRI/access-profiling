@@ -373,6 +373,31 @@ class PayuConfiguration(Application):
     model_type: str
     model_name: str
 
+    def parse_model_years(self, output_dir: Path) -> float | None:
+        """Returns the model years one run of an experiment simulates, read out of its configuration files.
+
+        This is what an experiment's model years per day and its cost per model year are computed from, by
+        `access.profiling.model_years` and `access.profiling.nci`. `PayuManager` reads it when the experiment is
+        parsed, and keeps it in the experiment's attributes, under `access.profiling.run_length.MODEL_YEARS`. The files
+        state a run length in the model's own words, which `run_length_years` turns into model years, exactly or not
+        at all.
+
+        The default states no run length, and returns None: the experiments of such a configuration are given the time
+        and the cost of their jobs alone. It is not abstract, so that a configuration written before it keeps working.
+        A configuration that states a run length overrides it, and raises where an experiment's files lack one, so that
+        the warning of the functions computing from it says why.
+
+        Args:
+            output_dir (Path): Directory holding the configuration files the experiment ran with.
+
+        Returns:
+            float | None: The model years, or None if this configuration states no run length anywhere.
+
+        Raises:
+            ValueError: If the files state no run length, or one that cannot be turned into model years exactly.
+        """
+        return None
+
     @staticmethod
     def _leaf(component: PayuComponent) -> ParallelComponent:
         """Returns the leaf of the component tree a component becomes.

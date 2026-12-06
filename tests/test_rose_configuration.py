@@ -17,6 +17,7 @@ from access.config import (
 from conftest import fake_parser, write_suite_conf
 
 from access.profiling.rose_configuration import (
+    SUITE_CONF,
     RoseProcessGrid,
     RoseRanks,
     RoseSuiteConfiguration,
@@ -659,7 +660,7 @@ class TestModelYears:
 
     def test_a_configuration_naming_no_run_length_reads_none(self, tmp_path):
         """Nothing in the suite is then read, so a suite without the file has none either."""
-        assert SUITE.parse_model_years(tmp_path) is None
+        assert SUITE.read_model_years(tmp_path / SUITE_CONF) is None
 
     @pytest.mark.parametrize(
         ("duration", "years"),
@@ -670,7 +671,7 @@ class TestModelYears:
         """A month is a twelfth of a year in every calendar, so a gregorian suite cycling monthly is read."""
         write_suite_conf(tmp_path, {"OCN_NPROC": "48", "RESUB": duration, "CALENDAR": "'gregorian'"})
 
-        assert self.CYCLING.parse_model_years(tmp_path) == pytest.approx(years)
+        assert self.CYCLING.read_model_years(tmp_path / SUITE_CONF) == pytest.approx(years)
 
     @pytest.mark.parametrize(
         ("duration", "calendar", "years"),
@@ -680,20 +681,20 @@ class TestModelYears:
         """2196 hours are 91.5 days, a quarter of a 366-day year."""
         write_suite_conf(tmp_path, {"RESUB": duration, "CALENDAR": calendar})
 
-        assert self.CYCLING.parse_model_years(tmp_path) == pytest.approx(years)
+        assert self.CYCLING.read_model_years(tmp_path / SUITE_CONF) == pytest.approx(years)
 
     def test_minutes_and_seconds_count_too(self, tmp_path):
         """A day written as 1439 minutes and 60 seconds is the same day."""
         write_suite_conf(tmp_path, {"RESUB": "'P0DT1439M60S'", "CALENDAR": "'360day'"})
 
-        assert self.CYCLING.parse_model_years(tmp_path) == pytest.approx(1 / 360)
+        assert self.CYCLING.read_model_years(tmp_path / SUITE_CONF) == pytest.approx(1 / 360)
 
     def test_days_in_the_gregorian_calendar_are_refused(self, tmp_path):
         """How many years 365 days are depends on whether they span a 29 February."""
         write_suite_conf(tmp_path, {"RESUB": "'P365D'", "CALENDAR": "'gregorian'"})
 
         with pytest.raises(ValueError, match=r"The variable RESUB of .*rose-suite.conf states a run length"):
-            self.CYCLING.parse_model_years(tmp_path)
+            self.CYCLING.read_model_years(tmp_path / SUITE_CONF)
 
     def test_days_without_a_calendar_variable_are_refused(self, tmp_path):
         """A configuration that names no calendar does not know the length of a year."""
@@ -703,13 +704,13 @@ class TestModelYears:
         write_suite_conf(tmp_path, {"RESUB": "'P30D'"})
 
         with pytest.raises(ValueError, match="state the run length in whole months or years"):
-            configuration.parse_model_years(tmp_path)
+            configuration.read_model_years(tmp_path / SUITE_CONF)
 
     def test_a_calendar_it_does_not_know_is_refused(self, tmp_path):
         write_suite_conf(tmp_path, {"RESUB": "'P30D'", "CALENDAR": "'julian'"})
 
         with pytest.raises(ValueError, match="names the calendar 'julian', which is not one of"):
-            self.CYCLING.parse_model_years(tmp_path)
+            self.CYCLING.read_model_years(tmp_path / SUITE_CONF)
 
     @pytest.mark.parametrize("duration", ["'1M'", "'P'", "'PT'", "'P1W'", "'P0.5Y'"])
     def test_a_length_that_is_no_duration_of_whole_numbers_is_refused(self, tmp_path, duration):
@@ -717,27 +718,27 @@ class TestModelYears:
         write_suite_conf(tmp_path, {"RESUB": duration})
 
         with pytest.raises(ValueError, match="which is not an ISO 8601 duration of whole numbers"):
-            self.CYCLING.parse_model_years(tmp_path)
+            self.CYCLING.read_model_years(tmp_path / SUITE_CONF)
 
     def test_a_length_of_no_time_is_refused(self, tmp_path):
         write_suite_conf(tmp_path, {"RESUB": "'P0M'"})
 
         with pytest.raises(ValueError, match="which simulates no time"):
-            self.CYCLING.parse_model_years(tmp_path)
+            self.CYCLING.read_model_years(tmp_path / SUITE_CONF)
 
     def test_a_length_that_is_not_a_quoted_string_is_refused(self, tmp_path):
         """An expression of Jinja2 has a value that cannot be told here."""
         write_suite_conf(tmp_path, {"RESUB": "LENGTH"})
 
         with pytest.raises(ValueError, match="The variable RESUB of .* is LENGTH, which is not a quoted string"):
-            self.CYCLING.parse_model_years(tmp_path)
+            self.CYCLING.read_model_years(tmp_path / SUITE_CONF)
 
     def test_a_suite_without_the_variable_is_refused(self, tmp_path):
         """It is a suite other than the one the configuration describes."""
         write_suite_conf(tmp_path, {"OCN_NPROC": "48"})
 
         with pytest.raises(ValueError, match="Cannot find the variable RESUB in"):
-            self.CYCLING.parse_model_years(tmp_path)
+            self.CYCLING.read_model_years(tmp_path / SUITE_CONF)
 
     def test_the_file_a_run_recorded_is_read_as_the_suite_is(self, tmp_path):
         """CylcRoseManager reads the copy of the variables the run recorded, with read_model_years."""

@@ -12,7 +12,7 @@ from conftest import legend_labels
 from matplotlib.figure import Figure
 from matplotlib.ticker import LogLocator
 
-from access.profiling.metrics import count, model_years_per_day, service_units, tavg
+from access.profiling.metrics import ProfilingMetric, count, tavg
 from access.profiling.scaling import (
     parallel_efficiency,
     parallel_speedup,
@@ -339,9 +339,13 @@ class TestCheckedBeforeTheFigure:
 
         assert plt.get_fignums() == before
 
-    @pytest.mark.parametrize("metric", [count, model_years_per_day, service_units], ids=lambda metric: metric.name)
+    @pytest.mark.parametrize(
+        "metric",
+        [count, ProfilingMetric("work per day", pint.Unit("1 / day"), "Work done per day", larger_is_better=True)],
+        ids=lambda metric: metric.name,
+    )
     def test_a_metric_that_is_not_a_time_in_the_component_plot(self, component_scaling_data, metric):
-        """Its ideal halves as the cores double, which a rate does not do, nor a cost, which stays flat."""
+        """Its ideal halves as the cores double, which a count does not do, nor a rate, which doubles."""
         before = plt.get_fignums()
 
         with pytest.raises(ValueError, match=f"The metric '{metric.name}' is in .*, not a time.*plot_metric"):

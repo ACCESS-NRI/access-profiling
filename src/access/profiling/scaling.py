@@ -200,8 +200,8 @@ def plot_component_scaling(
     own.
 
     The metric is plotted as it stands rather than turned into a speedup, so there is no baseline to choose. It
-    must be a time, since the ideal below is that of a time. A rate, such as model years per day, would double as
-    the cores double, and a cost, such as service units, would stay flat. `ProfilingResults.plot_metric` plots any
+    must be a time, since the ideal below is that of a time. A rate, such as the work done per day, would double as
+    the cores double, and the cost of the cores would stay flat. `ProfilingResults.plot_metric` plots any
     metric against a component's cores, given `component_cores`, and draws no ideal.
 
     The data comes as a list rather than a mapping because the same log may appear more than once: a log

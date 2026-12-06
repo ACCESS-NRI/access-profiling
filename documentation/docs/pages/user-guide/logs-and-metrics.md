@@ -40,15 +40,20 @@ that some logs only give one time per region. In that case the time is stored as
 A parser can also have metrics of its own, for quantities that the predefined metrics do not cover. Some of the
 [log formats of the ACCESS models](../access/log-formats.md#metrics-of-their-own) do.
 
-No log holds the following metrics. [`with_cost`][access.profiling.results.ProfilingResults.with_cost] computes them
-from the `tmax` of a region that spans the job, and puts them in a log of their own, `cost`, as
-[Cost and model years per day](scaling-studies.md#cost-and-model-years-per-day) shows:
+No log holds the following metrics. Two functions compute them from the `tmax` of a region that spans the job, and
+put them in a log of their own, as [Cost and model years per day](scaling-studies.md#cost-and-model-years-per-day)
+shows. They hold for the ACCESS models run on NCI's Gadi, so they are imported from modules of their own, not from
+`access.profiling.metrics`:
 
 | Constant | Name | Units | Meaning |
 |---|---|---|---|
 | `service_units` | service units | SU | Service units NCI charges for the job |
 | `service_units_per_model_year` | service units per model year | SU / model_year | Service units NCI charges for the job, per model year one run simulates |
-| `model_years_per_day` | model years per day | model_year / day | Model years one run simulates, divided by the time charged for the job in days |
+| `model_years_per_day` | model years per day | model_year / day | Model years one run simulates, divided by the time of the job in days |
+
+[`with_cost`][access.profiling.nci.with_cost], from `access.profiling.nci`, computes the first two, in a log named
+`cost`. [`with_model_years_per_day`][access.profiling.model_years.with_model_years_per_day], from
+`access.profiling.model_years`, computes the third, in a log named `throughput`.
 
 A model year is a year of the model's calendar, which may have 360 or 365 days, or leap years. Its unit is
 therefore `model_year`, which the package defines, rather than pint's `year` of 365.25 days. pint then refuses to
