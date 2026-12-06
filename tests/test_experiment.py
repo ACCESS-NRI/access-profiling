@@ -164,7 +164,7 @@ class TestDataThatContradictsItsMetrics:
         log = log_of({low: [1.0, 5.0], high: [2.0, 4.0]})
 
         with pytest.raises(
-            ValueError, match=rf"read a {low} above its {high} in the regions \['Region 2'\] of '/fake/timers.log'"
+            ValueError, match=rf"read the {low} above the {high} in the regions \['Region 2'\] of '/fake/timers.log'"
         ):
             log.parse()
 
@@ -176,6 +176,21 @@ class TestDataThatContradictsItsMetrics:
         dataset = log.parse()
 
         assert list(dataset[tavg].pint.dequantify().values) == [3.0, 1.0]
+
+    def test_a_value_left_out_as_none_contradicts_nothing(self):
+        """A hierarchical parser gives None for a metric a node has no value of, such as a node grouping its children.
+
+        It is passed over as NaN is, rather than compared, which raises a TypeError.
+        """
+        parser = mock.Mock(spec=ProfilingParser)
+        parser.metrics = [tmin, tavg, tmax, pemax]
+        parser.parse.return_value = {"Root": {"Child": {tmin: 1.0, tavg: 1.5, tmax: 2.0, pemax: 3}}}
+        log = ProfilingLog(filepath=Path("/fake/timers.log"), parser=parser)
+
+        dataset = log.parse(ncpus=8)
+
+        assert list(dataset.region.values) == ["Root", "Child"]
+        assert list(dataset[tmax].pint.dequantify().values) == [None, 2.0]
 
     def test_per_pe_data_is_checked_pe_by_pe(self):
         log = log_of({tmin: [[1.0, 1.0], [1.0, 3.0]], tmax: [[2.0, 2.0], [2.0, 2.0]]}, pes=[0, 1])

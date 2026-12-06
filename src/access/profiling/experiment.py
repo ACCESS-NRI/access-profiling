@@ -112,7 +112,7 @@ class ProfilingLog:
         The data is then checked against what its metrics are. Of the times across PEs the parser reports, `tmin`
         is at most `tavg` and `tmed`, and they are at most `tmax`. The PEs of `pemin` and `pemax` are numbered from
         0, or from 1, so neither is negative, nor larger than the CPUs of the job, where those are given. A missing
-        value, NaN, is not checked.
+        value, NaN or None, is not checked.
 
         Args:
             ncpus (int | None): The number of CPUs the job that wrote the log occupied, or None where it is not known.
@@ -163,11 +163,13 @@ class ProfilingLog:
         Raises:
             ValueError: If the data contradicts its metrics.
         """
-        values = dataset.pint.dequantify()
-        # A comparison with NaN is false, so a missing value contradicts nothing.
+        checked = [metric for metric in (tmin, tavg, tmed, tmax, pemin, pemax) if metric in dataset]
+        # A hierarchical or per-PE parser can leave a value out as None, which the cast to float makes NaN. A comparison
+        # with NaN is false, so a missing value contradicts nothing.
+        values = dataset[checked].pint.dequantify().astype(float)
         for low, high in ((tmin, tavg), (tavg, tmax), (tmin, tmed), (tmed, tmax), (tmin, tmax)):
             if low in values and high in values:
-                self._refuse_where(values[low] > values[high], f"a {low} above its {high}")
+                self._refuse_where(values[low] > values[high], f"the {low} above the {high}")
         for metric in (pemin, pemax):
             if metric in values:
                 if ncpus is None:
