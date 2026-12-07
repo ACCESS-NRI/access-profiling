@@ -31,6 +31,7 @@ import math
 from collections.abc import Iterator
 from dataclasses import dataclass
 from enum import Enum
+from fractions import Fraction
 from functools import cache
 from pathlib import Path
 
@@ -368,7 +369,8 @@ class CICEPartitioning:
         kept: under cartesian and rake, on the process grid CICE itself would form for them, and only where
         their blocks split evenly over it, since otherwise some rank holds fewer than its share or none at all;
         under every other scheme, which hands blocks out one at a time, by the average. Of those, the one
-        padding the grid least is chosen, then the squarest, then the one nearest the middle of the range.
+        padding the grid least is chosen, then the squarest, then the one nearest the middle of the range, and then
+        the widest. Each is compared exactly, so that no tie is decided by rounding.
 
         Args:
             n_ranks (int): The ranks the search gave this component.
@@ -652,7 +654,7 @@ def _choose_blocks(partitioning: CICEPartitioning, n_ranks: int) -> CICEBlocks |
     nx, ny = partitioning.grid
     forms_grid = partitioning.distribution_type in _CARTESIAN_DISTRIBUTIONS
 
-    best: tuple[tuple[int, float, float, int], CICEBlocks] | None = None
+    best: tuple[tuple[int, Fraction, Fraction, int], CICEBlocks] | None = None
     x_sizes = _block_sizes(nx, partitioning.nghost)
     y_sizes = _block_sizes(ny, partitioning.nghost)
     for n_blocks_x, size_x in x_sizes.items():
@@ -671,10 +673,12 @@ def _choose_blocks(partitioning: CICEPartitioning, n_ranks: int) -> CICEBlocks |
                 if not fewest * n_ranks <= n_blocks <= most * n_ranks:
                     continue
                 per_rank = _ceil_div(n_blocks, n_ranks)  # the ranks holding one more than the rest
+            # Compared exactly: a block and its transpose are equally square, which their logarithms in floating
+            # point need not say, and the tie would then be decided by rounding rather than by the width.
             key = (
                 n_blocks_x * size_x * n_blocks_y * size_y - nx * ny,
-                abs(math.log(size_x / size_y)),
-                abs(n_blocks / n_ranks - (fewest + most) / 2),
+                Fraction(max(size_x, size_y), min(size_x, size_y)),
+                abs(Fraction(n_blocks, n_ranks) - Fraction(fewest + most, 2)),
                 -size_x,
             )
             if best is None or key < best[0]:

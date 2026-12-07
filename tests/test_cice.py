@@ -377,6 +377,19 @@ class TestBlocksChosenForTheRankCount:
         assert blocks is not None
         assert (blocks.block_shape, blocks.process_grid) == (block_shape, process_grid)
 
+    def test_a_block_and_its_transpose_are_equally_square(self):
+        """So the widest of them is chosen, as the order says, and not the one whose logarithm rounds lower.
+
+        10 x 8 blocks and 8 x 10 blocks pad the 48 x 47 grid alike, and each gives the 5 ranks 6 blocks. In floating
+        point, the logarithm of 10 / 8 is not exactly that of 8 / 10 negated, which chose the 8 x 10 blocks.
+        """
+
+        partitioning = CICEPartitioning(grid=(48, 47), blocks_per_rank_range=(6, 7), nghost=2)
+
+        assert partitioning.blocks(5) == CICEBlocks(
+            block_shape=(10, 8), block_counts=(5, 6), blocks_per_rank=6, process_grid=(5, 1)
+        )
+
     def test_blocks_are_never_thinner_than_their_ghost_cells(self):
         partitioning = CICEPartitioning(
             grid=(12, 12), distribution_type="roundrobin", blocks_per_rank_range=(1, 144), nghost=4
