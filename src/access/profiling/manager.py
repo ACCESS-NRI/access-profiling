@@ -846,8 +846,8 @@ class ProfilingManager(ABC, Generic[AppT]):
 
         Args:
             keys (list[str]): The keys of the layouts found for the size.
-            planned (dict[str, float]): The number of nodes each layout already planned was planned for, keyed by
-                the key of the layout.
+            planned (dict[str, float]): The number of nodes each layout this call has already planned was planned
+                for, keyed by the key of the layout. A layout the study already has is not one of them.
             num_nodes (float): Number of nodes of the size.
             total_cores (int): Number of cores of the size.
         """
@@ -891,7 +891,9 @@ class ProfilingManager(ABC, Generic[AppT]):
         held_now: list[str] = []
         # The layouts this call has already covered. self.experiments on its own does not say, the
         # registration being deferred until the engine has returned, and the same layout is regularly valid at
-        # two different node counts. Each is kept with the number of nodes it was planned for.
+        # two different node counts. Those it plans are kept with the number of nodes they were planned for; those
+        # the study already holds keep the size they were made for, which need not be one of this call's.
+        covered: set[str] = set()
         planned: dict[str, float] = {}
         held = self._held_identities()
         stated = json.dumps(choice.changes, sort_keys=True)
@@ -916,9 +918,9 @@ class ProfilingManager(ABC, Generic[AppT]):
             self._warn_planned_before(keys, planned, num_nodes, total_cores)
 
             for layout, key in zip(layouts, keys, strict=True):
-                if key in planned:
+                if key in covered:
                     continue
-                planned[key] = num_nodes
+                covered.add(key)
 
                 # An experiment of a scaling study is its layout and the changes the study stated.
                 name = held.get((key, stated))
@@ -934,6 +936,7 @@ class ProfilingManager(ABC, Generic[AppT]):
                             f"it was found for, {choice.labels}."
                         )
                     continue
+                planned[key] = num_nodes
                 if existing is not None:
                     logger.info(f"Regenerating experiment {name}, whose run failed.")
                     if existing.labels != choice.labels:
@@ -994,6 +997,8 @@ class ProfilingManager(ABC, Generic[AppT]):
         bounds, and callables repeat themselves more often. The experiment is planned for the first size, and its
         job is of that size where the application asks for the budget, as the Payu models do. A warning says how
         many of the layouts of a size were already planned, and for which sizes, since the plan does not show it.
+        A layout whose experiment the study already has is not planned, and that experiment keeps the size it was
+        made for, which need not be a size of this call: the plan's `held` names it, and the warning does not count it.
 
         Which experiment already runs a layout is told from the experiments' records, not from their names: by
         the layout and by the changes the study stated beyond it. A study that varies a setting across its sizes

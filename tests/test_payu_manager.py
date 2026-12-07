@@ -1036,6 +1036,30 @@ class TestTheSizesOfAScalingPlan:
 
         assert "already planned" not in caplog.text
 
+    @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
+    def test_a_layout_the_study_holds_is_not_said_to_be_planned_for_a_size(
+        self, mock_experiment_generator, manager, caplog
+    ):
+        """The four layouts held from a plan of 6 cores are found for 4 cores first, but are 6-core jobs.
+
+        Counting them as planned for 4 cores would say that 6 cores repeats a size which has no experiment.
+        """
+        manager.generate(
+            manager.plan_scaling_experiments(
+                num_nodes_list=[1.5], cores_per_node=4, walltime=2.0, allocations=MOCK_ALLOCATIONS
+            )
+        )
+        assert [experiment.layout.n_cores for experiment in manager.experiments.values()] == [6] * 4
+
+        with caplog.at_level(logging.WARNING):
+            plan = manager.plan_scaling_experiments(
+                num_nodes_list=[1.0, 1.5], cores_per_node=4, walltime=2.0, allocations=MOCK_ALLOCATIONS
+            )
+
+        assert plan.experiments == ()
+        assert plan.held == tuple(manager.experiments)
+        assert "already planned" not in caplog.text
+
 
 @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
 def test_generate_scaling_experiments_registers_nothing_when_generation_fails(
