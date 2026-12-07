@@ -74,14 +74,21 @@ not the pull request's:
 
 ## History
 
-The ruleset of `main` requires the branch to be up to date with it, and `semi_linear_history.yml` fails a pull request
-into `main` whose branch holds a merge commit. On a branch this session pushed and owns, bring it up to date by
-rebasing onto `main`, never by merging `main` into it, and push with `--force-with-lease`. On anyone else's branch,
-never rewrite history: ask the author.
+The ruleset of `main` requires the branch to be up to date with it, signed commits, and three checks: `codecov/patch`,
+`codecov/project` and `check-semi-linear`. `semi_linear_history.yml` fails a pull request into `main` whose branch holds
+a merge commit. On a branch this session pushed and owns, rebase it onto `main` whenever `main` has new commits, not
+only when GitHub reports it out of date, and never merge `main` into it. On anyone else's branch, never rewrite history:
+ask the author.
+
+In these cloud sessions git is set with `commit.gpgsign=true` and `gpg.format=ssh`, so a commit and a rebase sign by
+themselves. Before pushing a rewritten commit, check that it is still signed: `git cat-file -p <sha> | grep -q ^gpgsig`.
+After the push, `gh api repos/{owner}/{repo}/pulls/{n}/commits` shows `verification.verified: true` for each.
+Push a rebase only once the checks of Before pushing pass, with `--force-with-lease=<branch>:<old head>`.
 
 A pull request based on another pull request's branch, with no `stack` field, is checked by neither workflow until its
 base merges and GitHub retargets it to `main`. It then needs rebasing onto `main`, dropping any merge commit it
-carries. One in a GitHub stack runs both workflows from the start, as a pull request into `main` does.
+carries. One in a GitHub stack runs both workflows from the start, as a pull request into `main` does. Either kind is
+rebased whenever its base branch is, with `git rebase --onto <new base head> <old base head>`.
 
 ## Before pushing
 
