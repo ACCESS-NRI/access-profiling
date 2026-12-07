@@ -279,6 +279,11 @@ class ProfilingManager(ABC, Generic[AppT]):
     experiments: dict[str, ProfilingExperiment]
     control_options: dict
 
+    # Whether one job writes every log of a run, so that the CPUs of the experiment bound the PEs each log names. An
+    # engine whose logs come from jobs of other sizes than the one parse_ncpus reports sets it to False, and its logs
+    # are then checked without the CPUs.
+    _one_job_writes_every_log: bool = True
+
     def __init__(
         self,
         work_dir: Path | str,
@@ -1628,7 +1633,8 @@ class ProfilingManager(ABC, Generic[AppT]):
         selection or a plot that needs it raises with the name of the experiment. Both are kept on the experiment, so
         they are read once. The CPUs are read before the logs, and each log is checked against them, as
         ProfilingLog.parse() describes: a log whose data contradicts its metrics is refused as one its parser cannot
-        read.
+        read. The logs of an engine whose jobs are of several sizes, such as the tasks of a Cylc suite, are checked
+        without the CPUs.
 
         Every call parses the logs again and returns new results. Those an earlier call returned are left as they
         were.
@@ -1639,7 +1645,8 @@ class ProfilingManager(ABC, Generic[AppT]):
 
         Raises:
             Exception: Whatever the parser of a log that is not optional raises, or the ValueError of
-                ProfilingLog.parse() for such a log whose data contradicts its metrics.
+                ProfilingLog.parse() for such a log whose data contradicts its metrics, with a note naming the
+                experiment.
         """
         # A run that finished since the last look is one whose data is wanted now, so ask before deciding
         # which experiments have any.
@@ -1659,7 +1666,12 @@ class ProfilingManager(ABC, Generic[AppT]):
             with exp.directory() as (exp_path, run_path):
                 # The CPUs are read first, since a log is checked against them.
                 ncpus_error = self._read_ncpus(exp, exp_path, run_path)
-                data = self._parse_logs(exp_path, run_path, exp.ncpus)
+                try:
+                    data = self._parse_logs(exp_path, run_path, exp.ncpus if self._one_job_writes_every_log else None)
+                except Exception as error:
+                    # The path of an archived experiment's log is gone by the time the error is read.
+                    error.add_note(f"While parsing the logs of experiment '{exp_name}'.")
+                    raise
                 layout_error = self._read_layout(exp, exp_path, run_path)
             parsed[exp_name] = ParsedExperiment(data, exp.labels, exp.layout, exp.ncpus, layout_error, ncpus_error)
         return ProfilingResults(self.application, parsed, skipped)

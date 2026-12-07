@@ -158,7 +158,8 @@ guide with the change.
   every metric it declares, or `ProfilingLog.parse` raises `KeyError`. A parser raises `ValueError` on a log not
   in its format, and `ProfilingLog.parse` raises it on data that contradicts its metrics (`_refuse_contradictions`):
   `tmin`, `tavg` or `tmed`, and `tmax` out of order, or a `pemin` or `pemax` outside the CPUs of the job, which
-  `parse_profiling_data` reads before the logs to give it.
+  `parse_profiling_data` reads before the logs to give it. It gives none where the logs come from jobs of several
+  sizes (`_one_job_writes_every_log`, False for `CylcRoseManager`, whose `ncpus` is the job of the layout only).
 - **The order of `_metrics` is load-bearing** in `UMProfilingParser`, which builds its regular expression for a
   region in that order, and in `FMSProfilingParser`, which zips them with the column labels.
 - New metrics are named `<base>_<stat>_<dimension>`, as the module docstring of `metrics.py` lays out; the

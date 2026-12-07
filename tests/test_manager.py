@@ -923,9 +923,13 @@ class TestParsingReadsWhatTellsTheExperimentsApart:
 
         with (
             mock.patch.object(manager, "profiling_logs", return_value={"log": {0: log}}),
-            pytest.raises(ValueError, match=r"read a maximum PE that is not one of the 8 CPUs of its job"),
+            pytest.raises(ValueError, match=r"read a maximum PE that is not one of the 8 CPUs of its job") as raised,
         ):
             manager.parse_profiling_data()
+
+        assert raised.value.__notes__ == ["While parsing the logs of experiment 'expt'."], (
+            "The error does not name the experiment, whose log may be in an archive extracted to a directory now gone."
+        )
 
     def test_the_layout_is_read_back_once_and_kept(self):
         """An experiment this manager did not generate has its layout read off its configuration."""

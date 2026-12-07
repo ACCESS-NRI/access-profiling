@@ -188,7 +188,10 @@ and how experiments are created, run and deleted. The layout of an experiment th
 of the experiment directory by default. An engine that keeps a copy of the configuration a run used overrides
 `_parse_layout`, so that the layout and the CPU count come from the same file, as `CylcRoseManager` does. An engine
 that records which versions a run used overrides `_added_versions`, so that the history of a study says which
-versions an experiment added from an existing run used. `PayuManager` and `CylcRoseManager` both do.
+versions an experiment added from an existing run used. `PayuManager` and `CylcRoseManager` both do. The logs of a
+run are checked against the CPUs that `parse_ncpus` reports, which assumes that one job wrote them all. An engine
+whose logs come from jobs of other sizes sets `_one_job_writes_every_log` to `False`, as `CylcRoseManager` does, and
+its logs are then checked without the CPUs.
 
 ## Generating a study
 

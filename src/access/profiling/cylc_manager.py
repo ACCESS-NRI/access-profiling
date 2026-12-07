@@ -438,6 +438,10 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
     # ACCESS-AM3.
     _checked: tuple[list[ExperimentPlan], dict | None, Path, dict[str, dict[str, str]]] | None = None
 
+    # Each task of a suite is a job of its own, and parse_ncpus reports the one that ran the layout, while a task in a
+    # larger job, such as a driving model, can write a log naming PEs beyond it.
+    _one_job_writes_every_log = False
+
     def _control_directory(self) -> Path:
         """Returns the directory of the control suite, which every experiment is a copy of.
 
