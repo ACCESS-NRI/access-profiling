@@ -259,6 +259,7 @@ and what they mean:
 | Message | What it means |
 |---|---|
 | `No layouts found for N nodes (C cores). Check the bounds and the constraints of the allocation strategy.` | The strategy admits no parallelisation layout at that size. Loosen its bounds or constraints, which [Counting the layouts](experiments.md#counting-the-layouts) shows how to check. |
+| `N nodes of P cores are C cores, which is not a whole number of them. ...` | A size of `num_nodes_list` is a fraction of a node that makes no whole number of cores. Give the number of cores over the size of a node, such as `60 / 104`. |
 | `More than M layouts found for C cores. Only the first M enumerated will be used, ...` | `max_layouts` truncated the search, keeping the first layouts found rather than the best ones. Tighten the strategy instead. |
 | `Experiment <name> already exists for layout <key>. Skipping addition.` | Planning found a layout the manager already has an experiment for. Expected when planning a study again. |
 | `Experiment <name> already exists for this configuration choice. Skipping addition.` | `plan_experiments` found a choice the manager already has an experiment for. Expected when planning a study again. |

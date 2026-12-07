@@ -24,6 +24,7 @@ import errno
 import itertools
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -799,7 +800,7 @@ class ProfilingManager(ABC, Generic[AppT]):
 
         Raises:
             ValueError: If cores_per_node is not a positive integer, or if any of the node counts is not
-                positive.
+                positive or is not a whole number of cores.
         """
         if not isinstance(cores_per_node, int) or cores_per_node <= 0:
             raise ValueError(f"Cores per node must be a positive integer. Got {cores_per_node} instead")
@@ -807,6 +808,34 @@ class ProfilingManager(ABC, Generic[AppT]):
         for num_nodes in num_nodes_list:
             if num_nodes <= 0:
                 raise ValueError(f"Number of nodes must be > 0. Got {num_nodes} instead")
+            ProfilingManager._total_cores(num_nodes, cores_per_node)
+
+    @staticmethod
+    def _total_cores(num_nodes: float, cores_per_node: int) -> int:
+        """Returns the number of cores a given number of nodes holds.
+
+        A fraction of a node is a number of cores only where it makes a whole one. Floating point states most
+        fractions inexactly, so a product within its error of a whole number is that number: 60/104 nodes of 104
+        cores are 60 cores, although the product comes to 59.99999999999999, which truncating would make 59.
+
+        Args:
+            num_nodes (float): Number of nodes.
+            cores_per_node (int): Number of cores available on each node.
+
+        Returns:
+            int: The number of cores.
+
+        Raises:
+            ValueError: If the nodes do not hold a whole number of cores.
+        """
+        cores = num_nodes * cores_per_node
+        whole = int(round(cores))
+        if not math.isclose(cores, whole):
+            raise ValueError(
+                f"{num_nodes} nodes of {cores_per_node} cores are {cores} cores, which is not a whole number of them. "
+                f"Give a number of nodes that makes a whole number of cores, such as {max(whole, 1)}/{cores_per_node}."
+            )
+        return whole
 
     def _plan_experiments(
         self,
@@ -844,7 +873,7 @@ class ProfilingManager(ABC, Generic[AppT]):
         held = self._held_identities()
         stated = json.dumps(choice.changes, sort_keys=True)
         for num_nodes in num_nodes_list:
-            total_cores = int(num_nodes * cores_per_node)
+            total_cores = self._total_cores(num_nodes, cores_per_node)
             layouts = self.select_layouts(
                 total_cores,
                 allocations=allocations(num_nodes) if callable(allocations) else allocations,
@@ -953,8 +982,8 @@ class ProfilingManager(ABC, Generic[AppT]):
 
         Args:
             num_nodes_list (list[float]): Numbers of nodes to plan experiments for. Fractional values are
-                allowed; the number of cores the layouts are searched for is the product with cores_per_node,
-                truncated to an integer.
+                allowed where they make a whole number of cores, such as `60 / 104` for 60 cores of a 104-core
+                node: the number of cores the layouts are searched for is the product with cores_per_node.
             cores_per_node (int): Number of cores available on each node. Must be a positive integer.
             walltime (float | Callable[[float], float]): Walltime in hours to request for each experiment,
                 either as a fixed value or as a function of the number of nodes.
@@ -986,9 +1015,9 @@ class ProfilingManager(ABC, Generic[AppT]):
             StudyPlan: The experiments to create, with a table of their sizes, layouts, walltimes and labels.
 
         Raises:
-            ValueError: If cores_per_node is not a positive integer, if any of the node counts is not positive, if the
-                changes or the labels are not JSON values, if a label is named as one of `RESERVED_LABELS`, or if the
-                changes and a layout both give a list for the same key.
+            ValueError: If cores_per_node is not a positive integer, if any of the node counts is not positive or is
+                not a whole number of cores, if the changes or the labels are not JSON values, if a label is named as
+                one of `RESERVED_LABELS`, or if the changes and a layout both give a list for the same key.
         """
         self._validate_sizing(num_nodes_list, cores_per_node)
         # A choice without a layout checks the changes and the labels, and copies them, as for plan_experiments.

@@ -325,7 +325,8 @@ the plan first:
 The arguments are:
 
 - `num_nodes_list`: the sizes of the study, in nodes: several for a [scaling study](scaling-studies.md), or one
-  for the [best layout of a budget](best-layout.md). Fractions of a node are allowed.
+  for the [best layout of a budget](best-layout.md). Fractions of a node are allowed where they make a whole number
+  of cores, such as `60 / 104` for 60 of the cores of a node.
 - `cores_per_node`: the size of a node, 104 cores in the examples, which run on the Sapphire Rapids nodes of NCI's
   Gadi.
 - `walltime`: the walltime of each experiment in hours, as a number or as a function of the number of nodes.

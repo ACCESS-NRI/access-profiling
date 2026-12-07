@@ -990,6 +990,30 @@ def test_generate_scaling_experiments_duplicates_across_node_counts(mock_experim
     assert len(mock_experiment_generator.call_args[0][0]["Perturbation_Experiment"]) == 4
 
 
+class TestTheSizesOfAScalingPlan:
+    """The number of cores each size of a scaling plan comes to."""
+
+    def test_a_fraction_of_a_node_is_its_whole_number_of_cores(self, manager):
+        # 60/104 x 104 comes to 59.99999999999999 in floating point, which truncating made 59 cores.
+        plan = manager.plan_scaling_experiments(
+            num_nodes_list=[60 / 104], cores_per_node=104, walltime=2.0, allocations=MOCK_ALLOCATIONS
+        )
+
+        assert plan.table["cores"].tolist() == [60] * 4
+        assert [experiment.layout.n_cores for experiment in plan.experiments] == [60] * 4
+
+    def test_a_fraction_of_a_node_making_no_whole_number_of_cores_is_refused(self, manager):
+        with pytest.raises(ValueError, match=r"0\.577 nodes of 104 cores are 60\.00\d* cores, which is not a whole"):
+            manager.plan_scaling_experiments(
+                num_nodes_list=[1.0, 0.577], cores_per_node=104, walltime=2.0, allocations=MOCK_ALLOCATIONS
+            )
+        # Less than a core is refused too, with no layout search for zero cores.
+        with pytest.raises(ValueError, match=r"0\.104.* cores, which is not a whole .* such as 1/104"):
+            manager.plan_scaling_experiments(
+                num_nodes_list=[0.001], cores_per_node=104, walltime=2.0, allocations=MOCK_ALLOCATIONS
+            )
+
+
 @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
 def test_generate_scaling_experiments_registers_nothing_when_generation_fails(
     mock_experiment_generator, manager, caplog
