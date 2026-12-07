@@ -1021,9 +1021,10 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
             logger.debug(f"No Cylc suite database at {cylcdb}.")
             return None
 
-        # A connection used as a context manager only ends a transaction, so it is closed explicitly.
+        # A connection used as a context manager only ends a transaction, so it is closed explicitly. The URI is made
+        # by pathlib, which escapes what a URI reads otherwise, such as a '#' or a '?' in the name of the run directory.
         try:
-            with closing(sqlite3.connect(f"file:{cylcdb}?mode=ro", uri=True)) as connection:
+            with closing(sqlite3.connect(cylcdb.resolve().as_uri() + "?mode=ro", uri=True)) as connection:
                 states = {row[0] for row in connection.execute("SELECT status FROM task_states")}
                 pool = {row[0] for row in connection.execute("SELECT status FROM task_pool")}
                 # SQLite takes a column that is not aggregated from the row holding the maximum: the latest attempt.

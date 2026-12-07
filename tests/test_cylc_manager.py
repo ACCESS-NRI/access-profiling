@@ -157,6 +157,15 @@ class TestParseStatus:
         self._suite_db(tmp_path, [0], pending={"task1": "expired"})
         assert manager.parse_status(Path("/fake/expt"), tmp_path) == ProfilingExperimentStatus.DONE
 
+    @pytest.mark.parametrize("name", ["run#2", "what?", "a%20b"])
+    def test_a_run_directory_named_with_what_a_uri_reads_is_read(self, manager, tmp_path, name):
+        """The database is opened by a URI, in which '#' starts a fragment, '?' a query and '%20' is a blank. Unescaped,
+        another file is opened, created empty where it does not exist, and the status is lost."""
+        self._suite_db(tmp_path / name, [0])
+
+        assert manager.parse_status(Path("/fake/expt"), tmp_path / name) == ProfilingExperimentStatus.DONE
+        assert sorted(path.name for path in tmp_path.iterdir()) == [name], "nothing is created beside it"
+
     def test_no_task_recorded_yet_says_nothing(self, manager, tmp_path):
         self._suite_db(tmp_path, [])
         assert manager.parse_status(Path("/fake/expt"), tmp_path) is None
