@@ -98,13 +98,13 @@ choice = ConfigurationChoice(
 )
 ```
 
-The walltime of an experiment is the `walltime` of its `config.yaml`, as a string. A choice that gives none keeps
-the walltime of the control. A choice cannot set the `laboratory` or the `experiment` of `config.yaml`. The manager
-sets both itself, and raises a `ValueError` if a choice names one of them. Name the file `config.yaml`: the manager
-refuses another spelling of its path, such as `./config.yaml`, in the changes of a choice and in the control options.
-The same rules hold for the `changes` of
-[`plan_scaling_experiments`][access.profiling.manager.ProfilingManager.plan_scaling_experiments], which may not set
-the walltime either, since its `walltime` argument gives the walltime of each size.
+The walltime of an experiment is the `walltime` of its `config.yaml`, as a string. A choice that gives none keeps the
+walltime of the control. A choice cannot set the `laboratory` or the `experiment` of `config.yaml`. The manager sets
+both itself, and raises a `ValueError` if a choice names one of them. Name the file `config.yaml`: the manager refuses
+another spelling of its path, such as `./config.yaml`, in the changes of a choice and in the control options. The same
+rules hold for the `changes` of
+[`plan_scaling_experiments`][access.profiling.manager.ProfilingManager.plan_scaling_experiments], which may not set the
+walltime either, since its `walltime` argument gives the walltime of each size.
 
 If the choice has a layout, its changes are merged over the changes that the application makes for the layout.
 Mappings are merged key by key, and where both give a value, the value of the choice is used. If both give a list
