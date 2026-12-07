@@ -279,7 +279,7 @@ guide with the change.
   and a name the results do not hold is refused, saying why where it was not parsed. An experiment without the label is
   not one of them, but a label that none of them has is refused. `plot_bar_chart(label=...)` names each experiment's
   bars `<name> <value>`, as `plot_metric` names its series, and refuses two experiments with the same value, whose bars
-  would otherwise replace one another.
+  would otherwise replace one another, as `experiment_relabel_map` refuses two experiments it shows under one name.
 
 ### Experiments
 

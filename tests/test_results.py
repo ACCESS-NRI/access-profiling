@@ -1396,6 +1396,38 @@ class TestBarChartNamedByACoordinate:
         assert mock_plot.call_args.args[0] == {"blocks True": [50.0, 9.0], "blocks 1": [40.0, 11.0]}
 
 
+class TestBarChartNamedByARelabelMap:
+    """The bars of each experiment named by experiment_relabel_map, which must give each a name of its own."""
+
+    def test_two_experiments_given_one_name(self, block_study):
+        """The bars of one would replace those of the other in the chart, which would not say so."""
+
+        with pytest.raises(
+            ValueError,
+            match="the experiments \\['exp-0001', 'exp-0002'\\] would all be 'blocks of 4'. Give each of them a "
+            "name of its own in experiment_relabel_map",
+        ):
+            block_study.plot_bar_chart(
+                BLOCK_STUDY_GROUP,
+                metric=tavg,
+                experiment_relabel_map={"exp-0001": "blocks of 4", "exp-0002": "blocks of 4"},
+            )
+
+    def test_an_experiment_given_the_name_of_another(self, block_study):
+        """One the map leaves out keeps its own name, which another may not take."""
+
+        with pytest.raises(ValueError, match="the experiments \\['exp-0001', 'exp-0002'\\] would all be 'exp-0002'"):
+            block_study.plot_bar_chart(BLOCK_STUDY_GROUP, metric=tavg, experiment_relabel_map={"exp-0001": "exp-0002"})
+
+    def test_names_shown_alike(self, block_study):
+        """1 and "1" differ, but a chart shows both as 1."""
+
+        with pytest.raises(ValueError, match="the experiments \\['exp-0001', 'exp-0002'\\] would all be '1'"):
+            block_study.plot_bar_chart(
+                BLOCK_STUDY_GROUP, metric=tavg, experiment_relabel_map={"exp-0001": 1, "exp-0002": "1"}
+            )
+
+
 class TestPlotMetric:
     """Plotting a metric against whatever the study varied, one line for each region and each series."""
 
