@@ -118,7 +118,9 @@ deals with both:
 
 - **Hierarchical**: nested dictionaries following the call tree of the regions, with no `"region"` key. A string
   key is a child region, and a metric key one of the region's values. The tree is flattened into the usual list
-  of regions, parents before their children. `ESMFSummaryProfilingParser(hierarchical=True)` returns this shape.
+  of regions, parents before their children. A region that has no value of a metric, such as one that only groups
+  its children, can leave the metric out, and its value is then NaN. `ESMFSummaryProfilingParser(hierarchical=True)`
+  returns this shape.
 - **Per PE**: the flat shape plus a `"pe"` key listing the PEs, with the value of every metric given for each PE
   of each region. The dataset then has a `pe` dimension, which
   [`aggregate_pe_data`][access.profiling.parser.aggregate_pe_data] reduces to statistics across the PEs, keyed

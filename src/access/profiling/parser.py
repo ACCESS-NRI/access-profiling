@@ -42,6 +42,7 @@ Parsers return a plain dict. Three shapes are supported:
   the naming convention of metrics.py.
 """
 
+import math
 import os
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -135,7 +136,9 @@ def flatten_hierarchical(data: ProfilingData, metrics: list[ProfilingMetric]) ->
 
     Traverses the nested dict depth-first (pre-order: parent before children).
     At each node, string keys are treated as child region names and ProfilingMetric
-    keys as metric values — these types never collide so no separator is needed.
+    keys as metric values — these types never collide so no separator is needed. A node
+    may leave out a metric it has no value of, such as a node that only groups its children,
+    and the value is then NaN, so that the variable of the metric stays one of numbers.
 
     Args:
         data (dict): Nested dict as returned by a hierarchical parser. At each level,
@@ -152,7 +155,7 @@ def flatten_hierarchical(data: ProfilingData, metrics: list[ProfilingMetric]) ->
     def _visit(node: dict, name: str) -> None:
         result["region"].append(name)
         for m in metrics:
-            result[m].append(node.get(m))
+            result[m].append(node.get(m, math.nan))
         for key, value in node.items():
             if isinstance(key, str):  # child region — ProfilingMetric keys are not str
                 _visit(value, key)

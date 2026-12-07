@@ -263,3 +263,15 @@ def test_flatten_hierarchical_skips_a_top_level_measurement():
 
     assert flattened["region"] == ["[ESMF]"]
     assert flattened[tavg] == [2.0]
+
+
+def test_flatten_hierarchical_a_region_without_a_value_of_a_metric():
+    """A region that only groups its children has no value of a metric, which is NaN, as a missing value is
+    elsewhere, rather than a None that makes the variable one of objects."""
+    data = {"[ESMF]": {"[ICE] RunPhase1": {tavg: 4.0}}}
+
+    flattened = flatten_hierarchical(data, [tavg])
+
+    assert flattened["region"] == ["[ESMF]", "[ICE] RunPhase1"]
+    assert np.isnan(flattened[tavg][0])
+    assert flattened[tavg][1] == 4.0
