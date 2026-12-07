@@ -772,6 +772,24 @@ class TestESM16FromControl:
         with pytest.raises(ValueError, match=r"types \['yatm'\], which ACCESS-ESM1.6 does not run"):
             ESM16Configuration.from_control(control)
 
+    @pytest.mark.parametrize(
+        "submodels",
+        [
+            [COUPLED_SUBMODELS[1], COUPLED_SUBMODELS[0], *COUPLED_SUBMODELS[2:]],
+            COUPLED_SUBMODELS[:3],
+            [("atm", "um", 256), ("ocn", "mom", 240), ("seaice", "cice5", 12), ("cpl", "oasis", 0)],
+        ],
+        ids=["in another order", "without the coupler", "under other names"],
+    )
+    def test_a_control_declaring_other_submodels_than_those_written_is_refused(self, tmp_path, submodels):
+        """The same types as the release, so the same configuration, whose cores are written by position and read
+        back by name: the ocean's would go to the atmosphere, the coupler be dropped, or no layout be read back."""
+        control = _esm16_control(tmp_path, submodels)
+
+        written = r"\[\('atmosphere', 'um'\), \('ocean', 'mom'\), \('ice', 'cice5'\), \('coupler', 'oasis'\)\]"
+        with pytest.raises(ValueError, match=rf"but ACCESS-ESM1.6 configuration 'piControl' writes {written}"):
+            ESM16Configuration.from_control(control)
+
 
 def test_esm16_ships_a_control_for_every_released_configuration():
     """Eighteen, each at a release tag of the configurations repository, and none for a branch."""

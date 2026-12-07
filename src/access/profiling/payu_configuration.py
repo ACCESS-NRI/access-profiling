@@ -612,6 +612,32 @@ class SubmodelsConfiguration(PayuConfiguration):
             changes.update(submodel.component.config_changes(sub_layout))
         return {"config.yaml": {"ncpureq": layout.n_cores, "submodels": [slots]}, **changes}
 
+    def _refuse_other_submodels(self, directory: Path, declared: tuple[ControlSubmodel, ...]) -> None:
+        """Refuses a control that does not declare the submodels this configuration writes, in their order.
+
+        A reader of a control builds the configuration from the types of the submodels it declares, but
+        `config_changes` writes a slot for each submodel of `submodels`, which the experiment generator merges with
+        the control's by position, and `parse_layout` reads a run's cores back by the submodels' names. A control
+        declaring them in another order, under other names, or with others among them, would give each component
+        the cores of another submodel.
+
+        Args:
+            directory (Path): The control directory.
+            declared (tuple[ControlSubmodel, ...]): The submodels it declares, as `read_submodels` returns them.
+
+        Raises:
+            ValueError: If their names and types, in order, are not those of `submodels`.
+        """
+        found = [(submodel.name, submodel.model) for submodel in declared]
+        written = [(submodel.name, submodel.model) for submodel in self.submodels]
+        if found != written:
+            raise ValueError(
+                f"The control at {directory} declares the submodels {found}, as (name, model), but "
+                f"{self.model_name} configuration {self.name!r} writes {written}: the experiment generator merges "
+                "them by position and a run's layout is read back by their names, so each component would be given "
+                "the cores of another submodel."
+            )
+
     def parse_layout(self, output_dir: Path) -> ComponentLayout | None:
         """Returns the layout an experiment ran, from the Payu submodels its `config.yaml` declares.
 

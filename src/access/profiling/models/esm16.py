@@ -187,9 +187,12 @@ class ESM16Configuration(SubmodelsConfiguration):
 
         Raises:
             ValueError: If the control is not an ACCESS-ESM1.6 one: no `config.yaml`, a submodel of a type the
-                model does not run, or a `cice` sea ice, which is CICE4 and ACCESS-ESM1.5's.
+                model does not run, or a `cice` sea ice, which is CICE4 and ACCESS-ESM1.5's. Also if it does not
+                declare the submodels the configuration writes, in their order: those of `atmosphere` (`um`),
+                `ocean` (`mom`) and `ice` (`cice5`) it runs, and then `coupler` (`oasis`) where there are two.
         """
-        types = {submodel.model for submodel in read_submodels(directory)}
+        submodels = read_submodels(directory)
+        types = {submodel.model for submodel in submodels}
         if "cice" in types:
             raise ValueError(
                 f"The control at {directory} runs CICE4 (`model: cice`), which is ACCESS-ESM1.5's sea ice: read it "
@@ -205,12 +208,14 @@ class ESM16Configuration(SubmodelsConfiguration):
         if "cice5" in types:
             partitioning = CICEPartitioning.from_control(directory, "ice/cice_in.nml", grid=(360, 300))
             sea_ice = replace(partitioning, grid_is_runtime=True)
-        return cls(
+        configuration = cls(
             name=control_name(directory, name),
             atmosphere=ESM16_N96_ATMOSPHERE if "um" in types else None,
             ocean=ESM16_1DEG_OCEAN if "mom" in types else None,
             sea_ice=sea_ice,
         )
+        configuration._refuse_other_submodels(directory, submodels)
+        return configuration
 
 
 ESM16_PI_CONTROL: ESM16Configuration = ESM16Configuration(

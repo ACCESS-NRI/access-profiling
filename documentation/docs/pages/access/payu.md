@@ -157,6 +157,11 @@ files in which its model states the layout. For the models with submodels, these
 namelist. For ACCESS-OM3, they are `nuopc.runconfig`, `ice_in` and `MOM_input`. The configuration is named after
 the `jobname` of `config.yaml`, unless you give it a name. A control of another model is refused.
 
+For the models with submodels, a control whose submodels are not those of the releases, in their order and under
+their names, is refused too. These are `atmosphere`, `ocean` and `ice`, of those the control runs. ACCESS-ESM1.5 and
+ACCESS-ESM1.6 then add `coupler` when there is more than one. experiment-generator merges the submodels of a change
+with those of `config.yaml` by position, so each component would otherwise be given the cores of another submodel.
+
 The name of the configuration is part of the study, so it has to be the same in every session. This is why a
 `jobname` that is the name of the control directory is refused, and the configuration then needs a name. Once a
 study has generated experiments, experiment-generator has replaced the `jobname` of the clone with the name of the

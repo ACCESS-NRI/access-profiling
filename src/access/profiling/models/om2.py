@@ -234,20 +234,25 @@ class OM2Configuration(SubmodelsConfiguration):
             OM2Configuration: The configuration.
 
         Raises:
-            ValueError: If the control is not an ACCESS-OM2 one, or if its `ice/cice_in.nml` is missing, has no
-                `domain_nml` group, states no distribution type or processor shape, or states one extent of the grid
-                or of the blocks but not the other.
+            ValueError: If the control is not an ACCESS-OM2 one, if it does not declare the submodels `atmosphere`
+                (`yatm`), `ocean` (`mom`) and `ice` (`cice5`) in that order, or if its `ice/cice_in.nml` is missing,
+                has no `domain_nml` group, states no distribution type or processor shape, or states one extent of
+                the grid or of the blocks but not the other.
         """
-        types = sorted(submodel.model for submodel in read_submodels(directory))
+        submodels = read_submodels(directory)
+        types = sorted(submodel.model for submodel in submodels)
         if types != ["cice5", "mom", "yatm"]:
             raise ValueError(
                 f"The control at {directory} declares submodels of types {types}, where ACCESS-OM2 runs yatm, mom "
                 "and cice5."
             )
         if not CICEPartitioning.states_grid(directory, "ice/cice_in.nml"):
-            return cls(name=control_name(directory, name), ocean=None, sea_ice=None, sea_ice_executable=None)
-        sea_ice = CICEPartitioning.from_control(directory, "ice/cice_in.nml")
-        return cls(name=control_name(directory, name), ocean=Domain(shape=sea_ice.grid), sea_ice=sea_ice)
+            configuration = cls(name=control_name(directory, name), ocean=None, sea_ice=None, sea_ice_executable=None)
+        else:
+            sea_ice = CICEPartitioning.from_control(directory, "ice/cice_in.nml")
+            configuration = cls(name=control_name(directory, name), ocean=Domain(shape=sea_ice.grid), sea_ice=sea_ice)
+        configuration._refuse_other_submodels(directory, submodels)
+        return configuration
 
 
 OM2_1DEG: OM2Configuration = OM2Configuration(name="1deg", ocean=OM2_1DEG_GRID, sea_ice=OM2_1DEG_CICE5)
