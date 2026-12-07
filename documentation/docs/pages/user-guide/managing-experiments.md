@@ -25,12 +25,15 @@ checks how each run went:
 manager.status()
 ```
 
-This returns a table with one row for each experiment, under its name. The columns are its status, the number of
-CPUs its job occupied, the key of its layout, and one column for each of its labels. A value that is not known, such
-as the number of CPUs of a job that has not run, or a label the experiment does not have, shows as `<NA>` in a column
-of numbers and as an empty cell in a column of text. The numbers keep their type, so you can still sort and compare
-them. An experiment created from a [configuration choice](configuration-choices.md) without a layout has
-`keeps the layout of the control` as its layout. The status always refers to the latest run:
+This returns a table with one row for each experiment, under its name. The columns are its status, the number of CPUs
+its job occupied, the key of its layout, and one column for each of its labels. A label named as a column, such as
+`status`, is shown under `status (label)`, and a label named `status (label)` under `status (label) (label)`, so that no
+column replaces another. A label that an older record names `ncpus` or `experiment` is read as `ncpus (label)` or
+`experiment (label)`, as the [troubleshooting table](#troubleshooting) says, and is shown under that name. A value that
+is not known, such as the number of CPUs of a job that has not run, or a label the experiment does not have, shows as
+`<NA>` in a column of numbers and as an empty cell in a column of text. The numbers keep their type, so you can still
+sort and compare them. An experiment created from a [configuration choice](configuration-choices.md) without a layout
+has `keeps the layout of the control` as its layout. The status always refers to the latest run:
 
 | Status | Meaning |
 |---|---|
@@ -212,7 +215,9 @@ experiment from its archive. Note that the directory of the experiment is not de
 The archive starts with the record of the experiment, now with its number of CPUs, so the manager reads both
 without extracting the archive. If the number of CPUs cannot be read, the record leaves it `null`, with a warning,
 and the experiment is archived all the same. The study file is copied into the archive directory as well. This
-means that the history of a study is still there once its working directory is gone.
+means that the history of a study is still there once its working directory is gone. It is also why the archive
+directory has to be another directory than the working directory: `archive_experiments` refuses to archive anything
+otherwise.
 
 An archive is written whole, to a temporary file that takes the name of the archive only once it is complete. If
 archiving stops part way, no archive is left, and you can simply archive the experiment again. You can also call
@@ -225,8 +230,16 @@ You can choose what goes into the archive. `exclude_dirs` and `exclude_files` le
 inside the experiment that match the given patterns. `follow_symlinks` decides what happens with symlinks. A
 symlink that points to something inside the experiment is always kept as a symlink, so its target is only archived
 once. A symlink that points to something outside the experiment is replaced by its target when symlinks are
-followed. Otherwise it is left out, with an INFO message, because the archive could not be extracted with it. Each
-manager has its own defaults, which you can find on its page: [Payu](../access/payu.md#archiving) and
+followed. Otherwise it is left out, with an INFO message, because the archive could not be extracted with it.
+Archiving also leaves out, with an INFO message, what it could not keep or extract:
+
+- a symlink whose target does not exist
+- a symlink that points to a directory holding it, or holding a symlink followed on the way to it, since it would be
+  followed for ever. Only the parts of that directory that the archive reaches another way are archived.
+- anything that is not a file, a directory or a symlink, such as a named pipe
+
+The archive still holds the directory of the experiment when every file in it is left out. Each manager has its own
+defaults, which you can find on its page: [Payu](../access/payu.md#archiving) and
 [Cylc Rose suites](../access/cylc-rose-suites.md#archiving).
 
 ## Deleting experiments
@@ -292,6 +305,7 @@ and what they mean:
 | `Experiment '<name>' was given a layout that is not a layout of '<application>', ...` | The manager was created with another application than the one its experiments were generated with, and the study file does not say so, for example because it is missing. Printing the manager shows `Layout: not a layout of <application>` for them. Create the manager with their application, or give it directories of its own. |
 | `The record '<file>' states the format version <N>, and this version of access-profiling reads version <M>. ...` | A record or the study file was written in a format that the installed version of the package does not read. Update the package if a later version of it wrote the file. |
 | `The record '<file>' cannot be read, since ...` | A record or the study file is damaged, or was not written by the package. Restore the file. Without its record, an experiment is no longer known to the manager, so it has to be added or generated again. Do not remove the study file: the highest number it records is what keeps the numbers of deleted experiments from being given again. |
+| `The archive directory '<archive_dir>' is the working directory '<work_dir>'. ...` | The manager was created with one directory as both. Nothing is archived. Create the manager with an archive directory of its own. |
 | `Skipping the archive '<file>', which cannot be read: ...` | An archive is damaged, for example because an archiving with an earlier version of the package stopped part way. Archive the experiment again with `overwrite=True`, or remove the file. |
 | `The number of CPUs of experiment '<name>' could not be read (...), ...` | The experiment was archived without its number of CPUs. The manager reads it from the archive when the experiment is parsed. |
 | `The number of CPUs of experiment '<name>' is not known: ...` | The number of CPUs could not be read when the experiment was parsed, for the reason given. A selection or a plot that needs it raises this, and the others work. |

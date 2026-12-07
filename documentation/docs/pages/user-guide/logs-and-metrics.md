@@ -65,7 +65,8 @@ A larger number of model years per day is better, unlike every other metric. A m
 ## Things to watch for
 
 - When a log names two regions the same way, the second is renamed with a `_2` suffix, the third with `_3`, and so
-  on.
+  on. A suffix that would give a region the name of another one is passed over, so `A`, `A`, `A_2` become `A`,
+  `A_3`, `A_2`.
 - If a log cannot be read, `parse_profiling_data` stops with an error. The exception is an optional log, which is
   skipped. If a Payu run did not write an optional log, the log is simply left out. The task log of a Rose suite that
   is missing is skipped with an INFO message, and so is an optional log that its parser refuses with a `ValueError`.

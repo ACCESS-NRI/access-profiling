@@ -278,6 +278,36 @@ def test_a_label_named_as_a_column_of_the_status_has_a_column_of_its_own():
     assert (status.loc["a", "status"], status.loc["a", "status (label)"]) == ("DONE", "baseline")
 
 
+def test_labels_named_as_a_column_and_as_its_label_keep_columns_of_their_own():
+    """A label `status (label)` is renamed as well, so that the label `status` does not take its column, and each
+    label is under the same column in every row, whatever labels the row has beside it."""
+    manager = MockProfilingManager([Path("/fake/work_dir/a"), Path("/fake/work_dir/b")])
+    manager.experiments["a"].labels = {
+        "status": "baseline",
+        "status (label)": "second",
+        "status (label) (label)": "third",
+    }
+    manager.experiments["b"].labels = {"status": "perturbed"}
+
+    status = manager.status()
+
+    assert status["status (label)"].to_dict() == {"a": "baseline", "b": "perturbed"}
+    assert status["status (label) (label)"].to_dict() == {"a": "second", "b": ""}
+    assert status["status (label) (label) (label)"].to_dict() == {"a": "third", "b": ""}
+
+
+def test_a_label_an_older_record_gives_a_reserved_key_keeps_its_column():
+    """`from_record` reads an older record's label `ncpus` as `ncpus (label)`, which no other label can take the column
+    of, so the table shows it under that name, as the warning says."""
+    manager = MockProfilingManager([Path("/fake/work_dir/a")])
+    manager.experiments["a"].labels = {"ncpus (label)": 8}
+
+    status = manager.status()
+
+    assert list(status.columns) == ["status", "ncpus", "layout", "ncpus (label)"]
+    assert status.loc["a", "ncpus (label)"] == 8
+
+
 def test_status_asks_the_engine_and_shows_the_labels():
     """A status does not outlive the session, so the table of them is read afresh, and says what the names do not."""
     manager = MockProfilingManager([Path("/fake/work_dir/a"), Path("/fake/work_dir/b")], ncpus=[4, 8])
@@ -319,6 +349,33 @@ def test_a_table_types_each_column_by_its_values():
     assert [table.loc["b", "stage"], table.loc["c", "grid"]] == ["", ""]
     assert list(table.sort_values("blocks", ascending=False).index) == ["c", "a", "b"]
     assert list(table.index[table["spin-up"] == True]) == ["a"]  # noqa: E712
+
+
+def test_an_integer_too_large_for_a_nullable_integer_is_kept_as_it_is():
+    """`Int64` cannot hold an integer of more than 64 bits, and `Float64` would round it, so its column is one of
+    objects, rather than the table raising. A row without a value holds `<NA>`, so that the column still sorts and
+    compares, where an empty string beside the numbers would raise."""
+    manager = MockProfilingManager([Path(f"/fake/work_dir/{name}") for name in "abc"])
+    manager.experiments["a"].labels = {"seed": 2**70}
+    manager.experiments["c"].labels = {"seed": 3}
+
+    status = manager.status()
+
+    assert status["seed"].dtype == object
+    assert status["seed"].tolist() == [2**70, pd.NA, 3]
+    assert list(status.sort_values("seed").index) == ["c", "a", "b"]
+    assert list(status.index[status["seed"] > 5]) == ["a"]
+
+
+def test_an_integer_float64_would_round_is_kept_as_it_is():
+    """`Float64` holds an integer of up to 53 bits exactly, so a larger one beside a float leaves the column one of
+    objects, which keeps both as they are."""
+    rows = [{"experiment": "a", "seed": 2**60 + 1}, {"experiment": "b", "seed": 1.5}, {"experiment": "c"}]
+
+    table = _frame(rows, []).set_index("experiment")
+
+    assert table["seed"].dtype == object
+    assert table["seed"].tolist() == [2**60 + 1, 1.5, pd.NA]
 
 
 def test_status_says_which_layout_an_experiment_keeps_where_it_knows(tmp_path):
@@ -613,6 +670,21 @@ def test_archive_experiments_says_what_became_of_every_experiment(tmp_path):
     assert (tmp_path / "archive" / "done.tar.gz").is_file()
     empty = MockProfilingManager([], work_dir=tmp_path / "empty", archive_dir=tmp_path / "empty-archive")
     assert list(empty.archive_experiments().columns) == ["outcome", "status", "ncpus", "layout"]
+
+
+def test_an_archive_directory_that_is_the_working_directory_is_refused_before_anything_is_archived(tmp_path):
+    """The study file is copied into the archive directory, which cannot be done onto itself, so archiving would
+    otherwise stop with every experiment archived and a shutil.SameFileError. A link to it is the same directory."""
+    manager = added(tmp_path)
+    (tmp_path / "link").symlink_to(manager.work_dir)
+    manager = MockProfilingManager([], work_dir=manager.work_dir, archive_dir=tmp_path / "link")
+    manager._mock_ncpus = {"release": 4}
+
+    with pytest.raises(ValueError, match="The archive directory .* is the working directory .* must be different"):
+        manager.archive_experiments()
+
+    assert manager.experiments["release"].status == ProfilingExperimentStatus.DONE
+    assert not list(manager.work_dir.glob("*.tar.gz"))
 
 
 @pytest.mark.parametrize("call", ["run", "archive"])

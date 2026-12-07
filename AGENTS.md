@@ -427,11 +427,16 @@ guide with the change.
   `retry_failed`, and skips the rest for the reason `_not_submitted` gives. `_not_submitted` refuses a status it does
   not know, as `archive_experiments` and `_ready_to_archive` do, so that a new one is never submitted by default. A
   label named as a column of a table, such as `status` or `outcome`, is shown as `"<key> (label)"` (`_with_labels`), in
-  the plan's table too. **These tables and the plan's hold no NaN and no None**: `_frame` gives a column of numbers or
-  booleans the nullable type of pandas (`Int64`, `Float64`, `boolean`), whose missing value `<NA>` sorts and compares,
-  as `ncpus` and a plan's `cores` always are, and leaves a cell of text empty. NaN would turn the integers of a column
-  into floats, and an empty string beside numbers would make the column one of objects, which raises when sorted or
-  compared. The layout of an experiment planned or generated without one is `_CONTROL_LAYOUT`, and that of one added by
+  the plan's table too, and so is a label named so already, such as `status (label)`, so that no label takes another's
+  column. A label of a reserved key, such as `ncpus (label)`, which `from_record` gives an older record's label, keeps
+  its name. Whether a label is renamed depends on its key alone, so that it has one column in every row. **These tables
+  and the plan's hold no NaN and no None**: `_frame` gives a column of numbers or booleans the nullable type of pandas
+  (`Int64`, `Float64`, `boolean`), whose missing value `<NA>` sorts and compares, as `ncpus` and a plan's `cores` always
+  are, and leaves a cell of text empty. NaN would turn the integers of a column into floats, and an empty string beside
+  numbers would make the column one of objects, which raises when sorted or compared. The exception is a column with an
+  integer of more than 64 bits, which `Int64` cannot hold, or of more than 53 bits beside a float, which `Float64` would
+  round: it is one of objects, which keeps the numbers exact, with `<NA>` where a row has no value.
+  The layout of an experiment planned or generated without one is `_CONTROL_LAYOUT`, and that of one added by
   hand, which is not known, is empty. `status()` asks the engine first. How a run is submitted is an argument of the
   call that submits it, never an attribute set in another cell: Payu's `nruns` and `startfrom_restart` are
   `run_experiments`'.
@@ -445,9 +450,14 @@ guide with the change.
 - **An archive holds only what can be extracted again**, since `directory()` extracts it with `filter="data"`,
   which refuses absolute links and links leading out of the archive. A symlink to inside the experiment is kept, as
   a relative link; one to outside it is followed with `follow_symlinks=True`, and otherwise left out and logged at
-  INFO. `exclude_dirs` and `exclude_files` are matched against the paths in the archive, never the absolute ones.
-  Where the number of CPUs cannot be read when archiving, the archive's record leaves it null, with a warning,
-  rather than stopping the other experiments being archived.
+  INFO. So are a link to nothing, a link whose target holds it or a link followed on the way to it, which would be
+  followed for ever, and anything that is not a regular file, a directory or a link, such as a named pipe, which the
+  filter refuses (`experiment_directory_walker`). The archive holds `experiment/` and `runs/` themselves, so that it
+  extracts as an experiment even where every file is left out. `exclude_dirs` and `exclude_files` are matched against
+  the paths in the archive, never the absolute ones. Where the number of CPUs cannot be read when archiving, the
+  archive's record leaves it null, with a warning, rather than stopping the other experiments being archived.
+  `archive_experiments` refuses an `archive_dir` that is the `work_dir`, before archiving anything, since it copies
+  the study file into the archive directory.
 
 ### Core counts
 

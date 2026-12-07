@@ -86,6 +86,18 @@ def test_profiling_log_duplicate_regions():
     assert mock_parser.parse.return_value["region"] == ["Region 1", "Region 1", "Region 2", "Region 1"]
 
 
+def test_profiling_log_duplicate_regions_pass_over_a_name_the_log_has():
+    """A suffix that would give a region the name of another one, in the log or given earlier, is passed over."""
+
+    mock_parser = mock.Mock(spec=ProfilingParser)
+    mock_parser.metrics = [tavg]
+    mock_parser.parse.return_value = {"region": ["A", "A", "A_2", "A", "A_3"], tavg: [1.0, 2.0, 3.0, 4.0, 5.0]}
+
+    dataset = ProfilingLog(filepath=mock.MagicMock(), parser=mock_parser).parse()
+
+    assert list(dataset["region"].values) == ["A", "A_4", "A_2", "A_5", "A_3"]
+
+
 def test_profiling_log_hierarchical():
     """Test ProfilingLog.parse() with hierarchical (nested dict) parser output."""
     mock_parser = mock.Mock(spec=ProfilingParser)
@@ -495,7 +507,8 @@ def test_profiling_experiment_archive(mock_open, mock_replace, tmp_path, setup_e
     assert exp.status == ProfilingExperimentStatus.ARCHIVED  # Status should be updated to ARCHIVED
     mock_open.assert_called_with(Path(f"/fake/.archive.tar.gz.{os.getpid()}.tmp"), "w:gz")  # Check tarfile opening
     mock_replace.assert_called_once_with(Path("/fake/archive").with_suffix(".tar.gz"))
-    assert mock_tarfile.add.call_count == len(files), "All files should be added to the archive."
+    assert mock_tarfile.add.call_count == len(files) + 1, "All files, and the directory, should be added."
+    mock_tarfile.add.assert_any_call(tmp_path / "exp1", arcname=Path("experiment"), recursive=False)
     for file in files:
         if "exp1" in file.parts:
             arcname = Path("experiment") / file.relative_to(Path("exp1"))
@@ -529,7 +542,8 @@ def test_profiling_experiment_archive_follow_symlinks(mock_open, mock_replace, t
     assert exp.status == ProfilingExperimentStatus.ARCHIVED  # Status should be updated to ARCHIVED
     mock_open.assert_called_with(Path(f"/fake/.archive.tar.gz.{os.getpid()}.tmp"), "w:gz")  # Check tarfile opening
     mock_replace.assert_called_once_with(Path("/fake/archive").with_suffix(".tar.gz"))
-    assert mock_tarfile.add.call_count == len(files), "All files should be added to the archive."
+    assert mock_tarfile.add.call_count == len(files) + 1, "All files, and the directory, should be added."
+    mock_tarfile.add.assert_any_call(tmp_path / "exp1", arcname=Path("experiment"), recursive=False)
     for file in files:
         if "exp1" in file.parts:
             arcname = Path("experiment") / file.relative_to(Path("exp1"))
@@ -573,8 +587,8 @@ def test_profiling_experiment_archive_with_filters(mock_open, mock_replace, tmp_
     # Check calls
     mock_open.assert_called_with(Path(f"/fake/.archive.tar.gz.{os.getpid()}.tmp"), "w:gz")  # Check tarfile opening
     mock_replace.assert_called_once_with(Path("/fake/archive").with_suffix(".tar.gz"))
-    assert mock_tarfile.add.call_count == len(files_to_archive), (
-        "Only non-excluded files should be added to the archive."
+    assert mock_tarfile.add.call_count == len(files_to_archive) + 1, (
+        "Only non-excluded files, and the directory, should be added to the archive."
     )
     for file in files_to_archive:
         if "exp1" in file.parts:
@@ -614,7 +628,9 @@ def test_profiling_experiment_archive_with_run_path(mock_open, mock_replace, tmp
     exp.archive(Path("/fake/archive"))
 
     # path and run_path files should both be added under their respective prefixes
-    assert mock_tarfile.add.call_count == 3
+    assert mock_tarfile.add.call_count == 5
+    mock_tarfile.add.assert_any_call(exp_dir, arcname=Path("experiment"), recursive=False)
+    mock_tarfile.add.assert_any_call(run_dir, arcname=Path("runs"), recursive=False)
     mock_tarfile.add.assert_any_call(exp_file, arcname=Path("experiment/config.yaml"))
     mock_tarfile.add.assert_any_call(run_file1, arcname=Path("runs/output.log"))
     mock_tarfile.add.assert_any_call(run_file2, arcname=Path("runs/timing.txt"))
@@ -786,6 +802,100 @@ class TestWhatIsLeftOut:
         with experiment.directory() as (_, run_path):
             assert run_path is not None
             assert self.archived(run_path) == [Path("log/db")]
+
+    def test_a_dangling_link_followed_is_left_out(self, tmp_path, caplog):
+        """Its target was moved away, which stops nothing else being archived."""
+        exp = tmp_path / "exp1"
+        exp.mkdir()
+        (exp / "timings.txt").write_text("timings")
+        (exp / "input.nc").symlink_to(tmp_path / "inputs" / "gone.nc")
+        experiment = self.done(exp)
+
+        with caplog.at_level(logging.INFO, logger="access.profiling.experiment"):
+            experiment.archive(tmp_path / "archived", follow_symlinks=True)
+
+        with experiment.directory() as (path, _):
+            assert self.archived(path) == [Path("timings.txt")]
+        assert f"it links to {tmp_path / 'inputs' / 'gone.nc'}, which does not exist" in caplog.text
+
+    def test_a_link_followed_for_ever_is_left_out(self, tmp_path, caplog):
+        """Payu's laboratory may hold a link to its own directory, which is left out, since following it would never
+        end. So is a cycle through two links, each of which on its own leads elsewhere."""
+        exp = tmp_path / "exp1"
+        exp.mkdir()
+        lab = tmp_path / "lab"
+        (lab / "output000").mkdir(parents=True)
+        (lab / "output000" / "log").write_text("log")
+        (lab / "latest").symlink_to(lab)
+        (lab / "output000" / "up").symlink_to(tmp_path / "other")
+        (tmp_path / "other").mkdir()
+        (tmp_path / "other" / "back").symlink_to(lab)
+        (exp / "archive").symlink_to(lab)
+        experiment = self.done(exp)
+
+        with caplog.at_level(logging.INFO, logger="access.profiling.experiment"):
+            experiment.archive(tmp_path / "archived", follow_symlinks=True)
+
+        with experiment.directory() as (path, _):
+            assert self.archived(path) == [Path("archive/output000/log")]
+        for link in (lab / "latest", tmp_path / "other" / "back"):
+            assert f"Leaving {link} out of the archive: it links to {lab}, which holds it" in caplog.text
+
+    def test_a_cycle_back_above_a_subdirectory_is_left_out(self, tmp_path, caplog):
+        """The links followed on the way are kept as the walk goes down into a directory, not only at each link."""
+        exp = tmp_path / "w" / "exp1"
+        exp.mkdir(parents=True)
+        (tmp_path / "x" / "sub").mkdir(parents=True)
+        (tmp_path / "x" / "sub" / "log").write_text("log")
+        (tmp_path / "y").mkdir()
+        (exp / "x").symlink_to(tmp_path / "x")
+        (tmp_path / "x" / "sub" / "y").symlink_to(tmp_path / "y")
+        (tmp_path / "y" / "w").symlink_to(tmp_path / "w")
+        experiment = self.done(exp)
+
+        with caplog.at_level(logging.INFO, logger="access.profiling.experiment"):
+            experiment.archive(tmp_path / "archived", follow_symlinks=True)
+
+        with experiment.directory() as (path, _):
+            assert self.archived(path) == [Path("x/sub/log")]
+        assert f"Leaving {tmp_path / 'y' / 'w'} out of the archive" in caplog.text
+
+    @pytest.mark.parametrize("follow_symlinks", [True, False])
+    def test_what_is_not_a_regular_file_is_left_out(self, tmp_path, caplog, follow_symlinks):
+        """The data filter refuses to extract a named pipe, so archived it would stop the archive being read."""
+        exp = tmp_path / "exp1"
+        exp.mkdir()
+        (exp / "timings.txt").write_text("timings")
+        os.mkfifo(exp / "pipe")
+        os.mkfifo(tmp_path / "outside")
+        (exp / "outside").symlink_to(tmp_path / "outside")
+        experiment = self.done(exp)
+
+        with caplog.at_level(logging.INFO, logger="access.profiling.experiment"):
+            experiment.archive(tmp_path / "archived", follow_symlinks=follow_symlinks)
+
+        with experiment.directory() as (path, _):
+            assert self.archived(path) == [Path("timings.txt")]
+        assert f"Leaving {exp / 'pipe'} out of the archive: it is not a regular file" in caplog.text
+        if follow_symlinks:
+            assert f"it links to {tmp_path / 'outside'}, which is not a regular file" in caplog.text
+
+    def test_an_experiment_whose_files_are_all_left_out_is_still_a_directory(self, tmp_path):
+        """The archive holds the directories themselves, so that it extracts as an experiment and its runs."""
+        exp = tmp_path / "exp1"
+        (exp / "data").mkdir(parents=True)
+        (exp / "data" / "out.nc").write_text("output")
+        runs = tmp_path / "runs"
+        runs.mkdir()
+        (runs / "restart.nc").write_text("restart")
+        experiment = self.done(exp, run_path=runs)
+
+        experiment.archive(tmp_path / "archived", exclude_files=["*.nc"])
+
+        with experiment.directory() as (path, run_path):
+            assert path.is_dir()
+            assert run_path is not None
+            assert self.archived(path) == self.archived(run_path) == []
 
     def test_the_patterns_are_matched_in_the_archive(self, tmp_path):
         """A directory above the experiment named like an excluded one excludes nothing, and a link to a directory,
