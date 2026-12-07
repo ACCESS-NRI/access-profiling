@@ -122,8 +122,9 @@ class CICEPartitioning:
             in this range, whatever the distribution, and the rank counts no block size can give so many
             blocks are refused. None (the default) leaves the blocks per rank to the other modes. Meant for
             CICE6, which works out max_blocks itself: that is what lets it be written as -1.
-        nghost (int): The ghost cells around each block, which is the floor on how thin a block may get.
-            Defaults to 1, which is what both CICE5 and CICE6 use in ACCESS.
+        nghost (int): The ghost cells around each block, which is the floor on how thin a block may get. At least
+            1, since CICE exchanges each block's halo through them. Defaults to 1, which is what both CICE5 and CICE6
+            use in ACCESS.
         writes_nprocs (bool): Whether `nprocs` is written into the namelist alongside the rest. Defaults to
             False, which leaves CICE to take its rank count from the communicator it is given.
         grid_is_runtime (bool): Whether the grid extents are namelist entries rather than compile-time
@@ -134,7 +135,7 @@ class CICEPartitioning:
 
     Raises:
         ValueError: If the grid is not two-dimensional and positive, if a pinned block shape does not fit
-            inside it, if the ghost width is negative, or if a range of blocks per rank is not one or comes with
+            inside it, if the ghost width is less than 1, or if a range of blocks per rank is not one or comes with
             a pinned block size.
     """
 
@@ -154,8 +155,11 @@ class CICEPartitioning:
             raise ValueError(
                 f"CICEPartitioning.grid must be two positive extents, nx_global and ny_global. Got {self.grid}."
             )
-        if self.nghost < 0:
-            raise ValueError(f"CICEPartitioning.nghost must not be negative. Got {self.nghost}.")
+        if self.nghost < 1:
+            raise ValueError(
+                f"CICEPartitioning.nghost must be at least 1: CICE surrounds every block with ghost cells, to exchange "
+                f"its halo with the blocks next to it. Got {self.nghost}."
+            )
         if self.block_shape is not None:
             if len(self.block_shape) != 2 or any(extent <= 0 for extent in self.block_shape):
                 raise ValueError(f"CICEPartitioning.block_shape must be two positive extents. Got {self.block_shape}.")
@@ -614,12 +618,11 @@ def _choose_blocks(partitioning: CICEPartitioning, n_ranks: int) -> CICEBlocks |
     assert partitioning.blocks_per_rank_range is not None
     fewest, most = partitioning.blocks_per_rank_range
     nx, ny = partitioning.grid
-    min_size = max(1, partitioning.nghost)
     forms_grid = partitioning.distribution_type in _CARTESIAN_DISTRIBUTIONS
 
     best: tuple[tuple[int, float, float, int], CICEBlocks] | None = None
-    x_sizes = _block_sizes(nx, min_size)
-    y_sizes = _block_sizes(ny, min_size)
+    x_sizes = _block_sizes(nx, partitioning.nghost)
+    y_sizes = _block_sizes(ny, partitioning.nghost)
     for n_blocks_x, size_x in x_sizes.items():
         for n_blocks_y, size_y in y_sizes.items():
             n_blocks = n_blocks_x * n_blocks_y

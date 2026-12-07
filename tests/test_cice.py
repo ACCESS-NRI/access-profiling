@@ -210,7 +210,8 @@ class TestWhatIsRefused:
         [
             ({"grid": (360,)}, "two positive extents"),
             ({"grid": (360, 0)}, "two positive extents"),
-            ({"grid": GRID, "nghost": -1}, "must not be negative"),
+            ({"grid": GRID, "nghost": -1}, "nghost must be at least 1"),
+            ({"grid": GRID, "nghost": 0}, "nghost must be at least 1"),
             ({"grid": GRID, "block_shape": (30,)}, "two positive extents"),
             ({"grid": GRID, "block_shape": (400, 300)}, "does not fit inside the grid"),
         ],
