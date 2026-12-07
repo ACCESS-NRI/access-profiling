@@ -18,7 +18,9 @@ and a reduction, or `split_runs`, new results with datasets of their own, deep c
 called on as they were. A notebook can therefore keep the runs of a study, their best run and their mean side by side,
 and a cell gives the same answer whichever cells ran before it. The datasets in `data` are the results' own, and the
 results a selection returns share them, so a dataset to be changed is copied first, with `ds.copy(deep=True)`: a
-shallow copy shares its values with the results, and an edit in place, such as `/=`, would change them.
+shallow copy shares its values with the results, and an edit in place, such as `/=`, would change them. A label or an
+attribute of an experiment that is a list or a mapping is the results' own in the same way, and is copied first with
+`copy.deepcopy`.
 
 A `run` dimension appears only where more than one run produced a log, and the selections, tables and plots refuse
 it until `select_best_run` or `aggregate_runs` has removed it. The two answer different questions: the first keeps,
@@ -35,6 +37,7 @@ from numbers import Real
 from types import MappingProxyType
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import xarray as xr
 from access.config import ComponentLayout
@@ -174,7 +177,8 @@ def _value_key(value: Hashable) -> Hashable:
     A value is compared as Python compares it, but for a boolean, which is never equal to a number. Labels are
     written by hand and read back from JSON, so one setting can come back as 900 in one experiment and 900.0 in
     another, and the two are one value. True and 1 are equal in Python too, but a flag and a count are not one
-    setting.
+    setting. A boolean of numpy is a boolean too, and a tuple, such as a process grid, is compared item by item, so
+    that a boolean inside it is never equal to a number either.
 
     Args:
         value (Hashable): A value of a coordinate.
@@ -182,7 +186,9 @@ def _value_key(value: Hashable) -> Hashable:
     Returns:
         Hashable: What the value is compared by: equal for 900 and 900.0, different for True and 1.
     """
-    return (isinstance(value, bool), value)
+    if isinstance(value, tuple):
+        return tuple(_value_key(item) for item in value)
+    return (isinstance(value, bool | np.bool_), value)
 
 
 def _refuse_values_besides_regions(metric: ProfilingMetric, dims: Iterable[Hashable], holder: str) -> None:
@@ -238,7 +244,8 @@ class ParsedExperiment:
 
     The data, the labels and the attributes are copied into read-only mappings, so that the results they are part of
     do not change under a caller who goes on editing what they passed. The labels and the attributes are copied
-    whole, since a value of either can be a list.
+    whole, since a value of either can be a list. Such a value is the results' own, as a dataset is, and the results
+    a selection returns share it, so it is copied before it is changed.
 
     Args:
         data (Mapping[str, xr.Dataset]): The parsed profiling data, keyed by the name of the log. A dataset has a
@@ -483,7 +490,8 @@ class ProfilingResults:
             regions (Sequence[Region]): Regions to select, which `_region_list` checked.
             exp_names (list[str]): Experiments to select them for.
             metric (ProfilingMetric | None): The one metric the reader needs, which every log of the regions must
-                have and which is all that is kept. None keeps the metrics every log of the regions has.
+                have and which is all that is kept, in its own units. None keeps the metrics every log of the regions
+                has, in the units they have.
 
         Returns:
             dict[str, xr.Dataset]: The selected data, keyed by experiment name, its region coordinate being the label
@@ -529,7 +537,12 @@ class ProfilingResults:
                     f"The logs {list(metrics)} of experiment '{exp_name}' have no metric in common, so their regions "
                     f"cannot be read together. Their metrics are {metrics}."
                 )
-            selected[exp_name] = xr.concat([part[kept] for part in parts], dim="region", join="outer")
+            data = xr.concat([part[kept] for part in parts], dim="region", join="outer")
+            # Every reader of one metric reads its magnitudes as in the metric's units, as a ranking compares them and
+            # a table names those units, so data made in others, such as minutes, is converted.
+            if metric is not None and data[metric].pint.units is not None:
+                data = data.pint.to({metric: metric.units})
+            selected[exp_name] = data
         return selected
 
     def regions(self, log: str | None = None) -> pd.DataFrame:
@@ -603,7 +616,7 @@ class ProfilingResults:
             )
         exp_names = self._names(refuse_runs=False)
         if coordinate == "experiment":
-            self._refuse_names_not_held(values)
+            self._refuse_names_not_held(values, " Give each name as a value of its own, not a list of them.")
         if isinstance(coordinate, str) and coordinate not in BUILT_IN_COORDINATES:
             labelled = [exp_name for exp_name in exp_names if coordinate in self.experiments[exp_name].labels]
             if not labelled:
@@ -617,11 +630,12 @@ class ProfilingResults:
             exp_name for exp_name in exp_names if _value_key(self._coordinate_value(exp_name, coordinate)) in keys
         )
 
-    def _refuse_names_not_held(self, names: Sequence[Hashable]) -> None:
+    def _refuse_names_not_held(self, names: Sequence[Hashable], advice: str = "") -> None:
         """Refuses the names of experiments these results do not hold, saying why for those that were not parsed.
 
         Args:
             names (Sequence[Hashable]): The names asked for.
+            advice (str): What the caller advises where one of the names is not a string, which it adds to the error.
 
         Raises:
             ValueError: If one of the names is not that of an experiment these results hold.
@@ -633,11 +647,8 @@ class ProfilingResults:
                 for name in missing
                 if isinstance(name, str) and name in self.skipped
             )
-            advice = (
-                " Give each name as a value of its own, not a list of them."
-                if any(not isinstance(name, str) for name in missing)
-                else ""
-            )
+            if all(isinstance(name, str) for name in missing):
+                advice = ""
             raise ValueError(
                 f"These results hold no experiment named {missing}.{why} They hold {list(self.experiments)}.{advice}"
             )
@@ -666,7 +677,8 @@ class ProfilingResults:
         are one group, and experiments labelled True and 1 are two.
 
         If two experiments of the same group have exactly the same value, the first one is kept and a warning is
-        logged.
+        logged. The first one is kept with a warning too where none of the experiments of a group has a value for
+        the region (NaN), since they cannot be ranked.
 
         Args:
             by (Region): The region the experiments are ranked by. One that covers the whole run gives the layouts
@@ -694,11 +706,17 @@ class ProfilingResults:
         sign = -1 if metric.larger_is_better else 1
 
         best: dict[tuple, tuple[str, float]] = {}
+        groups: dict[tuple, list[str]] = {}
+        wheres: dict[tuple, str] = {}
         for exp_name, ds in ranking.items():
             _refuse_values_besides_regions(metric, ds[metric].dims, "a ranking has places")
             value = float(ds[metric].isel(region=0).pint.dequantify().values)
             values = [self._coordinate_value(exp_name, coordinate) for coordinate in coordinates]
             key = tuple(_value_key(item) for item in values)
+            groups.setdefault(key, []).append(exp_name)
+            wheres[key] = ", ".join(
+                f"'{_coordinate_name(coordinate)}' {item}" for coordinate, item in zip(coordinates, values, strict=True)
+            )
             incumbent = best.get(key)
             # A NaN, which a region missing from the run select_best_run kept gives, ranks after every number, as
             # plot_metric passes over it.
@@ -709,13 +727,17 @@ class ProfilingResults:
             ):
                 best[key] = (exp_name, value)
             elif value == incumbent[1]:
-                where = ", ".join(
-                    f"'{_coordinate_name(coordinate)}' {item}"
-                    for coordinate, item in zip(coordinates, values, strict=True)
-                )
                 logger.warning(
                     f"Experiments '{incumbent[0]}' and '{exp_name}' have the same {metric} ({value} "
-                    f"{metric.units}) for region '{by.name}' of log '{by.log}' at {where}. Keeping '{incumbent[0]}'."
+                    f"{metric.units}) for region '{by.name}' of log '{by.log}' at {wheres[key]}. Keeping "
+                    f"'{incumbent[0]}'."
+                )
+        # Two NaNs are never equal, so a group none of which has a value is told apart from a tie only here.
+        for key, (exp_name, value) in best.items():
+            if math.isnan(value) and len(groups[key]) > 1:
+                logger.warning(
+                    f"None of the experiments {groups[key]} has a value of {metric} for region '{by.name}' of log "
+                    f"'{by.log}' at {wheres[key]}, so they cannot be ranked. Keeping '{exp_name}'."
                 )
 
         return self._only(name for name, _ in best.values())
@@ -748,9 +770,10 @@ class ProfilingResults:
         Raises:
             TypeError: If `by` is not one Region.
             ValueError: If these results hold no experiments, if one of them has no data for the log, if one whose
-                log ran several times has no data for the region or the metric, or if one whose log ran once has
-                other logs that ran several times.
-            KeyError: If the chosen run is missing from one of the logs of that experiment.
+                log ran several times has no data for the region or the metric, has no value for the region in any
+                run, or has more than one value of the metric for each run, as data for each PE has, if one whose
+                log ran once has other logs that ran several times, or if the run chosen did not write another log
+                that ran several times.
         """
         _refuse_regions_to_rank_by(by)
         exp_names = self._names(refuse_runs=False)
@@ -776,9 +799,26 @@ class ProfilingResults:
             if exp_name not in ranking:
                 data[exp_name] = {name: ds.copy(deep=True) for name, ds in logs.items()}
                 continue
+            _refuse_values_besides_regions(
+                metric, set(ranking[exp_name][metric].dims) - {"run"}, "a ranking has places"
+            )
             values = ranking[exp_name][metric].isel(region=0).pint.dequantify()
+            if values.isnull().all():
+                raise ValueError(
+                    f"The region '{by.name}' of log '{by.log}' has no value of {metric} in any run of experiment "
+                    f"'{exp_name}', so its runs cannot be ranked by it. Rank them by a region every run has."
+                )
             best = values.argmax("run") if metric.larger_is_better else values.argmin("run")
             run = int(values.run.values[int(best)])
+            # The run chosen is kept in every log that ran several times, so each of them must have it.
+            without = [name for name, ds in logs.items() if "run" in ds.dims and run not in ds["run"].values]
+            if without:
+                raise ValueError(
+                    f"Run {run} of experiment '{exp_name}' is its best by the region '{by.name}' of log '{by.log}', "
+                    f"but it did not write its logs {without}, which other runs wrote, so no run that took place "
+                    "could be kept in every log. Rank the runs by a region of one of those logs, or reduce them "
+                    "with aggregate_runs() or split_runs()."
+                )
             logger.info(f"Keeping run {run} of experiment '{exp_name}'.")
             # A log without runs may be of another run than the one chosen, so it is left out.
             data[exp_name] = {
@@ -940,6 +980,9 @@ class ProfilingResults:
         Python finds equal, such as 900 and 900.0, are one curve, but True and 1 are two. The speedup and the
         efficiency of a curve are relative to the smallest number of CPUs of its own experiments.
 
+        A point where a region has no value (NaN), or a time of zero, has no speedup, so it is left out of the curves
+        and shown in the table. A region with either at the smallest number of CPUs of its curve is refused.
+
         The figure holds the speedup, the efficiency, and a table of the metric beneath them, and is shown by
         nothing here: a notebook shows it at the end of the cell.
 
@@ -959,8 +1002,9 @@ class ProfilingResults:
                 metric of a region, if two regions have the same label, if the profiling data still has a 'run'
                 dimension, if the metric has more than one value for each region, if an experiment has no such label
                 as `series` or the label is a list or a mapping, if an experiment's layout cannot be told or does not
-                have the quantity, if two values of `series` are shown alike, or if several of the experiments of one
-                series use the same number of CPUs.
+                have the quantity, if two values of `series` are shown alike, if several of the experiments of one
+                series use the same number of CPUs, or if a region has no value, or a time of zero, at the smallest
+                number of CPUs of its curve.
         """
         listed = _region_list(regions)
         exp_names = self._names()
@@ -1076,7 +1120,7 @@ class ProfilingResults:
     def gather(
         self,
         regions: "Region | Sequence[Region]",
-        coords: Sequence[ExperimentCoordinate | str] = (),
+        coords: ExperimentCoordinate | str | Sequence[ExperimentCoordinate | str] = (),
         *,
         metric: ProfilingMetric | None = None,
     ) -> xr.Dataset:
@@ -1084,7 +1128,7 @@ class ProfilingResults:
 
         The experiments are put along a new `experiment` dimension, whose coordinate is their names. A name
         says nothing about its experiment, so what tells the experiments apart is added as further coordinates
-        along that dimension, one for each entry of `coords`. A string is the key of a label, and the coordinate
+        along that dimension, one for each coordinate of `coords`. A string is the key of a label, and the coordinate
         holds the label of each experiment, or one of the coordinates every experiment has: "ncpus", the CPUs its
         job occupied, and "experiment", its name, which the dataset has anyway. An `ExperimentCoordinate` is read
         from the layout of each experiment, and the coordinate has its name.
@@ -1099,10 +1143,11 @@ class ProfilingResults:
 
         Args:
             regions (Region | Sequence[Region]): Regions to collect. Their `component` is ignored.
-            coords (Sequence[ExperimentCoordinate | str]): What to tell the experiments apart by: keys of
-                labels, quantities of the layouts, "ncpus" and "experiment". Empty by default.
-            metric (ProfilingMetric | None): The one metric to keep, which every log of the regions must have. None
-                (the default) keeps the metrics every log of the regions has.
+            coords (ExperimentCoordinate | str | Sequence[ExperimentCoordinate | str]): What to tell the
+                experiments apart by: one coordinate or several, each the key of a label, a quantity of the layouts,
+                "ncpus" or "experiment". Empty by default.
+            metric (ProfilingMetric | None): The one metric to keep, which every log of the regions must have, in its
+                own units. None (the default) keeps the metrics every log of the regions has, in the units they have.
 
         Returns:
             xr.Dataset: The regions of every experiment, along `experiment` and `region`.
@@ -1115,7 +1160,9 @@ class ProfilingResults:
                 experiment has no such label or the label is a list or a mapping, or if an experiment's layout cannot
                 be told or does not have the quantity.
         """
-        return self._gather(_region_list(regions), coords, metric)
+        # One coordinate is one, as per= of select_best_experiments takes it: a string is not a sequence of keys.
+        listed = [coords] if isinstance(coords, str | ExperimentCoordinate) else list(coords)
+        return self._gather(_region_list(regions), listed, metric)
 
     def _gather(
         self,
@@ -1165,7 +1212,7 @@ class ProfilingResults:
         coordinates = {}
         for name, coordinate in added:
             values = [self._coordinate_value(exp_name, coordinate) for exp_name in exp_names]
-            as_objects = len({isinstance(value, bool) for value in values}) > 1
+            as_objects = len({isinstance(value, bool | np.bool_) for value in values}) > 1
             coordinates[name] = xr.Variable.concat(
                 [xr.Variable((), value).astype(object) if as_objects else xr.Variable((), value) for value in values],
                 dim="experiment",
@@ -1193,7 +1240,7 @@ class ProfilingResults:
         boolean and a number equal to it is refused.
 
         A table holds numbers rather than quantities, so the values are in the units of the metric, which the
-        table states in its `attrs`, under "units".
+        table states in its `attrs`, under "units". Data made in other units, such as minutes, is converted to them.
 
         Args:
             regions (Region | Sequence[Region]): Regions to tabulate. Their `component` is ignored.
@@ -1274,6 +1321,9 @@ class ProfilingResults:
         to, because the two are not the same: one log can hold several components' regions and one component can be
         spread over several logs. See Region.
 
+        A time of zero cannot be shown on the logarithmic axes, so it is left out of its curve. A region with no time
+        (NaN), or a time of zero, at the fewest cores of its component is refused, since its ideal starts there.
+
         The regions are plotted as their own lines rather than added together, since timers are usually inclusive
         - a region and the region it sits inside both count the same seconds, and adding them would count them
         twice.
@@ -1289,7 +1339,8 @@ class ProfilingResults:
         value for one region from one run and for another from another: each curve answers how fast its
         own region went on that many cores, and deciding a single winning run would mean picking a region
         to decide it by. The fastest is the smallest value of the metric, which is a time, since the ideal line of
-        the plot is that of a time.
+        the plot is that of a time. A time of zero is passed over, as no time is, so that it replaces no time
+        measured on the same cores.
 
         Args:
             regions (Region | Sequence[Region]): Regions to plot, and what to read each of them against.
@@ -1305,14 +1356,17 @@ class ProfilingResults:
         Raises:
             ValueError: If these results hold no experiments, if one has no data for the log, the region or the
                 metric of a region, if two regions have the same label, if the profiling data still has a 'run'
-                dimension, if an experiment's layout cannot be told or names no such component, or if the metric
-                is not a time.
+                dimension, if the metric has more than one value for each region, if an experiment's layout cannot be
+                told or names no such component, if the metric is not a time, or if a region has no time, or a time
+                of zero, at the fewest cores it was given.
         """
         listed = _region_list(regions)
         exp_names = self._names()
         # What was asked for is settled first, since a log or a region these results hold nothing for is a plainer
         # thing to be told than anything about cores.
         selected = self._region_data(listed, exp_names, metric)
+        for ds in selected.values():
+            _refuse_values_besides_regions(metric, ds[metric].dims, "a line has points")
 
         # Then where each of them goes: the cores of a region's component are its x axis, so the regions are put
         # together by component, in the order their components are first named.
@@ -1326,11 +1380,13 @@ class ProfilingResults:
             _note_shared_core_counts(component, cores)
 
             # Grouping by the cores is what reduces the experiments that share a count to the fastest of
-            # them, and it orders the result as it goes, so there is nothing left to sort.
+            # them, and it orders the result as it goes, so there is nothing left to sort. A time of zero is masked
+            # first, so that the minimum passes over it as over NaN, rather than replacing a time measured there.
             data = [
                 ds.sel(region=labels).expand_dims({"ncpus": [cores[exp_name]]}) for exp_name, ds in selected.items()
             ]
-            scaling_data.append(xr.concat(data, dim="ncpus", join="outer").groupby("ncpus").min())
+            stat = xr.concat(data, dim="ncpus", join="outer")
+            scaling_data.append(stat.where(stat[metric].pint.dequantify() != 0).groupby("ncpus").min())
 
         return plot_component_scaling(scaling_data, metric, xlabel=xlabel, ylabel=ylabel, ax=ax)
 
@@ -1365,9 +1421,9 @@ class ProfilingResults:
             label (ExperimentCoordinate | str | None): What to name the bars of each experiment by: the key of a
                 label, a quantity of the layout, or "ncpus". None (the default) names them after the experiment, or
                 as experiment_relabel_map says.
-            experiment_relabel_map (dict | None): Optional mapping to relabel experiments in the plot.
-                Experiments are named by the manager rather than enumerated by the caller, so unlike the
-                regions they have no label of their own.
+            experiment_relabel_map (dict | None): Optional mapping to relabel experiments in the plot, keyed by the
+                names of experiments these results hold. Experiments are named by the manager rather than enumerated
+                by the caller, so unlike the regions they have no label of their own.
             ax (Axes | None): The axes to draw on. None (the default) draws on a figure of its own, sized to the
                 bars, which nothing here shows: a notebook shows it at the end of the cell.
 
@@ -1378,8 +1434,9 @@ class ProfilingResults:
             ValueError: If both experiment_relabel_map and label are given, if these results hold no experiments, if
                 one has no data for the log, the region or the metric of a region, if two regions have the same
                 label, if the profiling data still has a 'run' dimension, if the metric has more than one value for
-                each region, if the bars of two experiments would be shown under one name, if the bars of an
-                experiment would be shown under a name that starts with `_`, or if label cannot be read for an
+                each region, if a key of experiment_relabel_map is not the name of an experiment these results hold,
+                if the bars of two experiments would be shown under one name, if the bars of an experiment would be
+                shown under a name that starts with `_`, or if label cannot be read for an
                 experiment.
         """
         if label is not None and experiment_relabel_map is not None:
@@ -1401,6 +1458,8 @@ class ProfilingResults:
             )
         else:
             relabel = experiment_relabel_map or {}
+            # A key naming no experiment would rename nothing, as a misspelt name would.
+            self._refuse_names_not_held(list(relabel))
             # As strings, as the chart shows them, so that two names shown alike are refused too.
             bars = {exp_name: str(relabel.get(exp_name, exp_name)) for exp_name in exp_names}
             remedy = "Give each of them a name of its own in experiment_relabel_map."
