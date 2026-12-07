@@ -991,7 +991,7 @@ def test_generate_scaling_experiments_duplicates_across_node_counts(mock_experim
 
 
 class TestTheSizesOfAScalingPlan:
-    """The number of cores each size of a scaling plan comes to."""
+    """The number of cores each size of a scaling plan comes to, and the layouts two sizes share."""
 
     def test_a_fraction_of_a_node_is_its_whole_number_of_cores(self, manager):
         # 60/104 x 104 comes to 59.99999999999999 in floating point, which truncating made 59 cores.
@@ -1012,6 +1012,29 @@ class TestTheSizesOfAScalingPlan:
             manager.plan_scaling_experiments(
                 num_nodes_list=[0.001], cores_per_node=104, walltime=2.0, allocations=MOCK_ALLOCATIONS
             )
+
+    def test_the_layouts_a_size_shares_with_an_earlier_one_are_said(self, manager, caplog):
+        """The four layouts of 4 cores fit 6 too, and are planned once, which the plan alone does not show."""
+        with caplog.at_level(logging.WARNING):
+            plan = manager.plan_scaling_experiments(
+                num_nodes_list=[1.0, 1.5], cores_per_node=4, walltime=2.0, allocations=MOCK_ALLOCATIONS
+            )
+
+        assert plan.table["cores"].tolist() == [4] * 4
+        assert "4 of the 4 layouts found for 1.5 nodes (6 cores) were already planned for 1.0 nodes" in caplog.text
+
+    def test_a_size_sharing_no_layout_with_an_earlier_one_says_nothing(self, manager, caplog):
+        with caplog.at_level(logging.WARNING):
+            manager.plan_scaling_experiments(
+                num_nodes_list=[1.0, 2.0],
+                cores_per_node=4,
+                walltime=2.0,
+                allocations=lambda nodes: RootAllocation(
+                    subcomponents={"atm": FixedAllocation(int(2 * nodes)), "ocn": FixedAllocation(int(2 * nodes))}
+                ),
+            )
+
+        assert "already planned" not in caplog.text
 
 
 @mock.patch("access.profiling.payu_manager.ExperimentGenerator")

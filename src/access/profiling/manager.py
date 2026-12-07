@@ -837,6 +837,29 @@ class ProfilingManager(ABC, Generic[AppT]):
             )
         return whole
 
+    @staticmethod
+    def _warn_planned_before(keys: list[str], planned: dict[str, float], num_nodes: float, total_cores: int) -> None:
+        """Warns of the layouts found for a size that an earlier size of the same plan has planned already.
+
+        A layout is planned once, for the first size it is found for, and the plan of a later size leaves it out.
+        The plan does not show this, and the later size has no experiment of that layout, so it is said.
+
+        Args:
+            keys (list[str]): The keys of the layouts found for the size.
+            planned (dict[str, float]): The number of nodes each layout already planned was planned for, keyed by
+                the key of the layout.
+            num_nodes (float): Number of nodes of the size.
+            total_cores (int): Number of cores of the size.
+        """
+        planned_before = [planned[key] for key in keys if key in planned]
+        if planned_before:
+            sizes = ", ".join(str(size) for size in dict.fromkeys(planned_before))
+            logger.warning(
+                f"{len(planned_before)} of the {len(keys)} layouts found for {num_nodes} nodes ({total_cores} cores) "
+                f"were already planned for {sizes} nodes, so they are not planned again: a layout makes one "
+                "experiment, planned for the first size it is found for."
+            )
+
     def _plan_experiments(
         self,
         num_nodes_list: list[float],
@@ -868,8 +891,8 @@ class ProfilingManager(ABC, Generic[AppT]):
         held_now: list[str] = []
         # The layouts this call has already covered. self.experiments on its own does not say, the
         # registration being deferred until the engine has returned, and the same layout is regularly valid at
-        # two different node counts.
-        planned: set[str] = set()
+        # two different node counts. Each is kept with the number of nodes it was planned for.
+        planned: dict[str, float] = {}
         held = self._held_identities()
         stated = json.dumps(choice.changes, sort_keys=True)
         for num_nodes in num_nodes_list:
@@ -889,11 +912,13 @@ class ProfilingManager(ABC, Generic[AppT]):
 
             walltime_hrs = walltime(num_nodes) if callable(walltime) else walltime
 
-            for layout in layouts:
-                key = self.application.layout_key(layout)
+            keys = [self.application.layout_key(layout) for layout in layouts]
+            self._warn_planned_before(keys, planned, num_nodes, total_cores)
+
+            for layout, key in zip(layouts, keys, strict=True):
                 if key in planned:
                     continue
-                planned.add(key)
+                planned[key] = num_nodes
 
                 # An experiment of a scaling study is its layout and the changes the study stated.
                 name = held.get((key, stated))
@@ -966,7 +991,9 @@ class ProfilingManager(ABC, Generic[AppT]):
         allocation strategy tolerates: a layout spending 508 cores is valid on 520 and on 546, leaving 2.3% and
         7.0% of them idle. It is rarer for a strategy that gives every component a lower bound in fractions of
         the total, since its bounds move with the budget. Strategies stated in cores, strategies without lower
-        bounds, and callables repeat themselves more often.
+        bounds, and callables repeat themselves more often. The experiment is planned for the first size, and its
+        job is of that size where the application asks for the budget, as the Payu models do. A warning says how
+        many of the layouts of a size were already planned, and for which sizes, since the plan does not show it.
 
         Which experiment already runs a layout is told from the experiments' records, not from their names: by
         the layout and by the changes the study stated beyond it. A study that varies a setting across its sizes
