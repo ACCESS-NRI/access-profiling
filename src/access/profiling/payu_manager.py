@@ -1028,6 +1028,11 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         so a run without a verdict is reported failed when PBS says its job is over, and running otherwise,
         including when the scheduler cannot be asked. See _job_is_over.
 
+        A run that succeeded is done, unless Payu is to follow it with another: an experiment submitted for several
+        runs (`nruns`) is submitted one run at a time, each job submitting the next once it has recorded its verdict.
+        Such a run reads as running until PBS says its job is over, by when the job file of the next run is written,
+        unless Payu stopped there, its `stop_run` file found or the next submission failed.
+
         Args:
             path (Path): Path to the Payu experiment directory.
             run_path (Path | None): Optional path to a separate runs directory. Unused for Payu experiments.
@@ -1049,6 +1054,12 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
             return ProfilingExperimentStatus.RUNNING
 
         if run_status == 0:
+            # Payu records, as payu_n_runs, the runs still to go when the run started, this one included, and submits
+            # the next only after recording its verdict on this one, from the same job. Until that job is over, the
+            # next run may yet appear; once it is, Payu has submitted it or stopped.
+            remaining = job_info.get("payu_n_runs")
+            if isinstance(remaining, int) and remaining > 1 and not self._job_is_over(job_info):
+                return ProfilingExperimentStatus.RUNNING
             return ProfilingExperimentStatus.DONE
 
         # Payu's own status covers the whole run, so a non-zero one is a failure wherever it happened. The

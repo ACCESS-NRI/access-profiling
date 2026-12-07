@@ -517,8 +517,9 @@ guide with the change.
   suite still running, as a failed one usually is, so the user stops it with `cylc stop --kill` first, which
   `run_experiments` and the Cylc Rose suites page say: running it here would be a fourth command. PBS's view of a job is
   the `qstat -f -F json` record Payu keeps in its job files; PBS itself is asked only about a latest run whose job file
-  records no verdict, to tell a run still going from one PBS killed (`PayuManager._job_is_over`). That call has a
-  timeout, and any failure to make it reads as the run still going.
+  records no verdict, to tell a run still going from one PBS killed (`PayuManager._job_is_over`), or records success
+  with more runs to come (`payu_n_runs` above 1), whose job submits the next run, and writes its job file, only after
+  the verdict. That call has a timeout, and any failure to make it reads as the run still going.
 - **A control source never fetches anything**; it records where a control is. Fetching is left to the runner, which
   keeps credential prompts out of this package (the module docstring of `control.py`). `clone_control` in
   `payu_manager` is the one explicit fetch, through experiment-generator, and makes the clone generation would make,

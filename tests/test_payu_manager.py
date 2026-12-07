@@ -432,6 +432,53 @@ class TestKilledJobs:
         mock_run.assert_not_called()
 
 
+class TestMoreRunsToCome:
+    """A run of an experiment submitted for several, which its own job follows with the next once it has a verdict.
+
+    Payu records the runs still to go as payu_n_runs, this one included, when the run starts. The job records its
+    verdict, then submits the next run, whose job file only then appears: until the job is over, the run is not the
+    last of the experiment.
+    """
+
+    JOB = TestKilledJobs.JOB
+    SUCCEEDED = {"stage": "archive", "payu_run_status": 0, "scheduler_job_id": JOB, "scheduler_type": "pbs"}
+
+    @mock.patch("access.profiling.payu_manager.subprocess.run")
+    def test_a_run_followed_by_another_is_running_while_its_job_is(self, mock_run, manager, tmp_path):
+        write_job_file(tmp_path, 0, self.SUCCEEDED | {"payu_current_run": 0, "payu_n_runs": 3})
+        mock_run.return_value = TestKilledJobs().job_in_state("R")
+
+        assert manager.parse_status(tmp_path) == ProfilingExperimentStatus.RUNNING
+
+    @mock.patch("access.profiling.payu_manager.subprocess.run")
+    def test_it_is_done_once_its_job_is_over_without_another(self, mock_run, manager, tmp_path):
+        """Payu stopped there: a stop_run file, or a submission that failed. The runs it made are done."""
+
+        write_job_file(tmp_path, 0, self.SUCCEEDED | {"payu_current_run": 0, "payu_n_runs": 3})
+        mock_run.return_value = TestKilledJobs().job_in_state("F")
+
+        assert manager.parse_status(tmp_path) == ProfilingExperimentStatus.DONE
+
+    @mock.patch("access.profiling.payu_manager.subprocess.run")
+    def test_the_last_run_needs_no_question(self, mock_run, manager, tmp_path):
+        write_job_file(tmp_path, 2, self.SUCCEEDED | {"payu_current_run": 2, "payu_n_runs": 1})
+
+        assert manager.parse_status(tmp_path) == ProfilingExperimentStatus.DONE
+        mock_run.assert_not_called()
+
+    @mock.patch("access.profiling.payu_manager.ExperimentRunner")
+    @mock.patch("access.profiling.payu_manager.subprocess.run")
+    def test_it_is_neither_run_again_nor_archived_meanwhile(self, mock_run, mock_experiment_runner, manager):
+        path = manager.work_dir / "exp-0001" / "config"
+        write_job_file(path, 0, self.SUCCEEDED | {"payu_current_run": 0, "payu_n_runs": 3})
+        manager.experiments["exp-0001"] = ProfilingExperiment(path=path)
+        mock_run.return_value = TestKilledJobs().job_in_state("R")
+
+        assert manager.run_experiments(nruns=3)["outcome"].to_dict() == {"exp-0001": "skipped: still running"}
+        assert manager.archive_experiments()["outcome"].to_dict() == {"exp-0001": "skipped: still running"}
+        mock_experiment_runner.assert_not_called()
+
+
 class TestLatestAttempt:
     """Which attempt at a run counts, when a failure has been submitted again at the same run number.
 
