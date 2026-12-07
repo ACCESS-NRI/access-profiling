@@ -286,7 +286,8 @@ guide with the change.
 
 - **A name carries nothing, and nothing is read out of one.** A generated experiment is numbered, `exp-0001`
   onwards (`_NUMBERED_NAME`), and an added one keeps the name it is given, which must be the name of one directory
-  and may not be of that form (`_refuse_added_name`). The name
+  and may not be of that form, nor that of an experiment the study holds, which it would replace
+  (`_refuse_added_name`). The name
   is still the key of `experiments`, the experiment's branch and directory under `work_dir`, Payu's `experiment`,
   the end of its Cylc suite's name, and the name of its tarball.
 - **What an experiment is, is in its record**, `<work_dir>/<name>/access-profiling.json` (`RECORD_FILENAME`), written

@@ -430,6 +430,21 @@ class TestAddRoseExperiment:
         assert manager.experiments[self.ROSE].run_path is None
         assert manager.experiments[self.ROSE].status == ProfilingExperimentStatus.NEW
 
+    def test_a_rose_the_study_holds_is_refused(self, manager, tmp_path):
+        """Added again, it would replace the suite held, its run directory and its labels with it. Nothing is
+        written."""
+        run_path = tmp_path / "cylc-run" / self.ROSE
+        TestParseStatus._suite_db(run_path, [0])
+        manager.add_rose_experiment(self.ROSE, run_path=run_path, labels={"compiler": "intel"})
+
+        with pytest.raises(ValueError, match=rf"already holds an experiment named '{self.ROSE}' \(DONE\)"):
+            manager.add_rose_experiment(self.ROSE)
+
+        assert manager.experiments[self.ROSE].run_path == run_path
+        assert manager.experiments[self.ROSE].labels == {"compiler": "intel"}
+        record = json.loads((manager.work_dir / self.ROSE / RECORD_FILENAME).read_text())
+        assert (record["run_path"], record["labels"]) == (str(run_path), {"compiler": "intel"})
+
 
 def test_add_rose_experiment_rejects_missing_experiment_path(manager):
     """The Rose experiment directory must exist before it can be managed."""

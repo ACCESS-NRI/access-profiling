@@ -796,13 +796,13 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         later finds it again. The history entry of the call records the version of the suite that `rose suite-run`
         wrote into the run directory, where the suite has run. Where that directory or the working directory cannot
         be written, as a colleague's may not be, the experiment is added in this session only, with a warning. It is
-        then added again in each session until it is archived, since adding an archived experiment again replaces it,
-        in that session, with the suite in the working directory. Any other error writing the study, such as a full
-        disk, is raised.
+        then added again in each session until it is archived, since a manager built later finds an archived suite,
+        and adding a suite under the name of an experiment the study holds is refused. Any other error writing the
+        study, such as a full disk, is raised.
 
         The experiment takes the status the suite database in its run directory records, as parse_status reads
-        it: DONE once every task has succeeded, FAILED once one has not, and RUNNING while some are still going. A
-        suite with no run recorded there is NEW, which is what run_experiments runs.
+        it: DONE once every task has succeeded, FAILED once one has not, and RUNNING while some are still going or
+        still to run. A suite with no run recorded there is NEW, which is what run_experiments runs.
 
         Args:
             rose (str): The rose to add as an experiment.
@@ -814,9 +814,10 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
                 default) gives it none.
 
         Raises:
-            ValueError: If the rose is not the name of a single directory or is named as generated experiments are,
-                `exp-<digits>`, if the experiment path does not exist, or if the labels are not JSON values or one
-                has a key of `RESERVED_LABELS`. Nothing is added when it is raised.
+            ValueError: If the rose is not the name of a single directory, is named as generated experiments are,
+                `exp-<digits>`, or is the name of an experiment the study holds, if the experiment path does not
+                exist, or if the labels are not JSON values or one has a key of `RESERVED_LABELS`. Nothing is added
+                when it is raised.
         """
         self._refuse_added_name(rose)
         run_path = Path(run_path).expanduser() if run_path is not None else None
