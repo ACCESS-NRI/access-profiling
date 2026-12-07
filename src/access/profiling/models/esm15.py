@@ -222,9 +222,10 @@ class ESM15Configuration(SubmodelsConfiguration):
 
         Raises:
             ValueError: If the control is not an ACCESS-ESM1.5 one: no `config.yaml`, a submodel of a type the
-                model does not run, a `cice5` sea ice, which is ACCESS-ESM1.6's, or a sea ice given no cores. Also if
-                it does not declare the submodels the configuration writes, in their order: those of `atmosphere`
-                (`um`), `ocean` (`mom`) and `ice` (`cice`) it runs, and then `coupler` (`oasis`) where there are two.
+                model does not run, a `cice5` sea ice, which is ACCESS-ESM1.6's, more than one `cice` sea ice, or a
+                sea ice given no cores. Also if it does not declare the submodels the configuration writes, in their
+                order: those of `atmosphere` (`um`), `ocean` (`mom`) and `ice` (`cice`) it runs, and then `coupler`
+                (`oasis`) where there are two.
         """
         submodels = read_submodels(directory)
         types = {submodel.model for submodel in submodels}
@@ -240,8 +241,14 @@ class ESM15Configuration(SubmodelsConfiguration):
                 "does not run."
             )
         sea_ice = None
-        if "cice" in types:
-            (ice,) = (submodel for submodel in submodels if submodel.model == "cice")
+        ices = [submodel for submodel in submodels if submodel.model == "cice"]
+        if len(ices) > 1:
+            raise ValueError(
+                f"The control at {directory} declares {len(ices)} submodels of type `cice`, "
+                f"{[ice.name for ice in ices]}, but ACCESS-ESM1.5 runs one sea ice, CICE4."
+            )
+        if ices:
+            (ice,) = ices
             if not ice.ncpus:
                 raise ValueError(
                     f"The control at {directory} states no core count for its sea ice, which is the one thing "

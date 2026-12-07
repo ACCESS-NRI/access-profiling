@@ -343,6 +343,13 @@ class TestESM15FromControl:
         with pytest.raises(ValueError, match="states no core count for its sea ice"):
             ESM15Configuration.from_control(control)
 
+    def test_a_control_with_two_sea_ices_is_refused(self, tmp_path):
+        """ACCESS-ESM1.5 runs one CICE4, and the message names the submodels rather than failing to unpack them."""
+        control = _esm15_control(tmp_path, [("atmosphere", "um", 240), ("ice", "cice", 12), ("ice2", "cice", 12)])
+
+        with pytest.raises(ValueError, match=r"2 submodels of type `cice`, \['ice', 'ice2'\], but .* runs one sea ice"):
+            ESM15Configuration.from_control(control)
+
     def test_an_access_esm1_6_control_is_told_apart_by_its_sea_ice(self, tmp_path):
         control = _esm15_control(tmp_path, [("atmosphere", "um", 256), ("ice", "cice5", 12)])
 
