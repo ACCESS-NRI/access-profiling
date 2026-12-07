@@ -819,8 +819,8 @@ class TestWhatIsLeftOut:
         assert f"it links to {tmp_path / 'inputs' / 'gone.nc'}, which does not exist" in caplog.text
 
     def test_a_link_followed_for_ever_is_left_out(self, tmp_path, caplog):
-        """Payu's laboratory may hold a link to a directory above it, which is archived once, as the walk meets it.
-        So is a cycle through two links, each of which on its own leads elsewhere."""
+        """Payu's laboratory may hold a link to its own directory, which is left out, since following it would never
+        end. So is a cycle through two links, each of which on its own leads elsewhere."""
         exp = tmp_path / "exp1"
         exp.mkdir()
         lab = tmp_path / "lab"
@@ -840,6 +840,25 @@ class TestWhatIsLeftOut:
             assert self.archived(path) == [Path("archive/output000/log")]
         for link in (lab / "latest", tmp_path / "other" / "back"):
             assert f"Leaving {link} out of the archive: it links to {lab}, which holds it" in caplog.text
+
+    def test_a_cycle_back_above_a_subdirectory_is_left_out(self, tmp_path, caplog):
+        """The links followed on the way are kept as the walk goes down into a directory, not only at each link."""
+        exp = tmp_path / "w" / "exp1"
+        exp.mkdir(parents=True)
+        (tmp_path / "x" / "sub").mkdir(parents=True)
+        (tmp_path / "x" / "sub" / "log").write_text("log")
+        (tmp_path / "y").mkdir()
+        (exp / "x").symlink_to(tmp_path / "x")
+        (tmp_path / "x" / "sub" / "y").symlink_to(tmp_path / "y")
+        (tmp_path / "y" / "w").symlink_to(tmp_path / "w")
+        experiment = self.done(exp)
+
+        with caplog.at_level(logging.INFO, logger="access.profiling.experiment"):
+            experiment.archive(tmp_path / "archived", follow_symlinks=True)
+
+        with experiment.directory() as (path, _):
+            assert self.archived(path) == [Path("x/sub/log")]
+        assert f"Leaving {tmp_path / 'y' / 'w'} out of the archive" in caplog.text
 
     @pytest.mark.parametrize("follow_symlinks", [True, False])
     def test_what_is_not_a_regular_file_is_left_out(self, tmp_path, caplog, follow_symlinks):

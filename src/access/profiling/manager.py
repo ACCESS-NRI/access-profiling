@@ -43,6 +43,7 @@ from access.profiling.application import Application
 from access.profiling.control import ControlSource
 from access.profiling.experiment import (
     RECORD_FILENAME,
+    RESERVED_LABELS,
     ConfigurationChoice,
     ExperimentPlan,
     ProfilingExperiment,
@@ -168,8 +169,10 @@ def _with_labels(row: dict, labels: Mapping, columns: Collection[str] = ()) -> d
 
     A label named as a column of the table, such as `status` or `layout`, is shown as "<key> (label)", so that neither
     replaces the other. So is a label named so already, such as `status (label)`, which would otherwise replace the
-    label `status`, or be replaced by it. Whether a label is renamed depends on its key alone, so that it is put under
-    the same column in every row whatever the other labels of the row are.
+    label `status`, or be replaced by it. A label `ncpus (label)` keeps its name, as does any label named
+    `<key> (label)` for a key of `RESERVED_LABELS`, since no label can be named `ncpus` to take its column, and it is
+    the name an older record's label `ncpus` is read under. Whether a label is renamed depends on its key alone, so
+    that it is put under the same column in every row whatever the other labels of the row are.
 
     Args:
         row (dict): The columns of the table, for one row.
@@ -184,7 +187,7 @@ def _with_labels(row: dict, labels: Mapping, columns: Collection[str] = ()) -> d
 
     def shown(key: str) -> str:
         column = key
-        while column.endswith(" (label)"):
+        while column.endswith(" (label)") and column.removesuffix(" (label)") not in RESERVED_LABELS:
             column = column.removesuffix(" (label)")
         return f"{key} (label)" if column in taken else key
 
@@ -199,8 +202,10 @@ def _frame(rows: list[dict], columns: list[str], integers: Collection[str] = ())
     and an empty string beside numbers would make the column one of objects, which raises when it is sorted or compared.
     A column of numbers or of booleans therefore takes the nullable type of pandas, `Int64`, `Float64` or `boolean`,
     whose missing value `<NA>` sorts last and is left out of comparisons and sums. Any other column, of text such as a
-    layout, holds an empty string where a row has no value, and selecting rows by a value works in both. So does a
-    column of numbers with an integer of more than 64 bits, such as a label, which neither nullable type holds exactly.
+    layout, holds an empty string where a row has no value, and selecting rows by a value works in both. A column of
+    numbers that neither nullable type holds exactly, such as a label with an integer of more than 64 bits, or of more
+    than 53 bits beside a float, which `Float64` would round, is one of objects, which keeps the numbers as they are.
+    It holds `<NA>` where a row has no value, so that it still sorts and compares.
 
     Args:
         rows (list[dict]): The rows, keyed by column.
@@ -229,15 +234,16 @@ def _column(values: list, integers: bool) -> pd.Series:
     if present and all(isinstance(value, bool) for value in present):
         return pd.Series(values, dtype="boolean")
     numbers = [value for value in present if isinstance(value, int | float) and not isinstance(value, bool)]
-    # An integer of more than 64 bits does not fit in `Int64`, and `Float64` would round it, so a column with one is
-    # left one of objects, which keeps it as it is.
-    fits = all(isinstance(value, float) or -(2**63) <= value < 2**63 for value in numbers)
-    whole = bool(present) and len(numbers) == len(present) and all(isinstance(value, int) for value in numbers)
-    if fits and (integers or whole):
+    numeric = bool(present) and len(numbers) == len(present)
+    whole = numeric and all(isinstance(value, int) for value in numbers)
+    # An integer of more than 64 bits does not fit in `Int64`, and `Float64` rounds one of more than 53 bits, so a
+    # column with an integer that its type would not hold exactly is left one of objects, which keeps it as it is.
+    if (integers or whole) and all(isinstance(value, float) or -(2**63) <= value < 2**63 for value in numbers):
         return pd.Series(values, dtype="Int64")
-    if fits and present and len(numbers) == len(present):
+    if numeric and all(isinstance(value, float) or abs(value) <= 2**53 for value in numbers):
         return pd.Series(values, dtype="Float64")
-    return pd.Series(["" if value is None else value for value in values], dtype=object)
+    missing = pd.NA if numeric else ""
+    return pd.Series([missing if value is None else value for value in values], dtype=object)
 
 
 class ProfilingManager(ABC, Generic[AppT]):

@@ -25,14 +25,15 @@ checks how each run went:
 manager.status()
 ```
 
-This returns a table with one row for each experiment, under its name. The columns are its status, the number of
-CPUs its job occupied, the key of its layout, and one column for each of its labels. A label named as a column, such
-as `status`, is shown under `status (label)`, and a label named `status (label)` under `status (label) (label)`, so
-that no column replaces another. A value that is not known, such
-as the number of CPUs of a job that has not run, or a label the experiment does not have, shows as `<NA>` in a column
-of numbers and as an empty cell in a column of text. The numbers keep their type, so you can still sort and compare
-them. An experiment created from a [configuration choice](configuration-choices.md) without a layout has
-`keeps the layout of the control` as its layout. The status always refers to the latest run:
+This returns a table with one row for each experiment, under its name. The columns are its status, the number of CPUs
+its job occupied, the key of its layout, and one column for each of its labels. A label named as a column, such as
+`status`, is shown under `status (label)`, and a label named `status (label)` under `status (label) (label)`, so that no
+column replaces another. A label that an older record names `ncpus` or `experiment` is read as `ncpus (label)` or
+`experiment (label)`, as the [troubleshooting table](#troubleshooting) says, and is shown under that name. A value that
+is not known, such as the number of CPUs of a job that has not run, or a label the experiment does not have, shows as
+`<NA>` in a column of numbers and as an empty cell in a column of text. The numbers keep their type, so you can still
+sort and compare them. An experiment created from a [configuration choice](configuration-choices.md) without a layout
+has `keeps the layout of the control` as its layout. The status always refers to the latest run:
 
 | Status | Meaning |
 |---|---|
@@ -233,8 +234,8 @@ followed. Otherwise it is left out, with an INFO message, because the archive co
 Archiving also leaves out, with an INFO message, what it could not keep or extract:
 
 - a symlink whose target does not exist
-- a symlink that points to a directory holding it, which would be followed for ever. What it points to is archived
-  once, where the archive first meets it.
+- a symlink that points to a directory holding it, or holding a symlink followed on the way to it, since it would be
+  followed for ever. Only the parts of that directory that the archive reaches another way are archived.
 - anything that is not a file, a directory or a symlink, such as a named pipe
 
 The archive still holds the directory of the experiment when every file in it is left out. Each manager has its own

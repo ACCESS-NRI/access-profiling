@@ -61,7 +61,7 @@ def _make_unique_region_names(regions: list[object]) -> list[object]:
     """Return region names with deterministic suffixes for duplicates.
 
     The second region of a name is given the suffix `_2`, the third `_3`, and so on, passing over a suffixed name that
-    the log already has, or that an earlier region was given, so that `A`, `A`, `A_2` come to `A`, `A_3`, `A_2`.
+    the log already has, so that `A`, `A`, `A_2` come to `A`, `A_3`, `A_2`.
     """
 
     taken = set(regions)
@@ -74,7 +74,6 @@ def _make_unique_region_names(regions: list[object]) -> list[object]:
             while f"{region}_{count}" in taken:
                 count += 1
             name = f"{region}_{count}"
-            taken.add(name)
         counts[region] = count
         unique_regions.append(name)
     return unique_regions
