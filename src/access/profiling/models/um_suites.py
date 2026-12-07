@@ -155,7 +155,8 @@ def am3_from_control(directory: Path, name: str | None = None) -> RoseSuiteConfi
     resolution = read_section(suite_conf, SUITE_VARIABLES, suite_opt_paths).get(_UM_RESOLUTION_VARIABLE)
     if resolution is not None:
         # A Jinja2 string: anything else is an expression, whose value, and so the file it selects, cannot be told.
-        quoted = re.fullmatch(r"""(['"])(.+)\1""", resolution)
+        # Its quote may not occur inside it, or `'n512e' if HIRES else 'n96e'` would read as a string.
+        quoted = re.fullmatch(r"""(['"])((?:(?!\1).)+)\1""", resolution)
         if quoted is None:
             raise ValueError(
                 f"{suite_conf} states {_UM_RESOLUTION_VARIABLE} as {resolution}, which is not a quoted string, so the "

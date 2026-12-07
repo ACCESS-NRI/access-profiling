@@ -1,6 +1,7 @@
 # Copyright 2025 ACCESS-NRI and contributors. See the top-level COPYRIGHT file for details.
 # SPDX-License-Identifier: Apache-2.0
 
+import re
 from dataclasses import replace
 
 import pytest
@@ -341,11 +342,23 @@ class TestAM3FromControl:
 
         assert am3_from_control(suite) == AM3_N96E
 
-    def test_a_resolution_that_is_not_a_quoted_string_is_refused(self, tmp_path):
-        """An expression of Jinja2, whose value would have to be guessed, and with it the grid."""
-        suite = self.suite(tmp_path, self.N96E_SIZES, resolution="RESOLUTION")
+    @pytest.mark.parametrize(
+        "resolution",
+        ["RESOLUTION", "'n512e' if HIRES else 'n96e'", "'n' ~ '512' ~ 'e'"],
+        ids=["a variable", "a conditional", "a concatenation"],
+    )
+    def test_a_resolution_that_is_not_a_quoted_string_is_refused(self, tmp_path, resolution):
+        """An expression of Jinja2, whose value would have to be guessed, and with it the grid.
 
-        with pytest.raises(ValueError, match="states EXPT_HORIZ_ATM as RESOLUTION, which is not a quoted string"):
+        One that starts and ends with a quote is no string either: read as one, it would select no optional
+        configuration, and the suite would be read on the grid of N96e whichever it runs.
+        """
+        opt = "[namelist:nlsizes]\nglobal_row_length=1024\nglobal_rows=768\n"
+        suite = self.suite(tmp_path, self.N96E_SIZES, resolution=resolution, opt=opt)
+
+        with pytest.raises(
+            ValueError, match=f"states EXPT_HORIZ_ATM as {re.escape(resolution)}, which is not a quoted"
+        ):
             am3_from_control(suite)
 
     def test_a_name_of_your_own(self, tmp_path):
