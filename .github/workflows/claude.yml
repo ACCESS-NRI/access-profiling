@@ -1,7 +1,10 @@
 # Answers an @claude mention in an issue, a pull request comment or a review, by someone with write access: a
 # question, or a request to review a pull request or to propose a change. .github/scripts/claude_reply.py makes one
 # request to the Claude Messages API and posts the reply; its module docstring says why it does not run Claude Code.
-# Needs the repository secret ANTHROPIC_API_KEY.
+# Needs the repository secret ANTHROPIC_API_KEY. GitHub runs a review, and a comment in one, on a pull request from a
+# fork on the pull request's merge ref, without the repository's secrets and with a read-only token, so those mentions
+# are not answered, a reply to a review thread included, even one written on the Conversation tab. Mention @claude in
+# a new comment at the foot of the pull request's conversation instead, which GitHub runs on the default branch.
 
 name: Claude
 
@@ -22,8 +25,10 @@ jobs:
   reply:
     if: |
       (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude')) ||
-      (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude')) ||
-      (github.event_name == 'pull_request_review' && contains(github.event.review.body, '@claude')) ||
+      (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude') &&
+        github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'pull_request_review' && contains(github.event.review.body, '@claude') &&
+        github.event.pull_request.head.repo.full_name == github.repository) ||
       (github.event_name == 'issues' && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude')))
     runs-on: ubuntu-latest
     permissions:
