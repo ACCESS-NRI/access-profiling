@@ -195,7 +195,7 @@ configuration, at its latest release:
 | | |
 |---|---|
 | Presets | [`OM3_MC_25KM`][access.profiling.models.om3.OM3_MC_25KM], MOM6 and CICE6 at 25 km. Every release so far runs this configuration. The others are under development: [`OM3_MC_100KM`][access.profiling.models.om3.OM3_MC_100KM] and [`OM3_MCW_100KM`][access.profiling.models.om3.OM3_MCW_100KM] at 100 km, without and with WW3; [`OM3_MC_8KM`][access.profiling.models.om3.OM3_MC_8KM] at 8 km; and the pan-Antarctic regional configurations at 4 km, [`OM3_MC_PANAN4KM`][access.profiling.models.om3.OM3_MC_PANAN4KM] and, with ice shelves, [`OM3_MC_PANAN4KM_ISF`][access.profiling.models.om3.OM3_MC_PANAN4KM_ISF] |
-| Controls | One per released configuration, at its latest release, and one per configuration under development, at its `dev-*` branch: [`OM3_MC_25KM_JRA_RYF_SOURCE`][access.profiling.models.om3.OM3_MC_25KM_JRA_RYF_SOURCE] and the others in the table below |
+| Controls | One per released configuration, at its latest release, one per configuration under development, at its `dev-*` branch, and one at its `archive-*` tag for the archived `MC_panan4km_jra_ryf+isf`: [`OM3_MC_25KM_JRA_RYF_SOURCE`][access.profiling.models.om3.OM3_MC_25KM_JRA_RYF_SOURCE] and the others in the table below |
 | Manager | `PayuManager` |
 | Components | `shared`, the range of cores `cpl`, `atm`, `ice` and `rof` take turns on, `ocn` beside it, and `wav` beside that where there are waves; all on the configuration's grid, 1440 × 1152 at 25 km |
 | Whole model | `ACCESS-OM3 MC-25km`, `ACCESS-OM3 MC-100km`, and so on |
@@ -228,7 +228,8 @@ summary covers the whole coupled model. When you plot its regions against the co
 have to give each `Region` of it its `component`.
 
 Every release so far is the 25 km configuration. The other configurations are under development on `dev-*`
-branches, and the package has a control source for each of them as well:
+branches, but for `MC_panan4km_jra_ryf+isf`. That one has been archived: its development branch is gone, and an
+`archive-*` tag holds its last state. The package has a control source for each of them as well:
 
 | Configuration | Control | Release |
 |---|---|---|
@@ -243,7 +244,7 @@ branches, and the package has a control source for each of them as well:
 | `MCW_100km_era_iaf` | `OM3_MCW_100KM_ERA_IAF_SOURCE` | `dev-MCW_100km_era_iaf` |
 | `MC_8km_jra_ryf` | `OM3_MC_8KM_JRA_RYF_SOURCE` | `dev-MC_8km_jra_ryf` |
 | `MC_panan4km_jra_ryf` | `OM3_MC_PANAN4KM_JRA_RYF_SOURCE` | `dev-MC_panan4km_jra_ryf` |
-| `MC_panan4km_jra_ryf+isf` | `OM3_MC_PANAN4KM_JRA_RYF_ISF_SOURCE` | `dev-MC_panan4km_jra_ryf+isf` |
+| `MC_panan4km_jra_ryf+isf` | `OM3_MC_PANAN4KM_JRA_RYF_ISF_SOURCE` | `archive-MC_panan4km_jra_ryf+isf` |
 
 You do not need to write any code for a configuration on another grid, or for one whose sea ice distributes its
 blocks differently. Such a configuration is an [`OM3Configuration`][access.profiling.models.om3.OM3Configuration]

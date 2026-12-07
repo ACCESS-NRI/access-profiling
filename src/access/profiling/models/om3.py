@@ -829,8 +829,8 @@ OM3_MC_PANAN4KM_JRA_RYF_SOURCE: GitControlSource = GitControlSource(
 """The development branch of `MC_panan4km_jra_ryf`, which has no release yet, which `OM3_MC_PANAN4KM` describes."""
 OM3_MC_PANAN4KM_JRA_RYF_ISF_SOURCE: GitControlSource = GitControlSource(
     repository=OM3_CONFIGS_REPOSITORY,
-    start_point="dev-MC_panan4km_jra_ryf+isf",
+    start_point="archive-MC_panan4km_jra_ryf+isf",
 )
-"""The development branch of `MC_panan4km_jra_ryf+isf`, which has no release yet, which `OM3_MC_PANAN4KM_ISF`
-describes.
+"""The archive tag of `MC_panan4km_jra_ryf+isf`, which holds the configuration's last state now that its development
+branch is gone, which `OM3_MC_PANAN4KM_ISF` describes.
 """

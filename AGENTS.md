@@ -479,8 +479,9 @@ guide with the change.
   A section written so holds the settings under every header of its name, in the order of the file.
 - **Presets are module-level values with a docstring on the line after**, which is what puts them in the API
   reference. A model ships a preset per distinct layout, and a control source per configuration, beside the presets
-  rather than on them: at the configuration's latest release tag, or at its `dev-*` branch while it has no release,
-  named `<MODEL>_<CONFIGURATION>_SOURCE`, with the preset it goes with in its docstring.
+  rather than on them: at the configuration's latest release tag, at its `dev-*` branch while it has no release, or at
+  its `archive-*` tag once it is archived and the branch is gone, named `<MODEL>_<CONFIGURATION>_SOURCE`, with the
+  preset it goes with in its docstring.
 - **A model's component tree holds requirements only**, what is true of every layout of it; a study's preferences
   belong in its allocation strategy (the docstring of `SubmodelsConfiguration.parallel_component`). How many cores a
   layout may leave idle is one of them, so no tree limits it (the docstring of `PayuConfiguration._root`).
