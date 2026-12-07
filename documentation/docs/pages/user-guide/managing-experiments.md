@@ -289,6 +289,7 @@ and what they mean:
 | `No new experiments to run. Will skip execution.` | Every experiment has been submitted or has finished. Pass `retry_failed=True` to run the failed ones. |
 | `Experiment '<name>' is not completed (status: RUNNING). Skipping parsing profiling data.` | Only finished experiments are parsed. Wait for the run to finish. |
 | `The profiling data of experiments [...] still has a 'run' dimension, ...` | The experiments ran several times. See [Reducing the runs](run-to-run-variability.md#reducing-the-runs). |
+| `The log '<log>' of experiment '<name>' was written by one of its runs only, ...` | `select_best_run` was given a region of a log that only one run of the experiment wrote, while its other logs have several runs. That log belongs to no run, so it cannot choose one. Rank the runs by a region of a log that every run wrote. |
 | `Several experiments use the same number of CPUs ...` | See [Selecting the best layouts](scaling-studies.md#selecting-the-best-layouts). |
 | `Experiment '<name>' has no label '<key>'. ...` | A table or a plot was asked for a label that one of its experiments does not have. Select the experiments that have it first, with `select_experiments`. |
 | `Several regions are labelled [...], so a table or a plot could not tell them apart. ...` | Two regions have the same label, such as two regions named `Total` in two logs. Give each a `label` of its own. |

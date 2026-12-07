@@ -732,8 +732,10 @@ class ProfilingResults:
         of the runs wrote has no 'run' dimension, so there is no telling which run it is of: it is left out, as
         split_runs() leaves it out. Use aggregate_runs() instead to compute statistics over the runs.
 
-        An experiment whose log has no 'run' dimension is kept as it is, whether or not that log has the region. The
-        results this is called on are left as they were, so they still hold every run.
+        An experiment none of whose logs has a 'run' dimension is kept as it is, whether or not the log has the
+        region. One whose log has no 'run' dimension while some of its other logs have one is refused: that log
+        belongs to no run, so it cannot tell which of their runs to keep. The results this is called on are left as
+        they were, so they still hold every run.
 
         Args:
             by (Region): The region the runs are ranked by.
@@ -745,8 +747,9 @@ class ProfilingResults:
 
         Raises:
             TypeError: If `by` is not one Region.
-            ValueError: If these results hold no experiments, if one of them has no data for the log, or if one whose
-                log ran several times has no data for the region or the metric.
+            ValueError: If these results hold no experiments, if one of them has no data for the log, if one whose
+                log ran several times has no data for the region or the metric, or if one whose log ran once has
+                other logs that ran several times.
             KeyError: If the chosen run is missing from one of the logs of that experiment.
         """
         _refuse_regions_to_rank_by(by)
@@ -754,6 +757,16 @@ class ProfilingResults:
         # An experiment whose log ran once has no run to choose, so only the others are ranked, and need the region.
         # One without the log is ranked, so that its absence is refused.
         ranked = [name for name in exp_names if by.log not in self.data[name] or "run" in self.data[name][by.log].dims]
+        for exp_name in exp_names:
+            with_runs = [log for log, ds in self.data[exp_name].items() if "run" in ds.dims]
+            # Kept as it is, such an experiment would still have a 'run' dimension, which every reader refuses.
+            if exp_name not in ranked and with_runs:
+                raise ValueError(
+                    f"The log '{by.log}' of experiment '{exp_name}' was written by one of its runs only, so it has no "
+                    f"'run' dimension and cannot tell which of the runs of its logs {with_runs} to keep. Rank the "
+                    "runs by a region of a log that every run wrote, or reduce them with aggregate_runs() or "
+                    "split_runs()."
+                )
         ranking = self._region_data(_region_list(by), ranked, metric)
 
         data = {}

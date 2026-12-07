@@ -415,6 +415,21 @@ class TestSelectBestRun:
 
         assert list(best.data["exp1"]) == ["component"]
 
+    def test_runs_ranked_by_a_log_only_one_run_wrote(self):
+        """That log belongs to no run, and the experiment kept as it is would still have a 'run' dimension."""
+        study = ParsedStudy([Path("exp1")], ncpus=[4])
+        study.data["exp1"] = {
+            "component": runs_of([[4.0, 1.0], [2.0, 1.0]]),
+            "once": make_component_dataset([1.0, 1.0])["component"],
+        }
+
+        with pytest.raises(
+            ValueError,
+            match="The log 'once' of experiment 'exp1' was written by one of its runs only, so it has no 'run' "
+            "dimension and cannot tell which of the runs of its logs \\['component'\\] to keep",
+        ):
+            study.select_best_run(Region("once", "Region 1"), metric=tavg)
+
     def test_an_experiment_that_ran_once_needs_no_region(self):
         """It has no run to choose, so a region that only the experiments that ran several times have is enough."""
         twice = {"component": runs_of([[4.0, 1.0], [2.0, 1.0]])}

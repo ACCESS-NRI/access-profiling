@@ -69,7 +69,8 @@ As the message says, there are two ways of getting one value for each experiment
 - [`select_best_run`][access.profiling.results.ProfilingResults.select_best_run] keeps the best run of every
   experiment, which is the run where a region you choose was fastest. The same run is kept for all the logs of
   the experiment, so the result is a run that really happened. A log that only one of the runs wrote is left out,
-  since there is no telling which run it is of.
+  since there is no telling which run it is of. For the same reason, such a log cannot rank the runs of the others:
+  if you choose a region of it, the method raises a `ValueError`.
 - [`aggregate_runs`][access.profiling.results.ProfilingResults.aggregate_runs] computes the minimum, the maximum,
   the mean or the median over the runs. This is done for each region separately, so the values of different
   regions may come from different runs. Use the minimum to estimate the best timings you can get, the maximum for

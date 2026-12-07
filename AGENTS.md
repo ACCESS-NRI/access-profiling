@@ -232,8 +232,9 @@ guide with the change.
   `ncpus_error` or `layout_error`, as archiving keeps going past it, and raised with the experiment's name by the reader
   that needs it, so one unreadable count stops no other analysis.
 - **`select_best_run` keeps a run that took place; `aggregate_runs` does not.** The first picks one run by one metric
-  and keeps it in every log, leaving out a log only one run wrote, which may be of another run; the second reduces
-  each region and metric on its own, so its minimum can mix runs.
+  and keeps it in every log, leaving out a log only one run wrote, which may be of another run, and refusing to rank
+  the runs of the other logs by such a log; the second reduces each region and metric on its own, so its minimum can
+  mix runs.
   They answer different questions, so don't substitute one for the other. `split_runs` answers a third, by making
   each run an experiment of its own, labelled `"run"`, so that runs are compared by a coordinate like any other. A
   log only one run produced has no `run` dimension and belongs to no run, so it is left out.
