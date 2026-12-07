@@ -141,7 +141,7 @@ class ESMFSummaryProfilingParser(ProfilingParser):
                     tmax: float(stats[6]),
                     pemax: int(stats[7]),
                 }
-            except (ValueError, IndexError):
+            except ValueError:
                 # Skip lines that don't match the expected format
                 continue
 

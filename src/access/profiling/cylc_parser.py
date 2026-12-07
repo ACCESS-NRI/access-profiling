@@ -160,8 +160,6 @@ def _extract_timestamp(line: str) -> datetime:
     """
 
     timestamp = line.split()[0]
-    if timestamp.endswith("Z"):
-        timestamp = timestamp[:-1] + "+00:00"
     try:
         time = datetime.fromisoformat(timestamp)
     except Exception as e:
