@@ -323,23 +323,6 @@ function fitText() {
 }
 
 
-/*
-  Make footnote citations link to article
-*/
-function makeCitationLinks() {
-  let match;
-  let href;
-  document.querySelectorAll('.footnote [id^="fn:"] > p').forEach(el => {
-    if (match = el.innerHTML.match('<a\\s*href="https://doi.org/[\\w\./-]*')) { // Assignment to variable NOT AN ERROR!
-      href = match[0].slice(9,);
-      el.outerHTML = `<a href="${href}" target="_blank">${el.innerHTML}</a>`;
-    } else if (match = el.innerHTML.match('URL: <a href="[\\w\./:-]*')) {
-      href = match[0].slice(14,);
-      el.outerHTML = `<a href="${href}" target="_blank">${el.innerHTML}</a>`;
-    }
-  })
-}
-
 // Join all functions
 function main() {
   hideTocItems();
@@ -347,7 +330,6 @@ function main() {
   makeLinksExternal();
   fitText();
   toggleTerminalAnimations();
-  makeCitationLinks();
   setUpPermalinks();
 }
 
