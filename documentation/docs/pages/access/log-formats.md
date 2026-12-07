@@ -120,6 +120,8 @@ separately.
 - ESMF writes `MULTIPLE` as the count of a region that not every PET ran the same number of times.
   `ESMFSummaryProfilingParser` keeps such a region, with NaN as its `count`. A merged region has a NaN count too
   if one of its places has one.
+- The UM writes the timer output of the whole run at the end of the run. If a log has several lines of the maximum
+  elapsed wallclock time, `UMTotalRuntimeParser` reads the last.
 - The model logs of ACCESS-OM3 and the UM logs of the Rose suites are optional. If a Payu run did not write one of
   them, the log is simply left out. A Rose suite hands the UM parsers the log of every task, so most of these logs are
   not in their format, and a task log that is missing is skipped with an INFO message. A log that its parser refuses

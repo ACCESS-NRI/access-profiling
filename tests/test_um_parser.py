@@ -475,6 +475,24 @@ def test_um_total_runtime_parsing(tmp_path, um_total_runtime_parser, um_total_ru
     )
 
 
+def test_um_total_runtime_with_an_exponent(tmp_path, um_total_runtime_parser):
+    """Fortran may write the time with an exponent, which is part of the number."""
+    um_log_file = tmp_path / "um.log"
+    um_log_file.write_text(" Maximum Elapsed Wallclock Time:    3.94407699399998E+03\n")
+
+    assert um_total_runtime_parser.parse(um_log_file)[tmax] == [pytest.approx(3944.07699399998)]
+
+
+def test_um_total_runtime_written_twice(tmp_path, um_total_runtime_parser, um_total_runtime_raw_profiling_data):
+    """Of several lines of the total runtime, the last is read, since the UM writes that of the whole run last."""
+    um_log_file = tmp_path / "um.log"
+    um_log_file.write_text(
+        um_total_runtime_raw_profiling_data.replace("3944.07", "10.5") + um_total_runtime_raw_profiling_data
+    )
+
+    assert um_total_runtime_parser.parse(um_log_file)[tmax] == [3944.07699399998]
+
+
 def test_um_total_runtime_parsing_missing_section(tmp_path, um7_raw_profiling_data, um_total_runtime_parser):
     """Test that UM total runtime parsing fails when the max. elapsed wallclock phrase is missing"""
     um7_log_file = tmp_path / "um7.log"
