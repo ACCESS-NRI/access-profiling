@@ -232,7 +232,8 @@ def aggregate_pe_data(ds: xr.Dataset) -> xr.Dataset:
     | `argmax` | PE on which the maximum was recorded, as the 'pe' coordinate labels it |
     | `imbalance` | (max - min) / mean; 0 = perfectly balanced, and 0 where the mean is 0 |
 
-    PEs without a value, NaN, are left out of every statistic.
+    Values in other units than those of their metric are converted to them first, and values without units are
+    taken to be in them. PEs without a value, NaN, are left out of every statistic.
 
     Args:
         ds (xr.Dataset): Dataset with a 'pe' dimension, as returned by
@@ -244,19 +245,22 @@ def aggregate_pe_data(ds: xr.Dataset) -> xr.Dataset:
 
     Raises:
         ValueError: If ds does not have a 'pe' dimension.
-        TypeError: If a variable of ds is not keyed by a ProfilingMetric.
+        TypeError: If a variable of ds is not keyed by a ProfilingMetric, or has units that cannot be converted to
+            those of its metric.
     """
     if "pe" not in ds.dims:
         raise ValueError("Dataset does not have a 'pe' dimension.")
 
-    # The statistics are computed on the bare values, and each is given the units of its own metric afterwards,
-    # which is what makes the PEs of the minimum and the maximum dimensionless.
-    values = ds.pint.dequantify()
     result_vars = {}
-    for metric in values.data_vars:
+    for metric in ds.data_vars:
         if not isinstance(metric, ProfilingMetric):
             raise TypeError(f"Variable {metric!r} is not keyed by a ProfilingMetric, so it has no statistics to name.")
-        da = values[metric]
+        # The statistics are computed on the bare values in the units of the metric, and each is given the units of
+        # its own metric afterwards, which is what makes the PEs of the minimum and the maximum dimensionless.
+        da = ds[metric]
+        if da.pint.units is not None:
+            da = da.pint.to(metric.units)
+        da = da.pint.dequantify()
         vmin = da.min("pe")
         vmax = da.max("pe")
         vmean = da.mean("pe")

@@ -169,6 +169,21 @@ def test_aggregate_pe_data_without_units():
     assert magnitude(result, tmin, "max", "r1") == pytest.approx(3.0)
 
 
+def test_aggregate_pe_data_converts_to_the_units_of_the_metric():
+    """Values in other units are converted to those of their metric, rather than relabelled with them."""
+    ds = xr.Dataset(
+        {tmin: xr.DataArray([[1.0, 2.0]], dims=["region", "pe"]).pint.quantify("minute")},
+        coords={"region": ["r1"], "pe": [0, 1]},
+    )
+    result = aggregate_pe_data(ds)
+
+    assert result[pe_statistic(tmin, "max")].pint.units == tmin.units
+    assert magnitude(result, tmin, "max", "r1") == pytest.approx(120.0)
+    assert magnitude(result, tmin, "total", "r1") == pytest.approx(180.0)
+    assert magnitude(result, tmin, "argmax", "r1") == 1
+    assert magnitude(result, tmin, "imbalance", "r1") == pytest.approx(1 / 1.5)
+
+
 def test_pe_statistic_is_one_metric_per_statistic():
     """Metrics are compared by identity, so asking twice has to give the same metric to look the result up with."""
     tmin_max = pe_statistic(tmin, "max")
