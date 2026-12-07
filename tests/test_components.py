@@ -1,8 +1,6 @@
 # Copyright 2025 ACCESS-NRI and contributors. See the top-level COPYRIGHT file for details.
 # SPDX-License-Identifier: Apache-2.0
 
-from unittest import mock
-
 import pytest
 from access.config import (
     ComponentLayout,
@@ -222,14 +220,6 @@ class TestCICEComponent:
                 }
             }
         }
-
-    def test_it_writes_no_file_where_the_partitioning_writes_nothing(self):
-        """A partitioning that decides nothing a namelist states leaves the control's namelist alone."""
-
-        silent = CICEComponent(CICEPartitioning(grid=(360, 324), distribution_type="roundrobin"), name="ice")
-
-        with mock.patch.object(CICEPartitioning, "namelist_changes", return_value={}):
-            assert silent.config_changes(_undecomposed("ice", 24)) == {}
 
     def test_without_a_partitioning_it_is_read_but_neither_searched_nor_written(self):
         unknown = CICEComponent(None)

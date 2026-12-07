@@ -254,8 +254,6 @@ class CICEComponent(PayuComponent):
     def config_changes(self, layout: ComponentLayout) -> dict:
         partitioning = self._partitioning
         changes = partitioning.namelist_changes(layout.n_ranks, layout.decomposition)
-        if not changes:
-            return {}
         return {partitioning.namelist_path: {partitioning.namelist_group: changes}}
 
     @property
