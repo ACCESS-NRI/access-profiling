@@ -753,7 +753,7 @@ OM3_MC_PANAN4KM_CORES: dict[str, int] = {
 }
 """Cores each component receives in dev-MC_panan4km_jra_ryf, keyed by component name: 16 nodes of 104 cores."""
 OM3_MC_PANAN4KM_ISF: OM3Configuration = replace(OM3_MC_PANAN4KM, name="MC-panan4km-isf")
-"""The pan-Antarctic ACCESS-OM3 at 4 km with ice shelves: dev-MC_panan4km_jra_ryf+isf, as of November 2026.
+"""The pan-Antarctic ACCESS-OM3 at 4 km with ice shelves: archive-MC_panan4km_jra_ryf+isf, its last state.
 
 The same grid and sea ice scheme as `OM3_MC_PANAN4KM`, so the same configuration under another name; its control
 pins a LAYOUT of 84 x 49 and a MASKTABLE in MOM_input, which a generated layout removes as for `OM3_MC_25KM`.
@@ -765,7 +765,7 @@ OM3_MC_PANAN4KM_ISF_CORES: dict[str, int] = {
     OM3_RUNOFF_NAME: 364,
     OM3_OCEAN_NAME: 2626,
 }
-"""Cores each component receives in dev-MC_panan4km_jra_ryf+isf, keyed by component name.
+"""Cores each component receives in archive-MC_panan4km_jra_ryf+isf, keyed by component name.
 
 Its control asks for 2990 cores, which is not a whole number of 104-core nodes.
 """

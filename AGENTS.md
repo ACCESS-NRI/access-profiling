@@ -525,8 +525,9 @@ guide with the change.
   runs need none. Only a namelist stating neither extent reads so: one extent without the other is refused, as are the
   block extents, and so is a namelist `CICEPartitioning.from_control` would refuse for any other reason. The readers
   of the submodel models also refuse a control whose submodels, by name and type and in order, are not those
-  `config_changes` writes (`_refuse_other_submodels`): the generator merges them by position, so a control declaring
-  them otherwise would read as the preset and give each component the cores of another submodel.
+  `config_changes` writes (`_refuse_other_submodels`): the generator merges them by position and `parse_layout` reads
+  them back by name, so a control declaring them otherwise would read as the preset and either give a component the
+  cores of another submodel or have the layout of its runs not read back.
 - **Logging** is `logging.getLogger(__name__)` in each module that logs, with no handlers and no `warnings.warn`: a
   warning to the user is a `logger.warning`. Tests assert on `caplog.text`, so rewording a message can fail one.
   `show_versions` and `__main__.main` are the only functions that print, since printing is all they do.

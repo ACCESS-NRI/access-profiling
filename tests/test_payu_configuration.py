@@ -358,6 +358,9 @@ class TestReadingAControl:
 
         with pytest.raises(ValueError, match="states its jobname as 'config', the name of its directory"):
             control_name(control)
+        (tmp_path / "link").symlink_to(control)
+        with pytest.raises(ValueError, match="states its jobname as 'config', the name of its directory"):
+            control_name(tmp_path / "link")
         assert control_name(control, "piControl") == "piControl"
 
     def test_a_control_without_a_jobname_needs_a_name(self, tmp_path):
