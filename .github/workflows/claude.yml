@@ -2,8 +2,9 @@
 # question, or a request to review a pull request or to propose a change. .github/scripts/claude_reply.py makes one
 # request to the Claude Messages API and posts the reply; its module docstring says why it does not run Claude Code.
 # Needs the repository secret ANTHROPIC_API_KEY. GitHub runs a review, and a comment in one, on a pull request from a
-# fork without the repository's secrets and with a read-only token, so those mentions are not answered: mention
-# @claude in a comment on the pull request's conversation instead, which runs in this repository.
+# fork on the pull request's merge ref, without the repository's secrets and with a read-only token, so those mentions
+# are not answered, a reply to a review thread included, even one written on the Conversation tab. Mention @claude in
+# a new comment at the foot of the pull request's conversation instead, which GitHub runs on the default branch.
 
 name: Claude
 
