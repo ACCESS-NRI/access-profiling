@@ -427,7 +427,7 @@ run directory:
 | Log | Read from | Regions |
 |---|---|---|
 | `cylc_suite_log` | `log/suite/log` | `pipeline_elapsed_time`, the time from the first line of the suite log to the last |
-| `cylc_tasks` | `cylc-suite.db` | `<task>_cycle<cycle>`, the run time of every task of every cycle that succeeded |
+| `cylc_tasks` | `cylc-suite.db` | `<task>_cycle<cycle>`, the run time of every task of every cycle that succeeded. A task whose start or end Cylc did not record is left out, with a warning |
 | `<task>_cycle<cycle>_UM_regions` and `<task>_cycle<cycle>_UM_total` | the task's `job.out` | The UM's timer regions, and its total walltime, for the tasks that run the UM |
 
 How many CPUs did each experiment use? As for Payu, the answer is the number of CPUs that the job requested from

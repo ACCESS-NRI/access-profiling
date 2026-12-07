@@ -20,6 +20,7 @@ The differences between the first and last time-stamp are used to determine the
 total pipeline walltime.
 """
 
+import logging
 import os
 import sqlite3
 from contextlib import closing
@@ -28,6 +29,8 @@ from pathlib import Path
 
 from access.profiling.metrics import tmax
 from access.profiling.parser import ProfilingData, ProfilingParser, _read_text_file, _test_file
+
+logger = logging.getLogger(__name__)
 
 
 class CylcProfilingParser(ProfilingParser):
@@ -85,6 +88,9 @@ class CylcDBReader(ProfilingParser):
     def parse(self, file_path: str | Path | os.PathLike) -> dict:
         """Implements "parse" abstract method to parse the task jobs of a Cylc suite database.
 
+        Only the jobs that succeeded are read. A job that succeeded without Cylc recording when it started or when it
+        ended has no run time, so it is left out with a warning, as a job that failed is left out.
+
         Args:
             file_path (str | Path | os.PathLike): The path to the SQLite database.
 
@@ -95,6 +101,7 @@ class CylcDBReader(ProfilingParser):
             FileNotFoundError: When the provided database file doesn't exist.
             RuntimeError: when the expected table is not present in the database or if the table doesn't have the
                           expected column names.
+            ValueError: When no job succeeded with its run times recorded, or when a run time is not a timestamp.
         """
 
         dbpath = _test_file(file_path)
@@ -127,10 +134,18 @@ class CylcDBReader(ProfilingParser):
                 region = row[col_map["name"]] + "_cycle" + row[col_map["cycle"]]
                 start = row[col_map["time_run"]]
                 end = row[col_map["time_run_exit"]]
+                if start is None or end is None:
+                    logger.warning(
+                        f"Leaving out {region} of {dbpath}: its job succeeded without Cylc recording when it started "
+                        "or when it ended."
+                    )
+                    continue
                 runtime = (_extract_timestamp(end) - _extract_timestamp(start)).total_seconds()
                 data["region"].append(region)
                 data[self._metrics[0]].append(runtime)
 
+        if not data["region"]:
+            raise ValueError(f"No task job of {dbpath} succeeded with its run times recorded.")
         return data
 
 
