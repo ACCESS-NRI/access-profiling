@@ -796,13 +796,13 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         later finds it again. The history entry of the call records the version of the suite that `rose suite-run`
         wrote into the run directory, where the suite has run. Where that directory or the working directory cannot
         be written, as a colleague's may not be, the experiment is added in this session only, with a warning. It is
-        then added again in each session until it is archived, since adding an archived experiment again replaces it,
-        in that session, with the suite in the working directory. Any other error writing the study, such as a full
-        disk, is raised.
+        then added again in each session until it is archived, since a manager built later finds an archived suite,
+        and adding a suite under the name of an experiment the study holds is refused. Any other error writing the
+        study, such as a full disk, is raised.
 
         The experiment takes the status the suite database in its run directory records, as parse_status reads
-        it: DONE once every task has succeeded, FAILED once one has not, and RUNNING while some are still going. A
-        suite with no run recorded there is NEW, which is what run_experiments runs.
+        it: DONE once every task has succeeded, FAILED once one has not, and RUNNING while some are still going or
+        still to run. A suite with no run recorded there is NEW, which is what run_experiments runs.
 
         Args:
             rose (str): The rose to add as an experiment.
@@ -814,9 +814,10 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
                 default) gives it none.
 
         Raises:
-            ValueError: If the rose is not the name of a single directory or is named as generated experiments are,
-                `exp-<digits>`, if the experiment path does not exist, or if the labels are not JSON values or one
-                has a key of `RESERVED_LABELS`. Nothing is added when it is raised.
+            ValueError: If the rose is not the name of a single directory, is named as generated experiments are,
+                `exp-<digits>`, or is the name of an experiment the study holds, if the experiment path does not
+                exist, or if the labels are not JSON values or one has a key of `RESERVED_LABELS`. Nothing is added
+                when it is raised.
         """
         self._refuse_added_name(rose)
         run_path = Path(run_path).expanduser() if run_path is not None else None
@@ -993,9 +994,15 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         attempt at it in the task_jobs table: 0 where the attempt succeeded, non-zero where it failed, and nothing
         while it is still going or where its job could not be submitted. A suite has failed as soon as Cylc gives up
         on one of its tasks, whose state is then `failed` or `submit-failed`. It is done once the latest attempt at
-        every task it has recorded has succeeded, and still running otherwise. An attempt that failed therefore fails
-        the suite only where Cylc does not run the task again, as it does where the suite sets `execution retry
-        delays`, and not at all where a later attempt succeeds.
+        every task it has recorded has succeeded and no task of its pool is still to run, and still running otherwise.
+        An attempt that failed therefore fails the suite only where Cylc does not run the task again, as it does where
+        the suite sets `execution retry delays`, and not at all where a later attempt succeeds. A task that has not
+        been submitted yet has no attempt, only a state in the task_pool table, which holds the tasks Cylc has yet to
+        finish with, such as `waiting`, `queued` or `held`: a suite between two tasks, or stopped before its last one,
+        is still running, since one read as done would be archived, and an archived experiment is never looked at
+        again. A task of the pool that is `succeeded` or `expired` is finished with. The pool is read rather than the
+        task_states table, which keeps the last state of a task Cylc removed from the pool, such as one a suicide
+        trigger removed while it was `waiting`, in a suite that has finished.
 
         Args:
             path (Path): Path to the experiment directory. Unused: the database lives with the run.
@@ -1018,6 +1025,7 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         try:
             with closing(sqlite3.connect(f"file:{cylcdb}?mode=ro", uri=True)) as connection:
                 states = {row[0] for row in connection.execute("SELECT status FROM task_states")}
+                pool = {row[0] for row in connection.execute("SELECT status FROM task_pool")}
                 # SQLite takes a column that is not aggregated from the row holding the maximum: the latest attempt.
                 latest = "SELECT run_status, MAX(submit_num) FROM task_jobs GROUP BY cycle, name"
                 statuses = [row[0] for row in connection.execute(latest)]
@@ -1031,7 +1039,7 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
 
         if states & {"failed", "submit-failed"}:
             return ProfilingExperimentStatus.FAILED
-        if any(status != 0 for status in statuses):
+        if any(status != 0 for status in statuses) or pool - {"succeeded", "expired"}:
             return ProfilingExperimentStatus.RUNNING
         return ProfilingExperimentStatus.DONE
 

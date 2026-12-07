@@ -150,13 +150,14 @@ Adapt the name and the path to your own experiment. The experiment keeps the nam
 name of a directory, so it cannot contain a `/`. It can be anything else except a name of the form `exp-<digits>`,
 which is how the manager names the experiments it creates. The
 `labels` are optional. They must be JSON values, such as strings, numbers and lists, since they are kept in the
-record. The manager writes a record for the experiment, in `<work_dir>/<name>`, so you only add it once. It also
+record. The manager writes a record for the experiment, in `<work_dir>/<name>`, so you only add it once. Adding
+an experiment under a name that the study already has raises a `ValueError`. The manager also
 writes into the history of the study which versions the runs of the experiment used, as Payu recorded them. You can
 find what these are in [Experiments with Payu](../access/payu.md#experiments-added-from-existing-runs). On a
 working directory that you cannot write to, such as a colleague's, the manager adds the experiment in this session
 only, with a warning. You then add it again in each session, until you archive it into an archive directory of
-your own. After that, stop adding it: a manager created later finds it from its archive, and adding it again would
-replace the archived experiment with the one in the working directory. You can then compare these experiments with
+your own. After that, stop adding it: a manager created later finds it from its archive, and refuses to add it
+again. You can then compare these experiments with
 each other, and with the ones the manager created, as shown in [Comparing experiments](comparing-experiments.md).
 
 !!! note
@@ -248,6 +249,21 @@ manager.delete_experiments(all_experiments=True)
 The number of a deleted experiment is not given to another one. If you create its layout again, the new experiment
 gets the next number.
 
+Note that `delete_experiments` does not delete archives, so it refuses an archived experiment with a `ValueError`,
+and deletes nothing. A manager created later would otherwise find the experiment again from its archive. To delete an
+archived experiment, remove its archive, `<experiment>.tar.gz`, from the archive directory by hand. Then create the
+manager again. If the experiment is still in the working directory, the manager finds it there, and you can delete
+it with `delete_experiments`.
+
+You can also free the space that an archived experiment takes in the working directory, and keep its archive. The
+manager reads an archived experiment from its archive, so it needs none of the other files. Delete them by hand. With
+Payu, first run `payu sweep --hard` in the directory of the experiment, `<work_dir>/<experiment>/<directory>`, as
+described in [Experiments with Payu](../access/payu.md#deleting-experiments). This removes what Payu keeps for the
+experiment in its laboratory. Then delete `<work_dir>/<experiment>`. For a Rose suite, delete
+`<work_dir>/<experiment>` and the run directory of the suite, usually `~/cylc-run/<suite name>`. Where the run
+directory is a link, delete the directory that it leads to as well. The manager still holds the experiment as
+ARCHIVED, and a manager created later finds it again from its archive.
+
 See [Experiments with Payu](../access/payu.md#deleting-experiments) for what exactly is deleted with Payu, and
 [Cylc Rose suites](../access/cylc-rose-suites.md#deleting-experiments) for a Rose suite.
 
@@ -288,6 +304,8 @@ and what they mean:
 | `Could not update the working directory '<work_dir>' (...), so experiment '<name>' is added in this session only, ...` | `add_experiment_from_directory` or `add_rose_experiment` could not write the history or the record, because you cannot write to the study. Add the experiment again in each session, until you archive it. Where it already had a record or an archive, a manager created later finds it as that states it. |
 | `Experiment name '<name>' is not the name of a single directory, ...` | An experiment was added under a name with a `/`, or under `.` or `..`. Its record is kept in a directory of that name in the working directory, so add it under a name without a `/`. |
 | `Experiment name '<name>' is of the form this manager gives the experiments it generates. ...` | An experiment was added under a name such as `exp-0003`. Add it under another name. |
+| `Experiments [...] are archived, and delete_experiments does not delete archives, ...` | `delete_experiments` was asked to delete an archived experiment, for example with `all_experiments=True`. Nothing was deleted. Leave the archived experiments out, or remove their archives by hand first, as described in [Deleting experiments](#deleting-experiments). |
+| `The study already holds an experiment named '<name>' (<status>), ...` | An experiment was added under the name of one that the study already has, for example by adding it again in a later session. The manager finds it from its record or its archive, so leave the call out. Add another experiment under a name of its own. |
 | `No new experiments to run. Will skip execution.` | Every experiment has been submitted or has finished. Pass `retry_failed=True` to run the failed ones. |
 | `Experiment '<name>' is not completed (status: RUNNING). Skipping parsing profiling data.` | Only finished experiments are parsed. Wait for the run to finish. |
 | `The profiling data of experiments [...] still has a 'run' dimension, ...` | The experiments ran several times. See [Reducing the runs](run-to-run-variability.md#reducing-the-runs). |

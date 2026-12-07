@@ -286,7 +286,8 @@ guide with the change.
 
 - **A name carries nothing, and nothing is read out of one.** A generated experiment is numbered, `exp-0001`
   onwards (`_NUMBERED_NAME`), and an added one keeps the name it is given, which must be the name of one directory
-  and may not be of that form (`_refuse_added_name`). The name
+  and may not be of that form, nor that of an experiment the study holds, which it would replace
+  (`_refuse_added_name`). The name
   is still the key of `experiments`, the experiment's branch and directory under `work_dir`, Payu's `experiment`,
   the end of its Cylc suite's name, and the name of its tarball.
 - **What an experiment is, is in its record**, `<work_dir>/<name>/access-profiling.json` (`RECORD_FILENAME`), written
@@ -367,7 +368,9 @@ guide with the change.
   experiment found in `work_dir`. A tarball it cannot read is skipped with a warning. Every other status is read
   afresh from what the engine recorded, by `update_statuses`, which `status`, archiving, parsing and running all call
   first, and planning too when it is to regenerate failed experiments. ARCHIVED is terminal, since reading a
-  status out of a tarball would mean extracting it. The records and the study file are all that is stored.
+  status out of a tarball would mean extracting it. The records and the study file are all that is stored, so
+  `delete_experiments` refuses an ARCHIVED experiment: the tarball is the user's to delete, and a manager built later
+  would find the experiment again from it.
 - **`parse_status` never raises.** When it cannot tell, it logs why at DEBUG and returns `None`, which keeps the
   status the experiment has.
 - **Planning writes nothing; generating registers nothing unless all of it succeeds.** `plan_scaling_experiments` and

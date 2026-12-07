@@ -1280,6 +1280,32 @@ class TestRecords:
         assert manager.experiments == {}
         assert not list(tmp_path.rglob(RECORD_FILENAME))
 
+    def test_the_name_of_an_experiment_held_is_refused(self, tmp_path):
+        """Adding over it would replace it in this session only, while a later manager finds the one recorded first.
+        Nothing is written."""
+        manager = added(tmp_path, labels={"version": "1.0"})
+        (manager.work_dir / "other").mkdir()
+
+        with pytest.raises(ValueError, match=r"already holds an experiment named 'release' \(DONE\)"):
+            manager.add_experiment_from_directory("release", Path("other"), labels={"version": "2.0"})
+
+        assert manager.experiments["release"].path == manager.work_dir / "release"
+        assert manager.experiments["release"].labels == {"version": "1.0"}
+        assert not (manager.work_dir / "other" / RECORD_FILENAME).exists()
+        assert [entry["call"] for entry in manager._read_study()["history"]] == ["add_experiment_from_directory"]
+
+    def test_the_name_of_an_archived_experiment_is_refused(self, tmp_path):
+        """A later manager finds the experiment from its archive. Held over, it could not be archived again."""
+        manager = added(tmp_path)
+        manager.archive_experiments()
+        resumed = later(manager)
+
+        with pytest.raises(ValueError, match=r"already holds an experiment named 'release' \(ARCHIVED\)"):
+            resumed.add_experiment_from_directory("release", Path("release"))
+
+        assert resumed.experiments["release"].status == ProfilingExperimentStatus.ARCHIVED
+        assert resumed.experiments["release"].path == manager.archive_dir / "release.tar.gz"
+
     def test_a_record_lacking_an_entry_stops_the_manager_with_its_name(self, tmp_path):
         """Rather than with a bare KeyError from whatever reads the entry first."""
         manager = added(tmp_path)
@@ -1428,10 +1454,11 @@ class TestRecords:
 
         assert "session only" not in caplog.text
 
-    def test_adding_again_says_a_later_manager_finds_what_was_recorded_before(self, tmp_path, caplog):
-        """Where a record of the name is on disk, as one added in an earlier session has, it is left as it was, and a
-        later manager finds the experiment as it states it."""
-        manager = added(tmp_path, labels={"version": "1.0"})
+    def test_adding_over_a_record_says_a_later_manager_finds_what_was_recorded_before(self, tmp_path, caplog):
+        """Where a record of the name is on disk, as another session wrote it since this manager was built, it is left
+        as it was, and a later manager finds the experiment as it states it."""
+        manager = MockProfilingManager([], work_dir=tmp_path / "work", archive_dir=tmp_path / "archive")
+        added(tmp_path, labels={"version": "1.0"})
 
         with (
             mock.patch("access.profiling.manager._write_whole", side_effect=PermissionError("read-only")),
@@ -1474,6 +1501,35 @@ class TestRecords:
 
         manager.delete_experiments(experiments=["release"])
         assert not (manager.work_dir / "release" / RECORD_FILENAME).exists()
+        assert later(manager).experiments == {}
+
+    @pytest.mark.parametrize("dry_run", [False, True], ids=["deleting", "a dry run"])
+    def test_an_archived_experiment_is_refused_and_nothing_is_deleted(self, tmp_path, dry_run):
+        """Its archive is not deleted, and a later manager would find it again from there, so the call is refused
+        before anything is deleted, the experiments that are not archived included."""
+        manager = added(tmp_path)
+        manager.archive_experiments()
+        (manager.work_dir / "second").mkdir()
+        manager.add_experiment_from_directory("second", Path("second"))
+
+        with pytest.raises(ValueError, match=r"Experiments \['release'\] are archived, and delete_experiments does"):
+            manager.delete_experiments(all_experiments=True, dry_run=dry_run)
+
+        assert manager._deleted_experiments == []
+        assert list(manager.experiments) == ["release", "second"]
+        assert (manager.work_dir / "second" / RECORD_FILENAME).exists()
+        assert [entry["call"] for entry in manager._read_study()["history"]] == ["add_experiment_from_directory"] * 2
+
+    def test_an_archived_experiment_whose_archive_was_removed_is_deleted_by_a_new_manager(self, tmp_path):
+        """As the message says to: the manager created again finds it from its record in the working directory."""
+        manager = added(tmp_path)
+        manager.archive_experiments()
+        (manager.archive_dir / "release.tar.gz").unlink()
+
+        resumed = later(manager)
+        assert resumed.experiments["release"].status == ProfilingExperimentStatus.DONE
+        resumed.delete_experiments(experiments=["release"])
+
         assert later(manager).experiments == {}
 
     def test_an_experiment_whose_record_cannot_be_removed_is_still_held(self, tmp_path):

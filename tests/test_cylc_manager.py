@@ -70,7 +70,7 @@ class TestParseStatus:
     """The state a suite reached, read back from the states and the run statuses Cylc records per task."""
 
     @staticmethod
-    def _suite_db(run_path, tasks, states=None):
+    def _suite_db(run_path, tasks, states=None, pending=None, removed=None):
         """Writes a cylc-suite.db recording the attempts at each task, `task<i>`, and the state Cylc left it in.
 
         Args:
@@ -78,11 +78,18 @@ class TestParseStatus:
             tasks (list): The run status of each task's one attempt, or the list of the run statuses of its attempts.
             states (dict[str, str] | None): The state of a task, by name, where it is not the one its latest attempt
                 leaves it in: `succeeded` for 0, `running` for None and `failed` for any other run status.
+            pending (dict[str, str] | None): The state of each task that has no attempt, by name, as one not yet
+                submitted has. Such a task is in the task pool.
+            removed (dict[str, str] | None): The state of each task that has no attempt and that Cylc removed from
+                the task pool, by name, as a suicide trigger removes one. Its last state stays in task_states.
+
+        The tasks with attempts stay in the task pool in the state they finished in, as Cylc 7 keeps them.
         """
         run_path.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(run_path / "cylc-suite.db")) as connection, connection:
             connection.execute("CREATE TABLE task_jobs (cycle TEXT, name TEXT, submit_num INTEGER, run_status INTEGER)")
             connection.execute("CREATE TABLE task_states (name TEXT, cycle TEXT, status TEXT)")
+            connection.execute("CREATE TABLE task_pool (cycle TEXT, name TEXT, status TEXT)")
             for i, attempts in enumerate(tasks):
                 name = f"task{i}"
                 attempts = attempts if isinstance(attempts, list) else [attempts]
@@ -91,9 +98,12 @@ class TestParseStatus:
                     [(name, number, status) for number, status in enumerate(attempts, start=1)],
                 )
                 state = {0: "succeeded", None: "running"}.get(attempts[-1], "failed")
-                connection.execute(
-                    "INSERT INTO task_states VALUES (?, '1', ?)", (name, (states or {}).get(name, state))
-                )
+                state = (states or {}).get(name, state)
+                connection.execute("INSERT INTO task_states VALUES (?, '1', ?)", (name, state))
+                connection.execute("INSERT INTO task_pool VALUES ('1', ?, ?)", (name, state))
+            connection.executemany("INSERT INTO task_states VALUES (?, '1', ?)", (pending or {}).items())
+            connection.executemany("INSERT INTO task_pool VALUES ('1', ?, ?)", (pending or {}).items())
+            connection.executemany("INSERT INTO task_states VALUES (?, '1', ?)", (removed or {}).items())
 
     def test_every_task_succeeded_is_done(self, manager, tmp_path):
         self._suite_db(tmp_path, [0, 0, 0])
@@ -128,6 +138,24 @@ class TestParseStatus:
         """Its attempt has no run status, as one still going has none, but Cylc has given up on it."""
         self._suite_db(tmp_path, [0, None], states={"task1": "submit-failed"})
         assert manager.parse_status(Path("/fake/expt"), tmp_path) == ProfilingExperimentStatus.FAILED
+
+    @pytest.mark.parametrize("state", ["waiting", "runahead", "queued", "ready", "held"])
+    def test_a_task_still_to_run_keeps_the_suite_running(self, manager, tmp_path, state):
+        """As between two tasks, or in a suite stopped before its last one: every job submitted so far succeeded, but
+        a task has not been submitted. Read as done, the suite would be archived, and never looked at again."""
+        self._suite_db(tmp_path, [0, 0], pending={"task2": state})
+        assert manager.parse_status(Path("/fake/expt"), tmp_path) == ProfilingExperimentStatus.RUNNING
+
+    def test_a_task_removed_while_waiting_does_not_keep_the_suite_running(self, manager, tmp_path):
+        """A suicide trigger removes a task from the pool, and task_states keeps the state it was removed in, which
+        the suite, finished, never changes."""
+        self._suite_db(tmp_path, [0, 0], removed={"task2": "waiting"})
+        assert manager.parse_status(Path("/fake/expt"), tmp_path) == ProfilingExperimentStatus.DONE
+
+    def test_an_expired_task_does_not_keep_the_suite_running(self, manager, tmp_path):
+        """Cylc expires a task that is too late to run, and the suite finishes without it."""
+        self._suite_db(tmp_path, [0], pending={"task1": "expired"})
+        assert manager.parse_status(Path("/fake/expt"), tmp_path) == ProfilingExperimentStatus.DONE
 
     def test_no_task_recorded_yet_says_nothing(self, manager, tmp_path):
         self._suite_db(tmp_path, [])
@@ -415,6 +443,21 @@ class TestAddRoseExperiment:
         assert manager.experiments[self.ROSE].run_path is None
         assert manager.experiments[self.ROSE].status == ProfilingExperimentStatus.NEW
 
+    def test_a_rose_the_study_holds_is_refused(self, manager, tmp_path):
+        """Added again, it would replace the suite held, its run directory and its labels with it. Nothing is
+        written."""
+        run_path = tmp_path / "cylc-run" / self.ROSE
+        TestParseStatus._suite_db(run_path, [0])
+        manager.add_rose_experiment(self.ROSE, run_path=run_path, labels={"compiler": "intel"})
+
+        with pytest.raises(ValueError, match=rf"already holds an experiment named '{self.ROSE}' \(DONE\)"):
+            manager.add_rose_experiment(self.ROSE)
+
+        assert manager.experiments[self.ROSE].run_path == run_path
+        assert manager.experiments[self.ROSE].labels == {"compiler": "intel"}
+        record = json.loads((manager.work_dir / self.ROSE / RECORD_FILENAME).read_text())
+        assert (record["run_path"], record["labels"]) == (str(run_path), {"compiler": "intel"})
+
 
 def test_add_rose_experiment_rejects_missing_experiment_path(manager):
     """The Rose experiment directory must exist before it can be managed."""
@@ -441,6 +484,25 @@ def test_delete_experiments_removes_path_and_run_path(tmp_path):
     assert "u-aa123" not in manager.experiments
     assert not exp_path.exists()
     assert not run_path.exists()
+
+
+def test_deleting_an_archived_suite_is_refused(tmp_path, caplog):
+    """Its archive is not deleted, so a later manager would find it again. Its copy and its run directory are left as
+    they are, without a warning that its directory, which is its tarball once archived, does not exist."""
+    manager = mock_manager(tmp_path / "work", tmp_path / "archive")
+    write_suite_conf(manager.work_dir / "u-aa123", {"um_layout": "2,3"})
+    run_path = tmp_path / "cylc-run" / "u-aa123"
+    TestParseStatus._suite_db(run_path, [0])
+    manager.add_rose_experiment("u-aa123", run_path=run_path)
+    manager.archive_experiments()
+
+    with caplog.at_level(logging.INFO), pytest.raises(ValueError, match=r"Experiments \['u-aa123'\] are archived"):
+        manager.delete_experiments(experiments=["u-aa123"])
+
+    assert "Deleting" not in caplog.text and "does not exist" not in caplog.text
+    assert (manager.work_dir / "u-aa123").is_dir() and run_path.is_dir()
+    found = mock_manager(manager.work_dir, manager.archive_dir).experiments["u-aa123"]
+    assert found.status == ProfilingExperimentStatus.ARCHIVED
 
 
 def test_delete_experiments_rejects_invalid_selection(manager):

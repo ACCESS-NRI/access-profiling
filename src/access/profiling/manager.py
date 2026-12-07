@@ -551,19 +551,20 @@ class ProfilingManager(ABC, Generic[AppT]):
         if directory.is_dir() and not any(directory.iterdir()):
             directory.rmdir()
 
-    @staticmethod
-    def _refuse_added_name(name: str) -> None:
+    def _refuse_added_name(self, name: str) -> None:
         """Refuses a name that an experiment cannot be added under.
 
         The record of an experiment is kept in `<work_dir>/<name>`, and a manager finds the records of the
-        directories directly under the working directory, so the name is that of one directory.
+        directories directly under the working directory, so the name is that of one directory. The name is also the
+        key of the experiment, so one the study holds is refused: adding over it would replace an experiment whose
+        record or archive a manager built later still finds, and an archived one could not be archived again.
 
         Args:
             name (str): The name the experiment is being added under.
 
         Raises:
-            ValueError: If the name is not that of a single directory, or is `exp-<digits>`, the form of the names
-                generated experiments are given.
+            ValueError: If the name is not that of a single directory, is `exp-<digits>`, the form of the names
+                generated experiments are given, or is that of an experiment the study holds.
         """
         if name in ("", ".", "..") or Path(name).name != name:
             raise ValueError(
@@ -574,6 +575,12 @@ class ProfilingManager(ABC, Generic[AppT]):
             raise ValueError(
                 f"Experiment name '{name}' is of the form this manager gives the experiments it generates. Add "
                 "the experiment under another name."
+            )
+        if name in self.experiments:
+            raise ValueError(
+                f"The study already holds an experiment named '{name}' "
+                f"({self.experiments[name].status.name}), which a manager finds again from its record or its archive "
+                "once it has been added. Add an experiment only once, and another one under a name of its own."
             )
 
     def _add_experiment(self, name: str, experiment: ProfilingExperiment, call: str) -> None:
@@ -1515,9 +1522,9 @@ class ProfilingManager(ABC, Generic[AppT]):
         built later finds it again. The history entry of the call records which versions its runs used, as the
         workflow engine recorded them, where it recorded any. Where the working directory cannot be written, as a
         colleague's study may not be, the experiment is added in this session only, with a warning. It is then added
-        again in each session until it is archived, since adding an archived experiment again replaces it, in that
-        session, with the one in the working directory. Any other error writing the study, such as a full disk, is
-        raised.
+        again in each session until it is archived, since a manager built later finds an archived experiment, and
+        adding an experiment under the name of one the study holds is refused. Any other error writing the study, such
+        as a full disk, is raised.
 
         Args:
             name (str): Name of the experiment: the name of a single directory, other than one of the form
@@ -1528,10 +1535,10 @@ class ProfilingManager(ABC, Generic[AppT]):
                 default) gives it none.
 
         Raises:
-            ValueError: If the name is not that of a single directory or is of the form generated experiments are
-                given, if the specified path does not exist, is not a directory, or is not inside the working
-                directory, or if the labels are not JSON values or one has a key of `RESERVED_LABELS`. Nothing is
-                added when it is raised.
+            ValueError: If the name is not that of a single directory, is of the form generated experiments are
+                given or is that of an experiment the study holds, if the specified path does not exist, is not a
+                directory, or is not inside the working directory, or if the labels are not JSON values or one has a
+                key of `RESERVED_LABELS`. Nothing is added when it is raised.
         """
         self._refuse_added_name(name)
         path = Path(path).expanduser()
@@ -1613,6 +1620,9 @@ class ProfilingManager(ABC, Generic[AppT]):
         The selection, validation and manager-state bookkeeping are handled here, while the actual on-disk deletion is
         delegated to the runner-specific _delete_experiments method.
 
+        An archived experiment is refused: its archive is not deleted, and a manager built later would find it again
+        from there.
+
         Args:
             experiments (list[str] | None): List of experiment names to delete.
             all_experiments (bool): If True, deletes all experiments managed by this instance.
@@ -1620,7 +1630,8 @@ class ProfilingManager(ABC, Generic[AppT]):
             **kwargs (Any): Runner-specific options forwarded to _delete_experiments.
 
         Raises:
-            ValueError: If both experiments and all_experiments are specified, or neither is.
+            ValueError: If both experiments and all_experiments are specified, or neither is, or if any of the
+                experiments is archived. Nothing is deleted when it is raised.
             KeyError: If any experiment name is not managed by this instance.
         """
         if all_experiments and experiments is not None:
@@ -1637,6 +1648,18 @@ class ProfilingManager(ABC, Generic[AppT]):
             )
         if not names_to_delete:
             return
+        # An archive is the one copy of an experiment that is kept, and a manager built later finds the experiment
+        # again from it, so deleting the rest would not delete the experiment. The archive is the user's to delete.
+        archived = [
+            name for name in names_to_delete if self.experiments[name].status == ProfilingExperimentStatus.ARCHIVED
+        ]
+        if archived:
+            raise ValueError(
+                f"Experiments {archived} are archived, and delete_experiments does not delete archives, from which a "
+                "manager created later finds them again. Nothing was deleted. To delete one, remove its archive "
+                f"'<name>.tar.gz' from '{self.archive_dir}' by hand, create the manager again, and delete the "
+                "experiment with it if it is still in the working directory. Otherwise, leave the archived ones out."
+            )
 
         self._delete_experiments(names_to_delete, dry_run=dry_run, **kwargs)
 
