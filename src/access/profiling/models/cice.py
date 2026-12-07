@@ -31,6 +31,7 @@ import math
 from collections.abc import Iterator
 from dataclasses import dataclass
 from enum import Enum
+from fractions import Fraction
 from functools import cache
 from pathlib import Path
 
@@ -65,8 +66,9 @@ class CICEPartitioningMode(Enum):
             are shared out. The block size is not written; how many blocks a rank may hold is.
         OPAQUE: The search chooses the rank count and nothing else. Either the distribution forms no process
             grid, or the processor shape is not one a one-dimensional domain can express - and either way
-            there is no decomposition here to choose or to write. The blocks per rank still follow from the
-            rank count, so max_blocks is written as -1, for CICE to work out.
+            there is no decomposition here to choose or to write. Where the control pins the block size, the rank
+            count may not exceed the blocks. The blocks per rank still follow from the rank count, so max_blocks is
+            written as -1, for CICE to work out.
         CHOSEN_BLOCKS: The search chooses the rank count and nothing else, and the block size follows from it,
             so that each rank holds as many blocks as the partitioning asks for. Whatever the distribution:
             it is the block size that is chosen here, not the process grid, which CICE still forms itself.
@@ -108,6 +110,9 @@ class CICEPartitioning:
     carries into the tree, which constraints every layout of it must satisfy, and what has to be written into
     the namelist to realise a layout. None of it is stated twice.
 
+    The grid, the block shape and the range of blocks per rank may be given as lists, and are kept as tuples, so that
+    the partitioning stays hashable.
+
     Args:
         grid (tuple[int, int]): The global grid, as nx_global and ny_global.
         distribution_type (str): The `distribution_type` of the control's domain_nml. Defaults to "cartesian".
@@ -122,8 +127,9 @@ class CICEPartitioning:
             in this range, whatever the distribution, and the rank counts no block size can give so many
             blocks are refused. None (the default) leaves the blocks per rank to the other modes. Meant for
             CICE6, which works out max_blocks itself: that is what lets it be written as -1.
-        nghost (int): The ghost cells around each block, which is the floor on how thin a block may get.
-            Defaults to 1, which is what both CICE5 and CICE6 use in ACCESS.
+        nghost (int): The ghost cells around each block, which is the floor on how thin a block may get. At least
+            1, since CICE exchanges each block's halo through them. Defaults to 1, which is what both CICE5 and CICE6
+            use in ACCESS.
         writes_nprocs (bool): Whether `nprocs` is written into the namelist alongside the rest. Defaults to
             False, which leaves CICE to take its rank count from the communicator it is given.
         grid_is_runtime (bool): Whether the grid extents are namelist entries rather than compile-time
@@ -134,7 +140,7 @@ class CICEPartitioning:
 
     Raises:
         ValueError: If the grid is not two-dimensional and positive, if a pinned block shape does not fit
-            inside it, if the ghost width is negative, or if a range of blocks per rank is not one or comes with
+            inside it, if the ghost width is less than 1, or if a range of blocks per rank is not one or comes with
             a pinned block size.
     """
 
@@ -150,12 +156,19 @@ class CICEPartitioning:
     namelist_group: str = "domain_nml"
 
     def __post_init__(self) -> None:
+        # A list would pass the checks below and then fail to hash, which the cache of _choose_blocks needs.
+        object.__setattr__(self, "grid", tuple(self.grid))
+        object.__setattr__(self, "block_shape", _tuple_or_none(self.block_shape))
+        object.__setattr__(self, "blocks_per_rank_range", _tuple_or_none(self.blocks_per_rank_range))
         if len(self.grid) != 2 or any(extent <= 0 for extent in self.grid):
             raise ValueError(
                 f"CICEPartitioning.grid must be two positive extents, nx_global and ny_global. Got {self.grid}."
             )
-        if self.nghost < 0:
-            raise ValueError(f"CICEPartitioning.nghost must not be negative. Got {self.nghost}.")
+        if self.nghost < 1:
+            raise ValueError(
+                f"CICEPartitioning.nghost must be at least 1: CICE surrounds every block with ghost cells, to exchange "
+                f"its halo with the blocks next to it. Got {self.nghost}."
+            )
         if self.block_shape is not None:
             if len(self.block_shape) != 2 or any(extent <= 0 for extent in self.block_shape):
                 raise ValueError(f"CICEPartitioning.block_shape must be two positive extents. Got {self.block_shape}.")
@@ -329,13 +342,15 @@ class CICEPartitioning:
 
         Returns:
             tuple[LocalConstraint, ...]: The constraints, which is empty where the search chooses only a
-                rank count and there is no decomposition for a constraint to read - unless the block size
-                follows from that rank count, when the one requirement is that some block size does.
+                rank count and there is no decomposition for a constraint to read - unless the control pins the
+                block size, when the one requirement is that there are no more ranks than blocks, or the block
+                size follows from that rank count, when it is that some block size does.
         """
         if self.mode is CICEPartitioningMode.CHOSEN_BLOCKS:
             return (CICEBlocksPerRankConstraint(partitioning=self),)
         if self.mode is CICEPartitioningMode.OPAQUE:
-            return ()
+            # A rank left without a block aborts the run, as check() says.
+            return () if self.block_shape is None else (CICEBlockCountConstraint(partitioning=self),)
         # The blocks have to tile what they cover exactly: a rank left without one aborts the run, and a
         # partial column under a cartesian distribution is not a column the scheme knows how to place. The
         # admissible rank counts therefore thin out as the total grows, so a strategy giving the sea ice a
@@ -354,7 +369,8 @@ class CICEPartitioning:
         kept: under cartesian and rake, on the process grid CICE itself would form for them, and only where
         their blocks split evenly over it, since otherwise some rank holds fewer than its share or none at all;
         under every other scheme, which hands blocks out one at a time, by the average. Of those, the one
-        padding the grid least is chosen, then the squarest, then the one nearest the middle of the range.
+        padding the grid least is chosen, then the squarest, then the one nearest the middle of the range, and then
+        the widest. Each is compared exactly, so that no tie is decided by rounding.
 
         Args:
             n_ranks (int): The ranks the search gave this component.
@@ -484,6 +500,23 @@ class CICEBlocksPerRankConstraint(LocalConstraint):
         return self.partitioning.blocks(layout.n_ranks) is not None
 
 
+@dataclass(frozen=True)
+class CICEBlockCountConstraint(LocalConstraint):
+    """A CICE component whose control pins its block size may not have more ranks than there are blocks.
+
+    Reads the rank count alone, so it applies to a component that carries no domain - which is what one whose
+    distribution forms no process grid a search can choose is.
+
+    Args:
+        partitioning (CICEPartitioning): How the component divides its grid. Must pin a block size.
+    """
+
+    partitioning: CICEPartitioning
+
+    def is_satisfied(self, layout: ComponentLayout) -> bool:
+        return layout.n_ranks <= self.partitioning.n_block_columns * self.partitioning.n_block_rows
+
+
 def _namelist_group(directory: Path, namelist_path: str, namelist_group: str) -> dict:
     """Returns the group of a control's namelist that states how CICE divides its grid, once it is checked.
 
@@ -518,6 +551,11 @@ def _namelist_group(directory: Path, namelist_path: str, namelist_group: str) ->
     if (group.get("block_size_x") is None) != (group.get("block_size_y") is None):
         raise ValueError(f"{path} states one block extent and not the other.")
     return group
+
+
+def _tuple_or_none(pair: tuple[int, int] | None) -> tuple[int, int] | None:
+    """Returns a pair as a tuple, whatever sequence it was given as, or None where there is none."""
+    return None if pair is None else tuple(pair)
 
 
 def _ceil_div(numerator: int, denominator: int) -> int:
@@ -614,12 +652,11 @@ def _choose_blocks(partitioning: CICEPartitioning, n_ranks: int) -> CICEBlocks |
     assert partitioning.blocks_per_rank_range is not None
     fewest, most = partitioning.blocks_per_rank_range
     nx, ny = partitioning.grid
-    min_size = max(1, partitioning.nghost)
     forms_grid = partitioning.distribution_type in _CARTESIAN_DISTRIBUTIONS
 
-    best: tuple[tuple[int, float, float, int], CICEBlocks] | None = None
-    x_sizes = _block_sizes(nx, min_size)
-    y_sizes = _block_sizes(ny, min_size)
+    best: tuple[tuple[int, Fraction, Fraction, int], CICEBlocks] | None = None
+    x_sizes = _block_sizes(nx, partitioning.nghost)
+    y_sizes = _block_sizes(ny, partitioning.nghost)
     for n_blocks_x, size_x in x_sizes.items():
         for n_blocks_y, size_y in y_sizes.items():
             n_blocks = n_blocks_x * n_blocks_y
@@ -636,10 +673,12 @@ def _choose_blocks(partitioning: CICEPartitioning, n_ranks: int) -> CICEBlocks |
                 if not fewest * n_ranks <= n_blocks <= most * n_ranks:
                     continue
                 per_rank = _ceil_div(n_blocks, n_ranks)  # the ranks holding one more than the rest
+            # Compared exactly: a block and its transpose are equally square, which their logarithms in floating
+            # point need not say, and the tie would then be decided by rounding rather than by the width.
             key = (
                 n_blocks_x * size_x * n_blocks_y * size_y - nx * ny,
-                abs(math.log(size_x / size_y)),
-                abs(n_blocks / n_ranks - (fewest + most) / 2),
+                Fraction(max(size_x, size_y), min(size_x, size_y)),
+                abs(Fraction(n_blocks, n_ranks) - Fraction(fewest + most, 2)),
                 -size_x,
             )
             if best is None or key < best[0]:

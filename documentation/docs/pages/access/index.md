@@ -141,7 +141,9 @@ YATM is serial, so every layout gives it one core. The subdomains of MOM5 are at
 are wide, as in ACCESS-ESM1.6. CICE5 keeps the block size that its control fixes. At one degree, the blocks are
 distributed cartesian in one row. The search then chooses how the 24 columns of blocks are shared out, so the number
 of CICE5 ranks divides 24. At a quarter of a degree the blocks are distributed roundrobin, and at a tenth of a degree
-sectrobin. These two distributions form no process grid, so the search only chooses the number of CICE5 ranks.
+sectrobin. These two distributions form no process grid, so the search only chooses the number of CICE5 ranks. A
+rank without a block aborts the run, so the search gives CICE5 no more ranks than there are blocks: 1920 at a quarter
+of a degree and 8100 at a tenth.
 
 To run a layout, a few files are changed. `config.yaml` gets the number of cores of each submodel, and requests
 the total number of cores of the layout as `ncpureq`. The process grid of MOM5 goes into `ocean/input.nml`, and the

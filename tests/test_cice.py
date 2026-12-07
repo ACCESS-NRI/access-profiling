@@ -14,6 +14,7 @@ from access.config import (
 )
 
 from access.profiling.models.cice import (
+    CICEBlockCountConstraint,
     CICEBlocks,
     CICEBlocksPerRankConstraint,
     CICEPartitioning,
@@ -133,6 +134,15 @@ class TestTheConstraintsFollowFromTheMode:
 
         assert CICEPartitioning(grid=GRID, distribution_type="roundrobin").local_constraints == ()
 
+    def test_an_opaque_sea_ice_with_pinned_blocks_has_no_more_ranks_than_blocks(self):
+        """Read off the rank count, as check() refuses: otherwise the search offers a layout the writer refuses."""
+
+        partitioning = CICEPartitioning(grid=GRID, distribution_type="roundrobin", block_shape=(90, 150))  # 4 x 2
+
+        assert partitioning.local_constraints == (CICEBlockCountConstraint(partitioning=partitioning),)
+        assert CICEBlockCountConstraint(partitioning=partitioning).is_satisfied(_ice_layout(8))
+        assert not CICEBlockCountConstraint(partitioning=partitioning).is_satisfied(_ice_layout(9))
+
 
 class TestWhatIsWritten:
     """Only what the layout decided, so that a stale entry never sits beside a fresh one."""
@@ -210,7 +220,8 @@ class TestWhatIsRefused:
         [
             ({"grid": (360,)}, "two positive extents"),
             ({"grid": (360, 0)}, "two positive extents"),
-            ({"grid": GRID, "nghost": -1}, "must not be negative"),
+            ({"grid": GRID, "nghost": -1}, "nghost must be at least 1"),
+            ({"grid": GRID, "nghost": 0}, "nghost must be at least 1"),
             ({"grid": GRID, "block_shape": (30,)}, "two positive extents"),
             ({"grid": GRID, "block_shape": (400, 300)}, "does not fit inside the grid"),
         ],
@@ -218,6 +229,17 @@ class TestWhatIsRefused:
     def test_a_partitioning_that_describes_nothing(self, kwargs, match):
         with pytest.raises(ValueError, match=match):
             CICEPartitioning(**kwargs)
+
+    def test_pairs_given_as_lists_are_kept_as_tuples(self):
+        """As a list is read from a file. A list would fail to hash, which the cache of the chosen blocks needs."""
+
+        chosen = CICEPartitioning(grid=[360, 324], distribution_type="roundrobin", blocks_per_rank_range=[5, 8])
+        pinned = CICEPartitioning(grid=[360, 324], block_shape=[15, 324])
+
+        assert chosen == CICEPartitioning(grid=(360, 324), distribution_type="roundrobin", blocks_per_rank_range=(5, 8))
+        assert chosen.blocks(24) is not None
+        assert pinned == CICEPartitioning(grid=(360, 324), block_shape=(15, 324))
+        assert hash(pinned) == hash(CICEPartitioning(grid=(360, 324), block_shape=(15, 324)))
 
     @pytest.mark.parametrize("n_ranks", [0, -4])
     def test_a_rank_count_that_is_not_positive(self, n_ranks):
@@ -354,6 +376,33 @@ class TestBlocksChosenForTheRankCount:
         blocks = partitioning.blocks(n_ranks)
         assert blocks is not None
         assert (blocks.block_shape, blocks.process_grid) == (block_shape, process_grid)
+
+    def test_a_block_and_its_transpose_are_equally_square(self):
+        """So the widest of them is chosen, as the order says, and not the one whose logarithm rounds lower.
+
+        10 x 8 blocks and 8 x 10 blocks pad the 48 x 47 grid alike, and each gives the 5 ranks 6 blocks. In floating
+        point, the logarithm of 10 / 8 is not exactly that of 8 / 10 negated, which chose the 8 x 10 blocks.
+        """
+
+        partitioning = CICEPartitioning(grid=(48, 47), blocks_per_rank_range=(6, 7), nghost=2)
+
+        assert partitioning.blocks(5) == CICEBlocks(
+            block_shape=(10, 8), block_counts=(5, 6), blocks_per_rank=6, process_grid=(5, 1)
+        )
+
+    def test_two_counts_of_blocks_as_far_from_the_middle_of_the_range(self):
+        """So the widest of them is chosen, as the order says, and not the one whose distance rounds lower.
+
+        4 x 4 and 13 x 13 blocks tile the 52 x 52 grid exactly, and give the 5 ranks 33.8 and 3.2 blocks each on
+        average, both 15.3 from the middle of the range. In floating point the first is a little nearer, which chose
+        the 4 x 4 blocks.
+        """
+
+        partitioning = CICEPartitioning(grid=(52, 52), distribution_type="roundrobin", blocks_per_rank_range=(3, 34))
+
+        assert partitioning.blocks(5) == CICEBlocks(
+            block_shape=(13, 13), block_counts=(4, 4), blocks_per_rank=4, process_grid=None
+        )
 
     def test_blocks_are_never_thinner_than_their_ghost_cells(self):
         partitioning = CICEPartitioning(
