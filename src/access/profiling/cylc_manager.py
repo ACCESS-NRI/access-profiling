@@ -22,7 +22,7 @@ import shutil
 import sqlite3
 import subprocess
 from contextlib import closing
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pandas as pd
 from access.config import ComponentLayout, RoseConfig, RoseConfParser
@@ -138,6 +138,49 @@ def _walltime_duration(hours: float) -> str:
     return f"'{duration}'"
 
 
+def _by_file(changes: dict) -> dict:
+    """Returns changes to the files of a suite, each file keyed by its path as `PurePosixPath` writes it.
+
+    A file can be named in several ways, such as `rose-suite.conf` and `./rose-suite.conf`. Keyed as they are given,
+    the changes made to it under each name would be made to the control's text separately, and the text written last
+    would replace the others. Two names of one file in the same changes, such as those of a choice merged over those
+    of its layout, are refused rather than merged, since which of the two is to be made last cannot be told.
+
+    Args:
+        changes (dict): The changes, keyed by the file of the suite they change, relative to its directory.
+
+    Returns:
+        dict: The same changes, keyed by each file's path in its one spelling.
+
+    Raises:
+        ValueError: If a file is not named by a string, if what a file is given is not a mapping, or if the changes
+            name one file in two ways.
+    """
+    by_file: dict[str, dict] = {}
+    names: dict[str, str] = {}
+    for file, change in changes.items():
+        if not isinstance(file, str):
+            raise ValueError(
+                f"The changes name the file {file!r}, which is not a string. Name a file of the suite by its path "
+                "relative to the suite directory, such as 'rose-suite.conf'."
+            )
+        if not isinstance(change, dict):
+            raise ValueError(
+                f"The changes to {file} are not a mapping: a Rose configuration takes {{section: {{setting: value}}}}, "
+                "and any other file {old text: new text}."
+            )
+        path = str(PurePosixPath(file))
+        if path in by_file:
+            raise ValueError(
+                f"The changes name the file {path} in two ways, {names[path]!r} and {file!r}, so which of their "
+                f"changes is to be made last cannot be told. Name it {path!r} in every change, as the changes the "
+                "application makes for a layout do."
+            )
+        by_file[path] = change
+        names[path] = file
+    return by_file
+
+
 def _source_file(directory: Path, file: str) -> Path:
     """Returns the file of a suite that a change names, refusing one whose writing would reach outside the suite.
 
@@ -188,9 +231,14 @@ def _set_setting(settings: RoseConfig, key: str, value: object, where: str) -> N
         where (str): The section and the file, for a message.
 
     Raises:
-        ValueError: If the key carries ignore marks, if the value is not one line of text with nothing to trim, or if
-            the key cannot be a setting there, as a section's name cannot.
+        ValueError: If the key is not a string or carries ignore marks, if the value is not one line of text with
+            nothing to trim, or if the key cannot be a setting there, as a section's name cannot.
     """
+    if not isinstance(key, str):
+        raise ValueError(
+            f"The changes set {key!r} in {where}, which is not a string. A Rose setting is named as the file names it, "
+            "such as 'MAIN_ATM_PROCX'."
+        )
     # A key with marks would be enabled by `enable`, which drops them: the opposite of what the marks ask for.
     if key.startswith("!"):
         raise ValueError(
@@ -384,10 +432,16 @@ def _replace_text(text: str, layers: list[dict], file: str) -> str:
         str: The file with the replacements made.
 
     Raises:
-        ValueError: If a replacement is not a string, if a text to replace is empty, or if it does not occur.
+        ValueError: If a text to replace or a replacement is not a string, if a text to replace is empty, or if it
+            does not occur.
     """
     for layer in layers:
         for old, new in layer.items():
+            if not isinstance(old, str):
+                raise ValueError(
+                    f"The changes to {file} replace {old!r}, which is not a string. A file other than a Rose "
+                    "configuration takes texts to replace, {old text: new text}."
+                )
             if not isinstance(new, str):
                 raise ValueError(
                     f"The changes to {file} replace {old!r} by {new!r}, which is not a string. A file other than a "
@@ -481,7 +535,8 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         This is both what `_refuse_plans` checks and what `_create_experiments` writes, so that the two cannot
         disagree. The changes are made in layers, each over the one before: the control options, the plan's changes,
         and its walltime. A file the same changes are made to for several experiments is edited once, since reading
-        a large Rose configuration takes seconds. A file named by a symbolic link is read through it, and its text
+        a large Rose configuration takes seconds. A file is keyed by its path as `_by_file` writes it, so that changes
+        naming it in two ways are made to one text. A file named by a symbolic link is read through it, and its text
         is keyed by the name given, not by the file the link leads to.
 
         Args:
@@ -496,9 +551,10 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         Raises:
             FileNotFoundError: If the optional configuration of a key that the `opts=` of a Rose configuration names,
                 not in brackets, does not exist.
-            ValueError: If the application's name cannot begin the name of a suite, if a plan states a walltime and
-                the application no `walltime_variable` or the plan's changes set it, if a change cannot be made, or
-                if the optional configurations would undo one, or one of them cannot be read, as `_refuse_undone` says.
+            ValueError: If the application's name cannot begin the name of a suite, if the changes are not of the
+                shape `_by_file` takes, if a plan states a walltime and the application no `walltime_variable` or the
+                plan's changes set it, if a change cannot be made, or if the optional configurations would undo one,
+                or one of them cannot be read, as `_refuse_undone` says.
         """
         if _SUITE_NAME.fullmatch(self.application.name) is None:
             raise ValueError(
@@ -510,7 +566,7 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         texts: dict[tuple[Path, str], str] = {}
         edits = {}
         for plan in plans:
-            layers = [control_options, plan.changes]
+            layers = [_by_file(control_options), _by_file(plan.changes)]
             if plan.walltime_hours is not None:
                 if walltime_variable is None:
                     raise ValueError(
@@ -520,7 +576,9 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
                         "states it in."
                     )
                 # A scaling study gives each size its walltime, which would silently replace the one the changes state.
-                if walltime_variable in plan.changes.get(SUITE_CONF, {}).get(SUITE_VARIABLES, {}):
+                # Settings of another shape are refused by `_edit_conf`, with the other changes to the file.
+                variables = layers[1].get(SUITE_CONF, {}).get(SUITE_VARIABLES)
+                if isinstance(variables, dict) and walltime_variable in variables:
                     raise ValueError(
                         f"The changes of a scaling study set {walltime_variable} in {SUITE_CONF}, which the walltime "
                         "of the plan sets for each size. Give the walltime as the walltime argument of "
@@ -535,11 +593,6 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
             files = {}
             for file in dict.fromkeys(file for layer in layers for file in layer):
                 changes = [layer[file] for layer in layers if file in layer]
-                if not all(isinstance(change, dict) for change in changes):
-                    raise ValueError(
-                        f"The changes to {file} are not a mapping: a Rose configuration takes {{section: {{setting: "
-                        "value}}, and any other file {old text: new text}."
-                    )
                 is_conf = Path(file).suffix == ".conf"
                 source = _source_file(conf_dir if is_conf else control_dir, file)
                 key = (source, repr(changes))
@@ -578,7 +631,9 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         `~/cylc-run/<suite name>`, where `rose suite-run` run in the copy installs the suite. A plan being regenerated
         is written into the copy the experiment has already.
 
-        The changes are the engine's words, keyed by the file of the suite they change, relative to its directory:
+        The changes are the engine's words, keyed by the file of the suite they change, relative to its directory. A
+        file is named once in each set of changes: `rose-suite.conf` and `./rose-suite.conf` are one file. What a file
+        takes depends on its kind:
 
         - a Rose configuration, whose name ends in `.conf`, takes the settings of each section, `{section: {setting:
           value}}`, with those of no section under `""`. A value is a string, written as the file is to state it,
@@ -602,9 +657,10 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
 
         Raises:
             ValueError: If this manager has no control, if the control suite is not in its directory, if the
-                application's name cannot begin the name of a suite, if a plan states a walltime and the application
-                no `walltime_variable` or the plan's changes set it, or if a change cannot be made: a file it names is
-                not a file of the suite,
+                application's name cannot begin the name of a suite, if the changes are not keyed by the files of
+                the suite, name one file in two ways or give a file anything but a mapping, if a plan states a
+                walltime and the application no `walltime_variable` or the plan's changes set it, or if a change
+                cannot be made: a file it names is not a file of the suite,
                 or is reached through a symbolic link to a directory, a section it names is not in the file, a value
                 is not one line of text, a text to replace does not occur, or the optional configurations named by
                 the `opts=` of the file would undo it, or one of them cannot be read, as `_refuse_undone` says.

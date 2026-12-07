@@ -232,7 +232,9 @@ already have an experiment are skipped.
 
 The control options, like the changes of a
 [configuration choice](../user-guide/configuration-choices.md), are given for each file of the suite. The file is
-named by its path relative to the directory of the suite. What you give for it depends on the kind of file:
+named by its path relative to the directory of the suite. Name each file in one way: `rose-suite.conf` and
+`./rose-suite.conf` are the same file, and changes that name it in both ways are refused. The changes that the
+package makes for a layout name it `rose-suite.conf`. What you give for a file depends on the kind of file:
 
 | File | What you give | Example |
 |---|---|---|
@@ -617,6 +619,7 @@ These are the messages you may see when you generate and run the experiments of 
 | `There is no ..., the optional configuration of the key '...' for .... ...` | The `opts=` of a file of the control names a key whose optional configuration does not exist. Rose refuses to run the suite too. Add the file, or write the key in brackets, as `(key)`, where the file may be missing. |
 | `... has no section [...] in use, ...` | The file has no such section, or ignores it where it writes its header last. Check the name of the section in the file. |
 | `The changes to ... replace '...', which does not occur in it. ...` | The control writes the text in another way, or an earlier change has replaced it already. Copy the text from the file. |
+| `The changes name the file ... in two ways, ...` | The changes name one file in two ways, such as `./rose-suite.conf` and `rose-suite.conf`, or the changes of a choice name it in another way than those of its layout. Name it as the message says, in every change. |
 | `The changes set ... to ..., which is not a string. ...` | A value of a Rose configuration is given as a number. Give it as a string, as the file is to state it. |
 | `The changes name the file ..., which is reached through the symbolic link ... to a directory. ...` | Writing the file would change a file in the directory that the link leads to. Name the file through that directory instead, if it is in the suite. |
 | `The name of the application, '...', cannot begin the name of a suite, ...` | The name has a character that the name of a directory of a suite cannot have. Give the configuration another name. |

@@ -352,7 +352,10 @@ guide with the change.
   names a suite after its directory and Cylc runs every suite of a user in `~/cylc-run/<suite name>`, which is the
   experiment's `run_path`. `_edits` works out the text of every file a call changes and writes nothing: it is what
   `_refuse_plans` checks and what `_create_experiments` writes, so the two cannot disagree, and `_refuse_plans` keeps it
-  (`_checked`) for `_create_experiments` to write, since a large `.conf` takes seconds to read. A `.conf` file is edited
+  (`_checked`) for `_create_experiments` to write, since a large `.conf` takes seconds to read. It keys each file by its
+  path as `PurePosixPath` writes it (`_by_file`), so that `./rose-suite.conf` is changed in layers with
+  `rose-suite.conf` rather than from the control's text apart, and refuses one set of changes naming a file in two
+  ways. A `.conf` file is edited
   with `RoseConfParser` (`{section: {key: value}}`, `""` for no section, an ignored setting enabled where it stands, and
   one written more than once set where it is written last, with `RoseConfig.enable`), any other by text replacement,
   refused where the text does not occur. A `.conf` change that the optional configurations named by the file's `opts=`
