@@ -993,9 +993,12 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         attempt at it in the task_jobs table: 0 where the attempt succeeded, non-zero where it failed, and nothing
         while it is still going or where its job could not be submitted. A suite has failed as soon as Cylc gives up
         on one of its tasks, whose state is then `failed` or `submit-failed`. It is done once the latest attempt at
-        every task it has recorded has succeeded, and still running otherwise. An attempt that failed therefore fails
-        the suite only where Cylc does not run the task again, as it does where the suite sets `execution retry
-        delays`, and not at all where a later attempt succeeds.
+        every task it has recorded has succeeded and every task is `succeeded` or `expired`, and still running
+        otherwise. An attempt that failed therefore fails the suite only where Cylc does not run the task again, as it
+        does where the suite sets `execution retry delays`, and not at all where a later attempt succeeds. A task that
+        has not been submitted yet has no attempt, only a state, such as `waiting`, `queued` or `held`: a suite
+        between two tasks, or stopped before its last one, is still running, since one read as done would be archived,
+        and an archived experiment is never looked at again.
 
         Args:
             path (Path): Path to the experiment directory. Unused: the database lives with the run.
@@ -1031,7 +1034,7 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
 
         if states & {"failed", "submit-failed"}:
             return ProfilingExperimentStatus.FAILED
-        if any(status != 0 for status in statuses):
+        if any(status != 0 for status in statuses) or states - {"succeeded", "expired"}:
             return ProfilingExperimentStatus.RUNNING
         return ProfilingExperimentStatus.DONE
 

@@ -70,7 +70,7 @@ class TestParseStatus:
     """The state a suite reached, read back from the states and the run statuses Cylc records per task."""
 
     @staticmethod
-    def _suite_db(run_path, tasks, states=None):
+    def _suite_db(run_path, tasks, states=None, pending=None):
         """Writes a cylc-suite.db recording the attempts at each task, `task<i>`, and the state Cylc left it in.
 
         Args:
@@ -78,6 +78,8 @@ class TestParseStatus:
             tasks (list): The run status of each task's one attempt, or the list of the run statuses of its attempts.
             states (dict[str, str] | None): The state of a task, by name, where it is not the one its latest attempt
                 leaves it in: `succeeded` for 0, `running` for None and `failed` for any other run status.
+            pending (dict[str, str] | None): The state of each task that has no attempt, by name, as one not yet
+                submitted has.
         """
         run_path.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(run_path / "cylc-suite.db")) as connection, connection:
@@ -94,6 +96,7 @@ class TestParseStatus:
                 connection.execute(
                     "INSERT INTO task_states VALUES (?, '1', ?)", (name, (states or {}).get(name, state))
                 )
+            connection.executemany("INSERT INTO task_states VALUES (?, '1', ?)", (pending or {}).items())
 
     def test_every_task_succeeded_is_done(self, manager, tmp_path):
         self._suite_db(tmp_path, [0, 0, 0])
@@ -128,6 +131,18 @@ class TestParseStatus:
         """Its attempt has no run status, as one still going has none, but Cylc has given up on it."""
         self._suite_db(tmp_path, [0, None], states={"task1": "submit-failed"})
         assert manager.parse_status(Path("/fake/expt"), tmp_path) == ProfilingExperimentStatus.FAILED
+
+    @pytest.mark.parametrize("state", ["waiting", "runahead", "queued", "ready", "held"])
+    def test_a_task_still_to_run_keeps_the_suite_running(self, manager, tmp_path, state):
+        """As between two tasks, or in a suite stopped before its last one: every job submitted so far succeeded, but
+        a task has not been submitted. Read as done, the suite would be archived, and never looked at again."""
+        self._suite_db(tmp_path, [0, 0], pending={"task2": state})
+        assert manager.parse_status(Path("/fake/expt"), tmp_path) == ProfilingExperimentStatus.RUNNING
+
+    def test_an_expired_task_does_not_keep_the_suite_running(self, manager, tmp_path):
+        """Cylc expires a task that is too late to run, and the suite finishes without it."""
+        self._suite_db(tmp_path, [0], pending={"task1": "expired"})
+        assert manager.parse_status(Path("/fake/expt"), tmp_path) == ProfilingExperimentStatus.DONE
 
     def test_no_task_recorded_yet_says_nothing(self, manager, tmp_path):
         self._suite_db(tmp_path, [])

@@ -371,8 +371,11 @@ each suite it ran.
 The manager then checks how each suite is going by reading the database in its run directory, as described in
 [Experiments and their statuses](../user-guide/index.md#experiments-and-their-statuses). A suite fails as soon as
 one of its tasks fails and Cylc does not run it again. Some suites retry a task that failed, as those of ACCESS-AM3
-retry the UM once: the suite is RUNNING until the retry ends. You can also run a suite by hand, with
-`rose suite-run` in its directory, and the manager follows it in the same way.
+retry the UM once: the suite is RUNNING until the retry ends. A suite is DONE only once each of its tasks has
+succeeded or expired, which is what Cylc does with a task that is too late to run. This means that a suite between
+two tasks, or one stopped before its last task, is RUNNING. Its database still lists the tasks that are to run, as
+`waiting`, `queued` or `held`. You can also run a suite by hand, with `rose suite-run` in its directory, and the
+manager follows it in the same way.
 
 ## Running failed suites again
 
@@ -559,8 +562,9 @@ values, such as strings, numbers and lists, since they are kept in the record of
 number of ranks of the I/O server, which a table or a plot can use as a coordinate.
 
 The status of each suite is read from its run directory. A suite is DONE if all its tasks succeeded, FAILED if
-one of them failed and is not run again, RUNNING if some tasks are still going, and NEW if it has not run. Note that if you register a
-suite without its run directory, it stays NEW, because the manager has nowhere to read its status from.
+one of them failed and is not run again, RUNNING if some tasks are still going or still to run, and NEW if it has
+not run. Note that if you register a suite without its run directory, it stays NEW, because the manager has nowhere
+to read its status from.
 
 The manager also records which version of the suite ran, in the history of the study. When `rose suite-run` runs a
 suite, it writes the version control information of the suite into `log/rose-suite-run.version`, in the run
