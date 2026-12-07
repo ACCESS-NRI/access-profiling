@@ -26,7 +26,9 @@ manager.status()
 ```
 
 This returns a table with one row for each experiment, under its name. The columns are its status, the number of
-CPUs its job occupied, the key of its layout, and one column for each of its labels. A value that is not known, such
+CPUs its job occupied, the key of its layout, and one column for each of its labels. A label named as a column, such
+as `status`, is shown under `status (label)`, and a label named `status (label)` under `status (label) (label)`, so
+that no column replaces another. A value that is not known, such
 as the number of CPUs of a job that has not run, or a label the experiment does not have, shows as `<NA>` in a column
 of numbers and as an empty cell in a column of text. The numbers keep their type, so you can still sort and compare
 them. An experiment created from a [configuration choice](configuration-choices.md) without a layout has

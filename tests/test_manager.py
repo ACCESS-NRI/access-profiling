@@ -278,6 +278,19 @@ def test_a_label_named_as_a_column_of_the_status_has_a_column_of_its_own():
     assert (status.loc["a", "status"], status.loc["a", "status (label)"]) == ("DONE", "baseline")
 
 
+def test_labels_named_as_a_column_and_as_its_label_keep_columns_of_their_own():
+    """A label `status (label)` is renamed as well, so that the label `status` does not take its column, and each
+    label is under the same column in every row, whatever labels the row has beside it."""
+    manager = MockProfilingManager([Path("/fake/work_dir/a"), Path("/fake/work_dir/b")])
+    manager.experiments["a"].labels = {"status": "baseline", "status (label)": "second"}
+    manager.experiments["b"].labels = {"status": "perturbed"}
+
+    status = manager.status()
+
+    assert status["status (label)"].to_dict() == {"a": "baseline", "b": "perturbed"}
+    assert status["status (label) (label)"].to_dict() == {"a": "second", "b": ""}
+
+
 def test_status_asks_the_engine_and_shows_the_labels():
     """A status does not outlive the session, so the table of them is read afresh, and says what the names do not."""
     manager = MockProfilingManager([Path("/fake/work_dir/a"), Path("/fake/work_dir/b")], ncpus=[4, 8])
@@ -319,6 +332,18 @@ def test_a_table_types_each_column_by_its_values():
     assert [table.loc["b", "stage"], table.loc["c", "grid"]] == ["", ""]
     assert list(table.sort_values("blocks", ascending=False).index) == ["c", "a", "b"]
     assert list(table.index[table["spin-up"] == True]) == ["a"]  # noqa: E712
+
+
+def test_an_integer_too_large_for_a_nullable_integer_is_kept_as_it_is():
+    """`Int64` cannot hold an integer of more than 64 bits, and `Float64` would round it, so its column is one of
+    objects, empty where a row has no value, rather than the table raising."""
+    manager = MockProfilingManager([Path("/fake/work_dir/a"), Path("/fake/work_dir/b")])
+    manager.experiments["a"].labels = {"seed": 2**70}
+
+    status = manager.status()
+
+    assert status["seed"].dtype == object
+    assert status["seed"].to_dict() == {"a": 2**70, "b": ""}
 
 
 def test_status_says_which_layout_an_experiment_keeps_where_it_knows(tmp_path):

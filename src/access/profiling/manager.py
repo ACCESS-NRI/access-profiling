@@ -167,7 +167,9 @@ def _with_labels(row: dict, labels: Mapping, columns: Collection[str] = ()) -> d
     """Returns a row of a table with the labels as columns of their own, beside those of the table.
 
     A label named as a column of the table, such as `status` or `layout`, is shown as "<key> (label)", so that neither
-    replaces the other.
+    replaces the other. So is a label named so already, such as `status (label)`, which would otherwise replace the
+    label `status`, or be replaced by it. Whether a label is renamed depends on its key alone, so that it is put under
+    the same column in every row whatever the other labels of the row are.
 
     Args:
         row (dict): The columns of the table, for one row.
@@ -178,7 +180,15 @@ def _with_labels(row: dict, labels: Mapping, columns: Collection[str] = ()) -> d
     Returns:
         dict: The row, with the labels.
     """
-    return row | {f"{key} (label)" if key in row or key in columns else key: value for key, value in labels.items()}
+    taken = {*row, *columns}
+
+    def shown(key: str) -> str:
+        column = key
+        while column.endswith(" (label)"):
+            column = column.removesuffix(" (label)")
+        return f"{key} (label)" if column in taken else key
+
+    return row | {shown(key): value for key, value in labels.items()}
 
 
 def _frame(rows: list[dict], columns: list[str], integers: Collection[str] = ()) -> pd.DataFrame:
@@ -189,7 +199,8 @@ def _frame(rows: list[dict], columns: list[str], integers: Collection[str] = ())
     and an empty string beside numbers would make the column one of objects, which raises when it is sorted or compared.
     A column of numbers or of booleans therefore takes the nullable type of pandas, `Int64`, `Float64` or `boolean`,
     whose missing value `<NA>` sorts last and is left out of comparisons and sums. Any other column, of text such as a
-    layout, holds an empty string where a row has no value, and selecting rows by a value works in both.
+    layout, holds an empty string where a row has no value, and selecting rows by a value works in both. So does a
+    column of numbers with an integer of more than 64 bits, such as a label, which neither nullable type holds exactly.
 
     Args:
         rows (list[dict]): The rows, keyed by column.
@@ -218,9 +229,13 @@ def _column(values: list, integers: bool) -> pd.Series:
     if present and all(isinstance(value, bool) for value in present):
         return pd.Series(values, dtype="boolean")
     numbers = [value for value in present if isinstance(value, int | float) and not isinstance(value, bool)]
-    if integers or (present and len(numbers) == len(present) and all(isinstance(value, int) for value in numbers)):
+    # An integer of more than 64 bits does not fit in `Int64`, and `Float64` would round it, so a column with one is
+    # left one of objects, which keeps it as it is.
+    fits = all(isinstance(value, float) or -(2**63) <= value < 2**63 for value in numbers)
+    whole = bool(present) and len(numbers) == len(present) and all(isinstance(value, int) for value in numbers)
+    if fits and (integers or whole):
         return pd.Series(values, dtype="Int64")
-    if present and len(numbers) == len(present):
+    if fits and present and len(numbers) == len(present):
         return pd.Series(values, dtype="Float64")
     return pd.Series(["" if value is None else value for value in values], dtype=object)
 

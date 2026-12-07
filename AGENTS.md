@@ -427,11 +427,14 @@ guide with the change.
   `retry_failed`, and skips the rest for the reason `_not_submitted` gives. `_not_submitted` refuses a status it does
   not know, as `archive_experiments` and `_ready_to_archive` do, so that a new one is never submitted by default. A
   label named as a column of a table, such as `status` or `outcome`, is shown as `"<key> (label)"` (`_with_labels`), in
-  the plan's table too. **These tables and the plan's hold no NaN and no None**: `_frame` gives a column of numbers or
-  booleans the nullable type of pandas (`Int64`, `Float64`, `boolean`), whose missing value `<NA>` sorts and compares,
-  as `ncpus` and a plan's `cores` always are, and leaves a cell of text empty. NaN would turn the integers of a column
-  into floats, and an empty string beside numbers would make the column one of objects, which raises when sorted or
-  compared. The layout of an experiment planned or generated without one is `_CONTROL_LAYOUT`, and that of one added by
+  the plan's table too, and so is a label named so already, such as `status (label)`, so that no label takes another's
+  column. Whether a label is renamed depends on its key alone, so that it has one column in every row. **These tables
+  and the plan's hold no NaN and no None**: `_frame` gives a column of numbers or booleans the nullable type of pandas
+  (`Int64`, `Float64`, `boolean`), whose missing value `<NA>` sorts and compares, as `ncpus` and a plan's `cores` always
+  are, and leaves a cell of text empty. NaN would turn the integers of a column into floats, and an empty string beside
+  numbers would make the column one of objects, which raises when sorted or compared. The exception is a column with an
+  integer of more than 64 bits, which `Int64` cannot hold and `Float64` would round: it is one of objects, as text is.
+  The layout of an experiment planned or generated without one is `_CONTROL_LAYOUT`, and that of one added by
   hand, which is not known, is empty. `status()` asks the engine first. How a run is submitted is an argument of the
   call that submits it, never an attribute set in another cell: Payu's `nruns` and `startfrom_restart` are
   `run_experiments`'.
