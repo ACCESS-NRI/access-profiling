@@ -13,6 +13,7 @@ import hashlib
 import json
 import logging
 import os
+import posixpath
 import re
 import subprocess
 from pathlib import Path
@@ -110,6 +111,53 @@ def _refuse_no_start_point(control: ControlSource) -> None:
             "clones the control and branches every experiment from a particular state of it, so it has "
             "to be told which: give the control a tag, a branch, a commit or a revision."
         )
+
+
+def _refuse_config_yaml_spelling(changes: dict) -> None:
+    """Refuses the changes of a plan that name `config.yaml` by another spelling of its path, such as `./config.yaml`.
+
+    The manager reads the laboratory, the experiment and the walltime under `config.yaml` alone, so changes keyed
+    otherwise would escape those refusals. The generator writes `./config.yaml` to the same file, beside the changes
+    keyed `config.yaml` rather than merged with them, and drops `config.yaml/`, since it chooses how to write a file by
+    the suffix of its key.
+
+    Args:
+        changes (dict): Changes keyed by file, in the generator's format.
+
+    Raises:
+        ValueError: If a key names `config.yaml` but is not spelled so.
+    """
+    for key in changes:
+        if key != "config.yaml" and posixpath.normpath(key) == "config.yaml":
+            raise ValueError(
+                f"The changes of an experiment name config.yaml as {key!r}. The manager reads what Payu is told of the "
+                "laboratory, the experiment and the walltime under 'config.yaml' alone, so write the key as "
+                "'config.yaml'."
+            )
+
+
+def _refuse_control_paths(changes: dict) -> None:
+    """Refuses changes made to the control keyed by a path that is not that of a file in the clone, as Git writes it.
+
+    The generator applies a change to the control only where its key is the exact path of a file in the clone,
+    relative to it, since it looks each file up by that path, and drops any other without a word. The experiments
+    would then run without the change. A key naming a file the control does not have is dropped too, but that
+    cannot be told before the clone exists.
+
+    Args:
+        changes (dict): Changes keyed by file, in the generator's format.
+
+    Raises:
+        ValueError: If a key is an absolute path, or a relative one written otherwise than as it normalises.
+    """
+    for key in changes:
+        if posixpath.isabs(key) or posixpath.normpath(key) != key:
+            raise ValueError(
+                f"The changes made to the control name the file {key!r}. experiment-generator applies a change to "
+                "the control only where its key is the path of a file of the clone, relative to it and written as "
+                f"Git writes it, and drops any other without a word. Write the key as the path relative to the "
+                f"control, such as {posixpath.normpath(key).lstrip('/')!r}."
+            )
 
 
 def _generator_config(
@@ -382,9 +430,11 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         Raises:
             ValueError: If this manager has no `lab_dir`, if the control states no start point, which the generator
                 needs to branch from, if the application and the control options both give a list for one key, if
-                the control options name a laboratory, if the changes made to the control name an experiment, if
-                the changes of a plan name a laboratory or an experiment, or if they name a walltime and the plan
-                has one of its own.
+                the changes made to the control name a file by a path that is absolute or not normalised, such as
+                `./config.yaml`, if those of a plan name `config.yaml` by another spelling of its path, if the
+                control options name a laboratory, if the changes made to the control name an experiment, if the
+                changes of a plan name a laboratory or an experiment, or if they name a walltime and the plan has one
+                of its own.
             RuntimeError: If `PAYU_LAB_PATH` is set in the environment.
         """
         if self.laboratory is None:
@@ -395,6 +445,9 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         _refuse_payu_lab_path()
         assert self.control is not None, "the base class refuses a manager with no control before generating"
         _refuse_no_start_point(self.control)
+        _refuse_control_paths(self._control_options())
+        for plan in plans:
+            _refuse_config_yaml_spelling(plan.changes)
         # Merged here, before a number is taken, rather than first in _create_experiments.
         if "experiment" in self._control_options().get("config.yaml", {}):
             raise ValueError(
@@ -456,9 +509,11 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
 
         Raises:
             ValueError: If this manager has no control or no `lab_dir`, if the control states no start point,
-                which the generator needs to branch from, if the control options name a laboratory, if the
-                changes made to the control name an experiment, if the changes of a plan name a laboratory or an
-                experiment, or if they name a walltime and the plan has one.
+                which the generator needs to branch from, if the changes made to the control name a file by a path
+                that is absolute or not normalised, if those of a plan name `config.yaml` by another spelling of its
+                path, if the control options name a laboratory, if the changes made to the control name an
+                experiment, if the changes of a plan name a laboratory or an experiment, or if they name a walltime
+                and the plan has one.
             RuntimeError: If `PAYU_LAB_PATH` is set in the environment.
             Exception: Whatever the experiment generator raises, unchanged.
         """
@@ -952,12 +1007,31 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
             logger.debug(f"No Payu job file found under {path / 'archive/payu_jobs'}.")
             return None
 
-        job_file = job_files[max(job_files)]
+        return PayuManager._read_job_file(job_files[max(job_files)])
+
+    @staticmethod
+    def _read_job_file(job_file: Path) -> dict | None:
+        """Returns what one Payu job file records, if it can be read.
+
+        Payu writes each job file as a JSON object. One that cannot be read, is not UTF-8, is not JSON or holds
+        anything but an object is not Payu's record of a run, and says nothing: the reason is logged at DEBUG.
+
+        Args:
+            job_file (Path): Path to a Payu job file.
+
+        Returns:
+            dict | None: The parsed job file, or None if it cannot be read as one.
+        """
         try:
-            return json.loads(job_file.read_text())
-        except (OSError, json.JSONDecodeError) as error:
+            # A decoding error, UnicodeDecodeError or json.JSONDecodeError, is a ValueError.
+            job_info = json.loads(job_file.read_text())
+        except (OSError, ValueError) as error:
             logger.debug(f"Could not read the Payu job file {job_file}: {error}.")
             return None
+        if not isinstance(job_info, dict):
+            logger.debug(f"The Payu job file {job_file} holds {type(job_info).__name__}, not a JSON object.")
+            return None
+        return job_info
 
     def _added_versions(self, experiment: ProfilingExperiment) -> dict:
         """Returns the versions the runs of an added experiment used, as Payu recorded them in its job files.
@@ -982,10 +1056,8 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         """
         runs = []
         for run, job_file in sorted(self._run_job_files(experiment.path).items()):
-            try:
-                job_info = json.loads(job_file.read_text())
-            except (OSError, json.JSONDecodeError) as error:
-                logger.debug(f"Could not read the Payu job file {job_file}: {error}.")
+            job_info = self._read_job_file(job_file)
+            if job_info is None:
                 continue
             runs.append(
                 {
@@ -1011,6 +1083,11 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         so a run without a verdict is reported failed when PBS says its job is over, and running otherwise,
         including when the scheduler cannot be asked. See _job_is_over.
 
+        A run that succeeded is done, unless Payu is to follow it with another: an experiment submitted for several
+        runs (`nruns`) is submitted one run at a time, each job submitting the next once it has recorded its verdict.
+        Such a run reads as running until PBS says its job is over, by when the job file of the next run is written,
+        unless Payu stopped there, its `stop_run` file found or the next submission failed.
+
         Args:
             path (Path): Path to the Payu experiment directory.
             run_path (Path | None): Optional path to a separate runs directory. Unused for Payu experiments.
@@ -1032,6 +1109,12 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
             return ProfilingExperimentStatus.RUNNING
 
         if run_status == 0:
+            # Payu records, as payu_n_runs, the runs still to go when the run started, this one included, and submits
+            # the next only after recording its verdict on this one, from the same job. Until that job is over, the
+            # next run may yet appear; once it is, Payu has submitted it or stopped.
+            remaining = job_info.get("payu_n_runs")
+            if isinstance(remaining, int) and remaining > 1 and not self._job_is_over(job_info):
+                return ProfilingExperimentStatus.RUNNING
             return ProfilingExperimentStatus.DONE
 
         # Payu's own status covers the whole run, so a non-zero one is a failure wherever it happened. The

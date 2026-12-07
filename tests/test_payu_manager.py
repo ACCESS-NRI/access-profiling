@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import subprocess
 from pathlib import Path
 from unittest import mock
@@ -324,6 +325,20 @@ class TestParseStatus:
         job_file.write_text("{ this is not json")
         assert manager.parse_status(tmp_path) is None
 
+    @pytest.mark.parametrize("content", [b"[]", b'"queued"', b"\xff\xfe\x00{"], ids=["a list", "a string", "not UTF-8"])
+    def test_a_job_file_that_is_not_a_json_object_says_nothing(self, manager, tmp_path, caplog, content):
+        """parse_status never raises: a job file Payu did not write as an object is not Payu's record of a run."""
+
+        job_file = write_job_file(tmp_path, 0, {"stage": "archive", "payu_run_status": 0})
+        job_file.write_bytes(content)
+        (tmp_path / "config.yaml").write_text("ncpus: 4\n")
+
+        with caplog.at_level(logging.DEBUG, logger="access.profiling.payu_manager"):
+            assert manager.parse_status(tmp_path) is None
+        assert str(job_file) in caplog.text
+        # The core count falls back to the configuration, as it does for a job file that is not JSON.
+        assert manager.parse_ncpus(tmp_path) == 4
+
     def test_payus_lock_and_temporary_files_are_ignored(self, manager, tmp_path):
         """Payu leaves a lock beside each job file, and a timestamped copy when a lock times out."""
 
@@ -416,6 +431,53 @@ class TestKilledJobs:
 
         assert manager.parse_status(tmp_path) == ProfilingExperimentStatus.DONE
         mock_run.assert_not_called()
+
+
+class TestMoreRunsToCome:
+    """A run of an experiment submitted for several, which its own job follows with the next once it has a verdict.
+
+    Payu records the runs still to go as payu_n_runs, this one included, when the run starts. The job records its
+    verdict, then submits the next run, whose job file only then appears: until the job is over, the run is not the
+    last of the experiment.
+    """
+
+    JOB = TestKilledJobs.JOB
+    SUCCEEDED = {"stage": "archive", "payu_run_status": 0, "scheduler_job_id": JOB, "scheduler_type": "pbs"}
+
+    @mock.patch("access.profiling.payu_manager.subprocess.run")
+    def test_a_run_followed_by_another_is_running_while_its_job_is(self, mock_run, manager, tmp_path):
+        write_job_file(tmp_path, 0, self.SUCCEEDED | {"payu_current_run": 0, "payu_n_runs": 3})
+        mock_run.return_value = TestKilledJobs().job_in_state("R")
+
+        assert manager.parse_status(tmp_path) == ProfilingExperimentStatus.RUNNING
+
+    @mock.patch("access.profiling.payu_manager.subprocess.run")
+    def test_it_is_done_once_its_job_is_over_without_another(self, mock_run, manager, tmp_path):
+        """Payu stopped there: a stop_run file, or a submission that failed. The runs it made are done."""
+
+        write_job_file(tmp_path, 0, self.SUCCEEDED | {"payu_current_run": 0, "payu_n_runs": 3})
+        mock_run.return_value = TestKilledJobs().job_in_state("F")
+
+        assert manager.parse_status(tmp_path) == ProfilingExperimentStatus.DONE
+
+    @mock.patch("access.profiling.payu_manager.subprocess.run")
+    def test_the_last_run_needs_no_question(self, mock_run, manager, tmp_path):
+        write_job_file(tmp_path, 2, self.SUCCEEDED | {"payu_current_run": 2, "payu_n_runs": 1})
+
+        assert manager.parse_status(tmp_path) == ProfilingExperimentStatus.DONE
+        mock_run.assert_not_called()
+
+    @mock.patch("access.profiling.payu_manager.ExperimentRunner")
+    @mock.patch("access.profiling.payu_manager.subprocess.run")
+    def test_it_is_neither_run_again_nor_archived_meanwhile(self, mock_run, mock_experiment_runner, manager):
+        path = manager.work_dir / "exp-0001" / "config"
+        write_job_file(path, 0, self.SUCCEEDED | {"payu_current_run": 0, "payu_n_runs": 3})
+        manager.experiments["exp-0001"] = ProfilingExperiment(path=path)
+        mock_run.return_value = TestKilledJobs().job_in_state("R")
+
+        assert manager.run_experiments(nruns=3)["outcome"].to_dict() == {"exp-0001": "skipped: still running"}
+        assert manager.archive_experiments()["outcome"].to_dict() == {"exp-0001": "skipped: still running"}
+        mock_experiment_runner.assert_not_called()
 
 
 class TestLatestAttempt:
@@ -572,6 +634,18 @@ class TestAddedVersions:
 
         assert [run["run"] for run in engine["runs"]] == [0]
         assert f"Could not read the Payu job file {unreadable}" in caplog.text
+
+    def test_a_job_file_that_is_not_a_json_object_is_left_out(self, manager, caplog):
+        release = manager.work_dir / "release"
+        write_job_file(release, 0, self.job_info("1f0c3a9"))
+        listed = write_job_file(release, 1, {})
+        listed.write_text("[]")
+
+        with caplog.at_level(logging.DEBUG, logger="access.profiling.payu_manager"):
+            engine = self.engine_of_added(manager)
+
+        assert [run["run"] for run in engine["runs"]] == [0]
+        assert f"The Payu job file {listed} holds list, not a JSON object" in caplog.text
 
 
 class TestRecordedNcpus:
@@ -2214,6 +2288,47 @@ class TestLaboratory:
         mock_experiment_generator.assert_not_called()
         assert not (manager.work_dir / STUDY_FILENAME).exists(), "nor is a number taken"
 
+    @pytest.mark.parametrize(
+        "control_options, control_changes",
+        [({"./config.yaml": {"laboratory": "/elsewhere"}}, {}), ({}, {"./config.yaml": {"experiment": "mine"}})],
+    )
+    @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
+    def test_config_yaml_by_another_spelling_in_the_changes_to_the_control_is_refused(
+        self, mock_experiment_generator, manager, control_options, control_changes
+    ):
+        """The generator would drop the change without a word, and the refusals of the laboratory and the experiment,
+        which read the changes under 'config.yaml', would not see it."""
+        with (
+            mock.patch.object(
+                MockPayuConfiguration, "control_changes", new_callable=mock.PropertyMock, return_value=control_changes
+            ),
+            pytest.raises(ValueError, match=r"The changes made to the control name the file '\./config.yaml'"),
+        ):
+            self.generate(manager, control_options)
+        mock_experiment_generator.assert_not_called()
+        assert not (manager.work_dir / STUDY_FILENAME).exists(), "nor is a number taken"
+
+    @pytest.mark.parametrize(
+        ("key", "written"),
+        [
+            ("./input.nml", "input.nml"),
+            ("ice//cice_in.nml", "ice/cice_in.nml"),
+            ("/control/input.nml", "control/input.nml"),
+        ],
+    )
+    @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
+    def test_a_change_to_the_control_the_generator_would_drop_is_refused(
+        self, mock_experiment_generator, manager, key, written
+    ):
+        """The generator looks each file of the clone up by its exact relative path, so any other key would be dropped
+        without a word, and the experiments would run without the change."""
+        with pytest.raises(
+            ValueError, match=rf"The changes made to the control name the file '{re.escape(key)}'.* such as '{written}'"
+        ):
+            self.generate(manager, {key: {"grp": {"x": 2}}})
+        mock_experiment_generator.assert_not_called()
+        assert not (manager.work_dir / STUDY_FILENAME).exists(), "nor is a number taken"
+
     @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
     def test_a_laboratory_in_the_control_options_is_refused(self, mock_experiment_generator, manager):
         """One place states it: the control options would otherwise silently lose to the manager's laboratory."""
@@ -2970,6 +3085,20 @@ class TestConfigurationChoices:
 
         mock_experiment_generator.assert_not_called()
         assert manager.experiments == {}
+        assert not (manager.work_dir / STUDY_FILENAME).exists(), "nor is a number taken"
+
+    @pytest.mark.parametrize("key", ["./config.yaml", "config.yaml/", "ice/../config.yaml"])
+    @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
+    def test_config_yaml_by_another_spelling_is_refused(self, mock_experiment_generator, manager, key):
+        """The refusals of the laboratory and the experiment read the changes under 'config.yaml' alone, so these would
+        escape them: the generator writes './config.yaml' beside the changes keyed 'config.yaml', and drops
+        'config.yaml/'."""
+        choice = ConfigurationChoice({key: {"laboratory": "/scratch/tm70/elsewhere"}})
+
+        with pytest.raises(ValueError, match=rf"The changes of an experiment name config.yaml as '{re.escape(key)}'"):
+            manager.generate(manager.plan_experiments([choice]))
+
+        mock_experiment_generator.assert_not_called()
         assert not (manager.work_dir / STUDY_FILENAME).exists(), "nor is a number taken"
 
     @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
