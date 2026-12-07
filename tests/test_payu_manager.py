@@ -25,6 +25,7 @@ from access.profiling.payu_manager import (
     _walltime_string,
     clone_control,
 )
+from access.profiling.run_length import MODEL_YEARS
 
 # A model that has nothing to do with any real one, so that the layout machinery of PayuManager is tested without
 # involving the specifics of a particular model. On 4 cores split evenly it has exactly 4 layouts, which differ only
@@ -96,6 +97,13 @@ def test_the_control_decides_the_clone_directory():
 
     manager.control = GitControlSource("https://example.com/repo", "commit", directory="ctrl-clone")
     assert manager._repository_directory == "ctrl-clone"
+
+
+def test_a_configuration_stating_no_run_length_gives_an_experiment_no_model_years():
+    """The default of PayuConfiguration.parse_model_years, which a configuration written before it keeps."""
+    manager = PayuManager(Path("/fake/test_path"), Path("/fake/archive_path"), MockPayuConfiguration())
+
+    assert manager._parse_attrs(Path("/fake/test_path/exp-0001"), None) == {MODEL_YEARS: None}
 
 
 def test_generation_without_a_control_is_refused():

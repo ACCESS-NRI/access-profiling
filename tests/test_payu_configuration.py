@@ -26,6 +26,7 @@ from access.profiling.payu_configuration import (
     SubmodelsConfiguration,
     control_name,
     payu_model_stdout,
+    read_calendar_runtime,
     read_submodels,
     require_process_grid,
 )
@@ -353,3 +354,24 @@ class TestReadingAControl:
 
         with pytest.raises(ValueError, match="states no jobname"):
             control_name(tmp_path)
+
+
+class TestReadCalendarRuntime:
+    """The length of a run that config.yaml states, which the ACCESS-ESM1.5 and ACCESS-ESM1.6 drivers read."""
+
+    def test_it_is_read_as_config_yaml_states_it(self, tmp_path):
+        (tmp_path / "config.yaml").write_text(
+            "model: access\ncalendar:\n  start:\n    year: 101\n  runtime:\n    years: 1\n    months: 0\n    days: 0\n"
+        )
+
+        assert read_calendar_runtime(tmp_path) == {"years": 1, "months": 0, "days": 0}
+
+    @pytest.mark.parametrize(
+        "config",
+        ["model: access\n", "model: access\ncalendar:\n", "model: access\ncalendar:\n  start:\n    year: 101\n"],
+    )
+    def test_a_configuration_stating_none_has_none(self, tmp_path, config):
+        """With no calendar, an empty one, or one stating only where the run starts."""
+        (tmp_path / "config.yaml").write_text(config)
+
+        assert read_calendar_runtime(tmp_path) is None

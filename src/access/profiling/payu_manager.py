@@ -27,6 +27,7 @@ from access.profiling.experiment import ExperimentPlan, ProfilingLog
 from access.profiling.manager import ProfilingExperiment, ProfilingExperimentStatus, ProfilingManager
 from access.profiling.payu_configuration import PayuConfiguration
 from access.profiling.payujson_parser import PayuJSONProfilingParser
+from access.profiling.run_length import MODEL_YEARS
 
 logger = logging.getLogger(__name__)
 
@@ -695,6 +696,21 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
 
         config_path = path / "config.yaml"
         return self._requested_ncpus(YAMLParser().load(config_path))
+
+    def _parse_attrs(self, path: Path, run_path: Path | None) -> dict[str, float | None]:
+        """Returns the model years one run of a Payu experiment simulates, as its attributes.
+
+        The configuration reads them out of the experiment's files, with `PayuConfiguration.parse_model_years`.
+
+        Args:
+            path (Path): Path to the Payu experiment directory.
+            run_path (Path | None): Optional path to a separate runs directory. Unused for Payu experiments.
+
+        Returns:
+            dict[str, float | None]: The model years under `MODEL_YEARS`, or None there where the configuration states
+                no run length.
+        """
+        return {MODEL_YEARS: self.application.parse_model_years(path)}
 
     @staticmethod
     def _recorded_ncpus(path: Path) -> int | None:

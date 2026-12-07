@@ -27,7 +27,7 @@ written.
 from dataclasses import dataclass
 from pathlib import Path
 
-from access.config import ComponentLayout, Domain, ParallelComponent
+from access.config import ComponentLayout, Domain, FortranNMLParser, ParallelComponent
 
 from access.profiling.control import GitControlSource
 from access.profiling.models.cice import CICEPartitioning
@@ -39,6 +39,7 @@ from access.profiling.payu_configuration import (
     control_name,
     read_submodels,
 )
+from access.profiling.run_length import run_length_years
 
 OM2_YATM_NAME: str = "YATM"
 """Component name of the data atmosphere, YATM."""
@@ -169,6 +170,36 @@ class OM2Configuration(SubmodelsConfiguration):
         """
         self._require_grid()
         return super().config_changes(layout)
+
+    def parse_model_years(self, output_dir: Path) -> float:
+        """Returns the model years one run simulates, from `restart_period` in `accessom2.nml`.
+
+        libaccessom2 runs each job for `restart_period` of its `date_manager_nml` group: years, months and seconds,
+        one of which is not zero. Payu does not read it. The calendar is that of the forcing, which no configuration
+        file states, so a length in seconds is refused: how many model years it makes depends on the calendar.
+
+        Args:
+            output_dir (Path): Directory holding the configuration files. Must contain an `accessom2.nml`.
+
+        Returns:
+            float: The model years.
+
+        Raises:
+            FileNotFoundError: If the directory has no `accessom2.nml`.
+            ValueError: If the namelist states no `restart_period` of three numbers in its `date_manager_nml` group,
+                or if the length is in seconds or simulates no time.
+        """
+        namelist_path = output_dir / "accessom2.nml"
+        restart_period = (FortranNMLParser().load(namelist_path).get("date_manager_nml") or {}).get("restart_period")
+        if not isinstance(restart_period, list) or len(restart_period) != 3:
+            raise ValueError(
+                f"{namelist_path} states the restart_period of its date_manager_nml group as {restart_period}, not "
+                "as years, months and seconds, so the length of a run cannot be told."
+            )
+        years, months, seconds = restart_period
+        return run_length_years(
+            years, months, seconds, days_per_year=None, source=f"The restart_period of {namelist_path}"
+        )
 
     def _require_grid(self) -> None:
         """Refuses to search for or write a layout of a configuration that states no grid."""

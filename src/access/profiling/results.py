@@ -6,7 +6,9 @@
 `ProfilingManager.parse_profiling_data` returns a `ProfilingResults`: what the logs of every finished experiment hold,
 with what tells each experiment from the others, its labels, its layout and the CPUs its job occupied. They are read
 when the experiment is parsed, while its directory is open, so that nothing is extracted from an archive again, and
-the results need no manager to be read.
+the results need no manager to be read. So is what else the workflow engine reads out of the experiment's files, its
+`attrs`, which a function computing from the results reads. Such a function adds what it computes to each experiment
+as a log of its own, with `with_log`.
 
 The plots return the axes they drew on, and show nothing themselves: a notebook shows the figure at the end of the
 cell, and the axes are what a notebook customises, as `ax.set(yscale="log")` does. A plot given axes draws on them.
@@ -234,8 +236,9 @@ def _note_shared_core_counts(component: str, cores: dict[str, int]) -> None:
 class ParsedExperiment:
     """What parsing read of one experiment: its profiling data, and what tells it from the other experiments.
 
-    The data and the labels are copied into read-only mappings, so that the results they are part of do not change
-    under a caller who goes on editing what they passed. The labels are copied whole, since a label can be a list.
+    The data, the labels and the attributes are copied into read-only mappings, so that the results they are part of
+    do not change under a caller who goes on editing what they passed. The labels and the attributes are copied
+    whole, since a value of either can be a list.
 
     Args:
         data (Mapping[str, xr.Dataset]): The parsed profiling data, keyed by the name of the log. A dataset has a
@@ -246,6 +249,9 @@ class ParsedExperiment:
         layout_error (str | None): Why the layout could not be read, where reading it failed. None (the default)
             where it did not, including for a layout its files do not state.
         ncpus_error (str | None): Why the number of CPUs could not be read, where reading it failed.
+        attrs (Mapping[str, Any]): What the workflow engine read out of the experiment's files besides its layout
+            and its CPUs, keyed by name, for the functions that compute from it. Empty by default.
+        attrs_error (str | None): Why the attributes could not be read, where reading them failed.
 
     Raises:
         ValueError: If a label is named as one of the `BUILT_IN_COORDINATES`.
@@ -257,6 +263,8 @@ class ParsedExperiment:
     ncpus: int | None = None
     layout_error: str | None = None
     ncpus_error: str | None = None
+    attrs: Mapping[str, Any] = field(default_factory=dict)
+    attrs_error: str | None = None
 
     def __post_init__(self) -> None:
         reserved = sorted(set(self.labels) & set(BUILT_IN_COORDINATES))
@@ -267,6 +275,7 @@ class ParsedExperiment:
             )
         object.__setattr__(self, "data", MappingProxyType(dict(self.data)))
         object.__setattr__(self, "labels", MappingProxyType(copy.deepcopy(dict(self.labels))))
+        object.__setattr__(self, "attrs", MappingProxyType(copy.deepcopy(dict(self.attrs))))
 
     def __deepcopy__(self, memo: dict) -> "ParsedExperiment":
         # A mappingproxy cannot be deep-copied, so the copy is made from plain dicts, which __post_init__ makes
@@ -278,6 +287,8 @@ class ParsedExperiment:
             self.ncpus,
             self.layout_error,
             self.ncpus_error,
+            dict(self.attrs),
+            self.attrs_error,
         )
 
 
@@ -356,6 +367,8 @@ class ProfilingResults:
                     experiment.ncpus,
                     experiment.layout_error,
                     experiment.ncpus_error,
+                    experiment.attrs,
+                    experiment.attrs_error,
                 )
                 for name, experiment in self.experiments.items()
             },
@@ -641,8 +654,9 @@ class ProfilingResults:
         Scaling studies often contain several experiments that use the same number of CPUs, for instance different
         domain decomposition layouts of the same total core count. Plotting all of them produces duplicated ncpus
         coordinates and meaningless speedup and efficiency curves. This method keeps a single experiment for each
-        number of CPUs: the one with the smallest value of the metric in the region. Smaller is always better, and a
-        NaN value ranks after every number.
+        number of CPUs: the one with the best value of the metric in the region. That is the smallest, but for a
+        metric whose `larger_is_better`, such as a rate, where it is the largest. A NaN value ranks
+        after every number.
 
         Experiments are grouped by the number of CPUs they occupied, which is what parse_ncpus reports, so two
         layouts that fill the same compute nodes compete with each other even when they hand different numbers of
@@ -660,7 +674,8 @@ class ProfilingResults:
             per (ExperimentCoordinate | str | Sequence[ExperimentCoordinate | str]): What the experiments are
                 grouped by: one coordinate or several. "ncpus" (the default) keeps one experiment for each number of
                 CPUs.
-            metric (ProfilingMetric): Metric used to rank experiments. The smallest value wins. Defaults to tmax.
+            metric (ProfilingMetric): Metric used to rank experiments. The smallest value wins, or the largest where
+                the metric's `larger_is_better`. Defaults to tmax.
 
         Returns:
             ProfilingResults: The best experiment of each group, in the order these results hold them.
@@ -675,6 +690,8 @@ class ProfilingResults:
         coordinates = [per] if isinstance(per, str | ExperimentCoordinate) else list(per)
         exp_names = self._names()
         ranking = self._region_data(_region_list(by), exp_names, metric)
+        # The largest value of a metric for which larger is better is the smallest of its negation.
+        sign = -1 if metric.larger_is_better else 1
 
         best: dict[tuple, tuple[str, float]] = {}
         for exp_name, ds in ranking.items():
@@ -685,7 +702,11 @@ class ProfilingResults:
             incumbent = best.get(key)
             # A NaN, which a region missing from the run select_best_run kept gives, ranks after every number, as
             # plot_metric passes over it.
-            if incumbent is None or value < incumbent[1] or (math.isnan(incumbent[1]) and not math.isnan(value)):
+            if (
+                incumbent is None
+                or sign * value < sign * incumbent[1]
+                or (math.isnan(incumbent[1]) and not math.isnan(value))
+            ):
                 best[key] = (exp_name, value)
             elif value == incumbent[1]:
                 where = ", ".join(
@@ -703,8 +724,8 @@ class ProfilingResults:
         """Returns results keeping only the best performing run of each experiment.
 
         Configurations that can be run several times produce profiling data with a 'run' dimension. This method
-        keeps a single run per experiment: the one with the smallest value of the metric in the region. Smaller is
-        always better.
+        keeps a single run per experiment: the one with the best value of the metric in the region. That is the
+        smallest, but for a metric whose `larger_is_better`, where it is the largest.
 
         The chosen run is selected in *every* log of the experiment, so the result always describes a single
         run that actually took place, and never mixes measurements taken during different runs. A log that only one
@@ -716,7 +737,8 @@ class ProfilingResults:
 
         Args:
             by (Region): The region the runs are ranked by.
-            metric (ProfilingMetric): Metric used to rank runs. The smallest value wins. Defaults to tmax.
+            metric (ProfilingMetric): Metric used to rank runs. The smallest value wins, or the largest where the
+                metric's `larger_is_better`. Defaults to tmax.
 
         Returns:
             ProfilingResults: The results of the best run of each experiment.
@@ -742,7 +764,8 @@ class ProfilingResults:
                 data[exp_name] = {name: ds.copy(deep=True) for name, ds in logs.items()}
                 continue
             values = ranking[exp_name][metric].isel(region=0).pint.dequantify()
-            run = int(values.run.values[int(values.argmin("run"))])
+            best = values.argmax("run") if metric.larger_is_better else values.argmin("run")
+            run = int(values.run.values[int(best)])
             logger.info(f"Keeping run {run} of experiment '{exp_name}'.")
             # A log without runs may be of another run than the one chosen, so it is left out.
             data[exp_name] = {
@@ -793,10 +816,10 @@ class ProfilingResults:
         of one experiment are compared with each other: a table with a row for each run, or a bar chart with a bar
         for each of a few runs picked with select_experiments("run", ...).
 
-        The experiment made of a run is named "<experiment> run <run>", and keeps the labels, the layout and the CPUs
-        of the experiment it is a run of. A log that only one of the runs produced has no 'run' dimension, so there
-        is no telling which run it is of: it is left out of every one of them. An experiment that ran once is kept
-        as it is, without a label "run". The results this is called on are left as they were.
+        The experiment made of a run is named "<experiment> run <run>", and keeps the labels, the layout, the CPUs and
+        the attributes of the experiment it is a run of. A log that only one of the runs produced has no 'run'
+        dimension, so there is no telling which run it is of: it is left out of every one of them. An experiment that
+        ran once is kept as it is, without a label "run". The results this is called on are left as they were.
 
         Returns:
             ProfilingResults: The results of every run.
@@ -831,8 +854,59 @@ class ProfilingResults:
                     experiment.ncpus,
                     experiment.layout_error,
                     experiment.ncpus_error,
+                    experiment.attrs,
+                    experiment.attrs_error,
                 )
         return ProfilingResults(self.application, experiments, self.skipped)
+
+    def with_log(self, log: str, data: Mapping[str, xr.Dataset]) -> "ProfilingResults":
+        """Returns results adding a log to every experiment, such as one computed from the logs it has.
+
+        A log computed rather than parsed is read as any other is, its regions named with `Region(log, ...)`. The
+        function computing it makes a dataset for each experiment, along a `region` dimension, and this adds them.
+        The logs the experiments have are kept as they are, and the datasets given are copied, so that the results do
+        not change under a caller who goes on editing them. Every dataset is a deep copy, and the results this is
+        called on are left as they were.
+
+        Args:
+            log (str): The name of the log, which no experiment may have already.
+            data (Mapping[str, xr.Dataset]): The dataset of the log for each experiment, keyed by its name.
+
+        Returns:
+            ProfilingResults: The results, with the log added to each experiment.
+
+        Raises:
+            ValueError: If these results hold no experiments, if their profiling data still has a 'run' dimension, if
+                an experiment has a log of that name already, if `data` does not name every experiment and no other,
+                or if a dataset has no `region` dimension.
+        """
+        exp_names = self._names()
+        held = [exp_name for exp_name in exp_names if log in self.data[exp_name]]
+        if held:
+            raise ValueError(
+                f"Experiments {held} have a log named '{log}' already, which the new log would replace. Add it to "
+                "results that do not have it, or give it another name."
+            )
+        missing = [exp_name for exp_name in exp_names if exp_name not in data]
+        others = sorted(set(data) - set(exp_names))
+        if missing or others:
+            raise ValueError(
+                f"A log is added to every experiment of the results and to no other, but its data lacks experiments "
+                f"{missing} and has experiments {others} that the results do not hold."
+            )
+        without_regions = [exp_name for exp_name in exp_names if "region" not in data[exp_name].dims]
+        if without_regions:
+            raise ValueError(
+                f"The data of experiments {without_regions} has no 'region' dimension, along which the regions of a "
+                "log are read."
+            )
+        return self._with_data(
+            {
+                exp_name: {name: ds.copy(deep=True) for name, ds in self.data[exp_name].items()}
+                | {log: data[exp_name].copy(deep=True)}
+                for exp_name in exp_names
+            }
+        )
 
     def plot_scaling_data(
         self,
@@ -987,7 +1061,11 @@ class ProfilingResults:
         return self._coordinate_value(exp_name, component_cores(component))
 
     def gather(
-        self, regions: "Region | Sequence[Region]", coords: Sequence[ExperimentCoordinate | str] = ()
+        self,
+        regions: "Region | Sequence[Region]",
+        coords: Sequence[ExperimentCoordinate | str] = (),
+        *,
+        metric: ProfilingMetric | None = None,
     ) -> xr.Dataset:
         """Collects the given regions of every experiment into one dataset.
 
@@ -999,7 +1077,8 @@ class ProfilingResults:
         from the layout of each experiment, and the coordinate has its name.
 
         The dataset is the one a table is made from. Its `region` coordinate holds the labels of the regions, as
-        the plots show them, and its variables are the metrics that every log of the regions has, with their units.
+        the plots show them, and its variables are the metrics that every log of the regions has, or the one metric
+        given, with their units.
 
         Experiments that ran several times are refused, as the plots refuse them: select_best_run(),
         aggregate_runs() or split_runs() returns results without their runs. Gathering both the fastest and the
@@ -1009,18 +1088,21 @@ class ProfilingResults:
             regions (Region | Sequence[Region]): Regions to collect. Their `component` is ignored.
             coords (Sequence[ExperimentCoordinate | str]): What to tell the experiments apart by: keys of
                 labels, quantities of the layouts, "ncpus" and "experiment". Empty by default.
+            metric (ProfilingMetric | None): The one metric to keep, which every log of the regions must have. None
+                (the default) keeps the metrics every log of the regions has.
 
         Returns:
             xr.Dataset: The regions of every experiment, along `experiment` and `region`.
 
         Raises:
             ValueError: If these results hold no experiments, if one of them has no data for the log or the region
-                of a region, if the logs of the regions have no metric in common, if two regions have the same label,
-                if the profiling data still has a 'run' dimension, if two coordinates have the same name or one is
-                named as a coordinate the data has of its own, if an experiment has no such label or the label is a
-                list or a mapping, or if an experiment's layout cannot be told or does not have the quantity.
+                of a region, if the logs of the regions have no metric in common, or a log has no `metric` where one
+                is given, if two regions have the same label, if the profiling data still has a 'run' dimension, if
+                two coordinates have the same name or one is named as a coordinate the data has of its own, if an
+                experiment has no such label or the label is a list or a mapping, or if an experiment's layout cannot
+                be told or does not have the quantity.
         """
-        return self._gather(_region_list(regions), coords)
+        return self._gather(_region_list(regions), coords, metric)
 
     def _gather(
         self,
@@ -1193,11 +1275,12 @@ class ProfilingResults:
         region by region, so with several regions of one component the point at that core count may take its
         value for one region from one run and for another from another: each curve answers how fast its
         own region went on that many cores, and deciding a single winning run would mean picking a region
-        to decide it by.
+        to decide it by. The fastest is the smallest value of the metric, which is a time, since the ideal line of
+        the plot is that of a time.
 
         Args:
             regions (Region | Sequence[Region]): Regions to plot, and what to read each of them against.
-            metric (ProfilingMetric): The metric to plot. Defaults to tmax.
+            metric (ProfilingMetric): The metric to plot, which is a time. Defaults to tmax.
             xlabel (str | None): Optional label for the x-axis.
             ylabel (str | None): Optional label for the y-axis. If None, the metric names it.
             ax (Axes | None): The axes to draw on. None (the default) draws on a figure of its own, which nothing
@@ -1209,7 +1292,8 @@ class ProfilingResults:
         Raises:
             ValueError: If these results hold no experiments, if one has no data for the log, the region or the
                 metric of a region, if two regions have the same label, if the profiling data still has a 'run'
-                dimension, or if an experiment's layout cannot be told or names no such component.
+                dimension, if an experiment's layout cannot be told or names no such component, or if the metric
+                is not a time.
         """
         listed = _region_list(regions)
         exp_names = self._names()
@@ -1355,8 +1439,8 @@ class ProfilingResults:
     ) -> dict[str | None, dict[Real, list[str]]]:
         """Returns which experiments are at each point of a plot of a metric against a coordinate.
 
-        Says, at INFO, which experiments share a point: the fastest of them is what gets plotted, and a reader
-        of the figure should be told that the point is the best of several. The series are divided by `_series`.
+        Says, at INFO, which experiments share a point: the best of them is what gets plotted, and a reader of the
+        figure should be told that the point is the best of several. The series are divided by `_series`.
 
         Args:
             exp_names (list[str]): Experiments to place.
@@ -1394,7 +1478,7 @@ class ProfilingResults:
                     if series is not None:
                         where += f" and '{_coordinate_name(series)}' {key}"
                     logger.info(
-                        f"Experiments {sorted(names)} all have {where}. Plotting the fastest of them at that point."
+                        f"Experiments {sorted(names)} all have {where}. Plotting the best of them at that point."
                     )
         return points
 
@@ -1424,10 +1508,12 @@ class ProfilingResults:
         shown under whichever comes first, and True and 1 are two. Two values that differ but are shown alike, such
         as 1 and "1", are refused.
 
-        Where several experiments share both the value of `x` and the value of `series`, the fastest of them is
-        what is plotted, and they are reported at INFO. The fastest is taken region by region, as
-        plot_component_scaling_data takes it, passing over an experiment with no value for the region (NaN). Each
-        region's `component` is ignored here.
+        Where several experiments share both the value of `x` and the value of `series`, the best of them is what
+        is plotted, and they are reported at INFO. The best is taken region by region, as
+        plot_component_scaling_data takes the fastest, passing over an experiment with no value for the region
+        (NaN). It is the smallest value of the metric, such as the fastest time or the cheapest cost, or the largest
+        where the metric's `larger_is_better`. Each region's
+        `component` is ignored here.
 
         Args:
             regions (Region | Sequence[Region]): Regions to plot.
@@ -1460,6 +1546,7 @@ class ProfilingResults:
             _refuse_values_besides_regions(metric, ds[metric].dims, "a line has points")
         points = self._points(exp_names, x, series)
 
+        best_of = max if metric.larger_is_better else min
         lines = []
         # By position rather than by label, as plot_bar_chart reads the regions.
         for index, region in enumerate(listed):
@@ -1472,11 +1559,11 @@ class ProfilingResults:
                     line_label += f", {_coordinate_name(series)} {key}"
                 x_values = sorted(along_x)
                 # NaN, a region an experiment has no value for, is passed over as the xarray reduction of
-                # plot_component_scaling_data passes over it. Python's min() keeps it or not by where it is.
+                # plot_component_scaling_data passes over it. Python's min() and max() keep it or not by where it is.
                 fastest = []
                 for x_value in x_values:
                     measured = [values[name] for name in along_x[x_value] if not math.isnan(values[name])]
-                    fastest.append(min(measured, default=math.nan))
+                    fastest.append(best_of(measured, default=math.nan))
                 lines.append((line_label, x_values, fastest))
 
         return plot_line_metrics(

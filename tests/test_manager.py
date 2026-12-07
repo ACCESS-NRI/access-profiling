@@ -860,7 +860,8 @@ class GrammarError(Exception):
 
 
 class TestParsingReadsWhatTellsTheExperimentsApart:
-    """Parsing reads the CPUs and the layout of each experiment while its directory is open, once."""
+    """Parsing reads the CPUs and the layout of each experiment while its directory is open, once, and its attributes
+    at every parse."""
 
     @staticmethod
     def three_experiments(**kwargs):
@@ -979,6 +980,37 @@ class TestParsingReadsWhatTellsTheExperimentsApart:
         assert results.experiments["expt"].layout_error == "ValueError: no variables"
         with pytest.raises(ValueError, match="The layout of experiment 'expt' could not be read: ValueError: no var"):
             results.gather(Region("component", "Region 1"), [component_cores("component")])
+
+    def test_an_engine_reading_no_attributes_gives_none_and_no_error(self):
+        """The default of _parse_attrs, which reads nothing."""
+        manager = MockProfilingManager([Path("expt")], ncpus=[8], datasets=[make_component_dataset([1.0, 2.0])])
+
+        results = manager.parse_profiling_data()
+
+        assert (dict(results.experiments["expt"].attrs), results.experiments["expt"].attrs_error) == ({}, None)
+
+    def test_the_attributes_are_read_at_every_parse_and_kept_on_the_results(self):
+        """They are not on the record, so each parse reads them while the directory is open."""
+        manager = MockProfilingManager([Path("expt")], ncpus=[8], datasets=[make_component_dataset([1.0, 2.0])])
+
+        with mock.patch.object(MockProfilingManager, "_parse_attrs", return_value={"steps": 10}) as parse_attrs:
+            manager.parse_profiling_data()
+            results = manager.parse_profiling_data()
+
+        assert parse_attrs.call_count == 2
+        assert parse_attrs.call_args.args == (Path("expt"), None)
+        assert (results.experiments["expt"].attrs, results.experiments["expt"].attrs_error) == ({"steps": 10}, None)
+
+    def test_attributes_that_cannot_be_read_stop_nothing(self):
+        """Only what computes from them needs them, and it says why; the CPUs and the layout are still read."""
+        manager = MockProfilingManager([Path("expt")], ncpus=[8], datasets=[make_component_dataset([1.0, 2.0])])
+
+        with mock.patch.object(MockProfilingManager, "_parse_attrs", side_effect=ValueError("a run of 864000 seconds")):
+            results = manager.parse_profiling_data()
+
+        assert dict(results.experiments["expt"].attrs) == {}
+        assert results.experiments["expt"].attrs_error == "ValueError: a run of 864000 seconds"
+        assert results.experiments["expt"].ncpus == 8
 
     def test_a_layout_given_when_it_was_generated_is_not_read_again(self):
         manager = MockProfilingManager([Path("expt")], ncpus=[8], datasets=[make_component_dataset([1.0, 2.0])])

@@ -17,6 +17,7 @@ from access.config import (
 from conftest import fake_parser, write_suite_conf
 
 from access.profiling.rose_configuration import (
+    SUITE_CONF,
     RoseProcessGrid,
     RoseRanks,
     RoseSuiteConfiguration,
@@ -535,6 +536,17 @@ class TestRoseSuiteConfiguration:
                 walltime_variable="NPROC",
             )
 
+    @pytest.mark.parametrize("setting", ["run_length_variable", "calendar_variable"])
+    def test_the_run_length_and_the_calendar_variables_are_settings_too(self, setting):
+        """A cycle length read out of a variable of the layout would be a core count."""
+        with pytest.raises(ValueError, match=r"uses the variables \['NPROC'\] for more than one setting"):
+            RoseSuiteConfiguration(
+                name="mock",
+                model_name="Mock",
+                components=(RoseProcessGrid(name="UM", token="atm", variables=("NPROC",)),),
+                **{setting: "NPROC"},
+            )
+
     def test_a_rose_suite_declares_no_logs_in_an_output_directory(self, tmp_path):
         """Its logs are one per task per cycle, so they are found by walking the run directory, not named here."""
 
@@ -633,3 +645,103 @@ class TestRoseSuiteConfiguration:
         write_suite_conf(tmp_path, {"OCN_NPROC": "0"})
 
         assert ranks_only.parse_layout(tmp_path) is None
+
+
+class TestModelYears:
+    """The model years of a cycle are read out of the variables a configuration names, exactly or not at all."""
+
+    CYCLING = RoseSuiteConfiguration(
+        name="mock",
+        model_name="Mock",
+        components=(OCEAN,),
+        run_length_variable="RESUB",
+        calendar_variable="CALENDAR",
+    )
+
+    def test_a_configuration_naming_no_run_length_reads_none(self, tmp_path):
+        """Nothing in the suite is then read, so a suite without the file has none either."""
+        assert SUITE.read_model_years(tmp_path / SUITE_CONF) is None
+
+    @pytest.mark.parametrize(
+        ("duration", "years"),
+        [("'P1Y'", 1.0), ('"P1M"', 1 / 12), ("'P1Y6M'", 1.5)],
+        ids=["a year", "a month, double-quoted", "years and months"],
+    )
+    def test_years_and_months_need_no_calendar(self, tmp_path, duration, years):
+        """A month is a twelfth of a year in every calendar, so a gregorian suite cycling monthly is read."""
+        write_suite_conf(tmp_path, {"OCN_NPROC": "48", "RESUB": duration, "CALENDAR": "'gregorian'"})
+
+        assert self.CYCLING.read_model_years(tmp_path / SUITE_CONF) == pytest.approx(years)
+
+    @pytest.mark.parametrize(
+        ("duration", "calendar", "years"),
+        [("'P90D'", "'360day'", 0.25), ("'P73D'", "'365day'", 0.2), ("'PT2196H'", "'366day'", 0.25)],
+    )
+    def test_days_and_hours_count_in_a_calendar_whose_years_have_one_length(self, tmp_path, duration, calendar, years):
+        """2196 hours are 91.5 days, a quarter of a 366-day year."""
+        write_suite_conf(tmp_path, {"RESUB": duration, "CALENDAR": calendar})
+
+        assert self.CYCLING.read_model_years(tmp_path / SUITE_CONF) == pytest.approx(years)
+
+    def test_minutes_and_seconds_count_too(self, tmp_path):
+        """A day written as 1439 minutes and 60 seconds is the same day."""
+        write_suite_conf(tmp_path, {"RESUB": "'P0DT1439M60S'", "CALENDAR": "'360day'"})
+
+        assert self.CYCLING.read_model_years(tmp_path / SUITE_CONF) == pytest.approx(1 / 360)
+
+    def test_days_in_the_gregorian_calendar_are_refused(self, tmp_path):
+        """How many years 365 days are depends on whether they span a 29 February."""
+        write_suite_conf(tmp_path, {"RESUB": "'P365D'", "CALENDAR": "'gregorian'"})
+
+        with pytest.raises(ValueError, match=r"The variable RESUB of .*rose-suite.conf states a run length"):
+            self.CYCLING.read_model_years(tmp_path / SUITE_CONF)
+
+    def test_days_without_a_calendar_variable_are_refused(self, tmp_path):
+        """A configuration that names no calendar does not know the length of a year."""
+        configuration = RoseSuiteConfiguration(
+            name="mock", model_name="Mock", components=(OCEAN,), run_length_variable="RESUB"
+        )
+        write_suite_conf(tmp_path, {"RESUB": "'P30D'"})
+
+        with pytest.raises(ValueError, match="state the run length in whole months or years"):
+            configuration.read_model_years(tmp_path / SUITE_CONF)
+
+    def test_a_calendar_it_does_not_know_is_refused(self, tmp_path):
+        write_suite_conf(tmp_path, {"RESUB": "'P30D'", "CALENDAR": "'julian'"})
+
+        with pytest.raises(ValueError, match="names the calendar 'julian', which is not one of"):
+            self.CYCLING.read_model_years(tmp_path / SUITE_CONF)
+
+    @pytest.mark.parametrize("duration", ["'1M'", "'P'", "'PT'", "'P1W'", "'P0.5Y'"])
+    def test_a_length_that_is_no_duration_of_whole_numbers_is_refused(self, tmp_path, duration):
+        """A week is no duration a suite states, and half a year is not written in whole numbers."""
+        write_suite_conf(tmp_path, {"RESUB": duration})
+
+        with pytest.raises(ValueError, match="which is not an ISO 8601 duration of whole numbers"):
+            self.CYCLING.read_model_years(tmp_path / SUITE_CONF)
+
+    def test_a_length_of_no_time_is_refused(self, tmp_path):
+        write_suite_conf(tmp_path, {"RESUB": "'P0M'"})
+
+        with pytest.raises(ValueError, match="which simulates no time"):
+            self.CYCLING.read_model_years(tmp_path / SUITE_CONF)
+
+    def test_a_length_that_is_not_a_quoted_string_is_refused(self, tmp_path):
+        """An expression of Jinja2 has a value that cannot be told here."""
+        write_suite_conf(tmp_path, {"RESUB": "LENGTH"})
+
+        with pytest.raises(ValueError, match="The variable RESUB of .* is LENGTH, which is not a quoted string"):
+            self.CYCLING.read_model_years(tmp_path / SUITE_CONF)
+
+    def test_a_suite_without_the_variable_is_refused(self, tmp_path):
+        """It is a suite other than the one the configuration describes."""
+        write_suite_conf(tmp_path, {"OCN_NPROC": "48"})
+
+        with pytest.raises(ValueError, match="Cannot find the variable RESUB in"):
+            self.CYCLING.read_model_years(tmp_path / SUITE_CONF)
+
+    def test_the_file_a_run_recorded_is_read_as_the_suite_is(self, tmp_path):
+        """CylcRoseManager reads the copy of the variables the run recorded, with read_model_years."""
+        path = write_suite_conf(tmp_path, {"RESUB": "'P6M'"}, file="log/rose-suite-run.conf")
+
+        assert self.CYCLING.read_model_years(path) == 0.5

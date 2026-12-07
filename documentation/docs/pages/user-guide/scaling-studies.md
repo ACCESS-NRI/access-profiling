@@ -120,6 +120,13 @@ The number of cores of each component comes from the layout of each experiment. 
 one can use all the experiments of a study. If several experiments give a component the same number of cores, the
 fastest value is kept.
 
+The metric must be a time, such as `tmax` or `tavg`, since the black lines are those of a time. Any other metric is
+refused. A rate, such as the model years per day, would double as the cores double, and a cost would stay flat. To
+plot another metric against the cores of a component, use
+[`plot_metric`][access.profiling.results.ProfilingResults.plot_metric] with
+[`component_cores`][access.profiling.experiment.component_cores], which draws no ideal line, as
+[Configuration choices](configuration-choices.md#plotting-against-a-setting) shows.
+
 ## Computing speedup and efficiency
 
 You can also compute the speedup and the efficiency yourself. The functions used by the scaling plots are in
@@ -138,6 +145,101 @@ print(efficiency.sel(region="Total runtime"))
 ```
 
 This prints the parallel efficiency of MOM5's total runtime at every number of CPUs.
+
+## Cost and model years per day
+
+How much does each size cost, and how much does it simulate in a day? NCI charges a job on Gadi in service units
+(SU), and the speed of a climate model is usually given in model years per day. No log records either, so two
+functions compute them for each experiment, from the time its job took:
+
+- [`with_cost`][access.profiling.nci.with_cost], from `access.profiling.nci`, computes what each job cost on Gadi.
+- [`with_model_years_per_day`][access.profiling.model_years.with_model_years_per_day], from
+  `access.profiling.model_years`, computes how many model years each experiment simulates per day of its job.
+
+They are not methods of the results, since they hold for the ACCESS models run on Gadi, not for every application.
+
+No log records the walltime that NCI charges for, so you name a region that spans the job, and its `tmax` is the time
+of the job. For a Payu model, this is `payu_total_duration_seconds` in the log `payu`, which runs from setting up the
+run to archiving it. `with_cost` also needs the queue the jobs ran in, which sets the charge rate. The jobs of our
+example ran on nodes of 104 cores, which are those of the `normalsr` queue:
+
+```python
+from access.profiling import Region
+from access.profiling.model_years import model_years_per_day, with_model_years_per_day
+from access.profiling.nci import service_units, service_units_per_model_year, with_cost
+
+job = Region("payu", "payu_total_duration_seconds")
+costed = with_model_years_per_day(with_cost(best, "normalsr", job=job), job=job)
+```
+
+`costed` holds new results, in which each experiment has two more logs, `cost` and `throughput`. Each has one region,
+`job`. Both regions hold `tmax`, the time of the region you named, which is the time of the job. Beside it, they hold
+these metrics:
+
+| Log | Metric | Units | What it is |
+|---|---|---|---|
+| `cost` | `service_units` | SU | What NCI charges for the job: $n \cdot t_h \cdot r$ |
+| `cost` | `service_units_per_model_year` | SU / model_year | That cost, divided by the model years one run simulates: $n \cdot t_h \cdot r / y$ |
+| `throughput` | `model_years_per_day` | model_year / day | The model years one run simulates, divided by the time of the job: $y / t_d$ |
+
+Here $n$ is the number of CPUs of the job, $t_h$ and $t_d$ are the time of the job in hours and in days, and $r$ is
+the charge rate of the queue, in SU per CPU-hour. $y$ is the number of model years one run simulates. The rates are
+those of NCI's [Queue Limits](https://opus.nci.org.au/spaces/Help/pages/236881198/Queue+Limits) page, kept in
+[`GADI_CHARGE_RATES`][access.profiling.nci.GADI_CHARGE_RATES]. A queue that is not there, such as a GPU queue, is
+refused.
+
+The other logs are kept as they were, and their regions get no cost. This is because NCI charges for the CPUs of the
+whole job, which a component does not use on its own. The model years per day need no number of CPUs, so
+`with_model_years_per_day` also gives them for an experiment whose CPUs could not be read. `with_cost` refuses such an
+experiment.
+
+You read each of the two like any other region, as `Region("cost", "job")` and `Region("throughput", "job")`, and pass
+the metric as `metric`. For example, this prints the cost of each number of CPUs:
+
+```python
+cost = Region("cost", "job")
+print(costed.table(cost, "ncpus", metric=service_units))
+```
+
+The table holds the SU of each number of CPUs, and names its units in `attrs["units"]`. This plots the model years
+per day against the number of CPUs:
+
+```python
+throughput = Region("throughput", "job")
+ax = costed.plot_metric(throughput, "ncpus", metric=model_years_per_day)
+```
+
+Which region should you name? It must be of the job whose CPUs `ncpus` counts, and span as much of the job as a log
+records. `payu_total_duration_seconds` leaves out only what the job does before Payu starts timing it and after Payu
+stops. The time the model itself ran, `payu_model_run_duration_seconds`, also leaves out setting up and archiving the
+run. It therefore gives a smaller cost than NCI charges, and more model years per day than the job achieved. For a
+Cylc Rose suite, the region is the time of the UM's task, as [Cylc Rose suites](../access/cylc-rose-suites.md) shows.
+
+The model years of a run are read from the configuration of each experiment when it is parsed.
+[ACCESS models](../access/index.md) says which setting each model states them in. Years and months are counted
+exactly. A run length in days is counted only in a calendar whose years all have the same length, such as one
+without leap years. In a calendar with leap years, how many years a number of days makes depends on the dates. For
+ACCESS-ESM1.5 and ACCESS-ESM1.6, it depends on them in any calendar, since Payu adds the days on the Gregorian
+calendar, so a length in days is refused there too. Such an experiment is given no cost per model year and no model
+years per day, with a warning that names it and says why. A study can then give its runs a length in months or years
+instead.
+
+A larger number of model years per day is better, unlike a time or a cost. The selections and the plots that keep
+the best of several experiments therefore keep the largest. For example, this keeps the experiment of each number of
+CPUs that simulates the most model years per day:
+
+```python
+fastest = with_model_years_per_day(results, job=job).select_best_experiments(by=throughput, metric=model_years_per_day)
+```
+
+Like the other readers, both functions refuse data with a `run` dimension, so reduce the runs first, as
+[Repeated runs](analysing-data.md#repeated-runs) explains. `select_best_run(job)` keeps the run whose job took the
+least time, which gives the smallest cost and the most model years per day. Each function also refuses results that
+hold its log already, so you call each once.
+
+NCI charges a job for the larger of two numbers: its CPUs, and the memory it asked for divided by the memory that
+each CPU of the queue comes with. The package counts only the CPUs. A job that asked for more memory than its CPUs
+come with therefore costs more than `with_cost` says.
 
 ## Rose suites
 

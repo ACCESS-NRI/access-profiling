@@ -22,6 +22,12 @@ every call to it, and the timer then summarises those per-PE totals across the P
 Logs that record one elapsed time per region rather than a distribution over PEs - Payu's job timings, the Cylc
 suite log and task database, and the UM's total walltime - store it as `tmax`.
 
+**Which value is the better one**
+
+The selections and the plots that keep the best of several experiments keep the smallest value of a metric, such as
+the shortest time. A rate, such as the work a job does in a day, is better the larger it is. A metric therefore says
+which way is better, with `larger_is_better`, and they keep the largest value of a metric whose `larger_is_better`.
+
 **Naming new metrics**
 
 Metrics are classified by the dimension(s) they aggregate over:
@@ -55,13 +61,15 @@ class ProfilingMetric:
     the metric.
     """
 
-    def __init__(self, name: str, units: Unit, description: str):
+    def __init__(self, name: str, units: Unit, description: str, *, larger_is_better: bool = False):
         """Class representing a profiling metric.
 
         Args:
             name (str): Name of the metric.
             units (pint.Unit): Units of the metric.
             description (str): Description of the metric.
+            larger_is_better (bool): Whether a larger value is the better one, as for a rate. False (the default)
+                for a time or a cost, where the smaller is better.
 
         Raises:
             ValueError: If name or description are empty or whitespace-only strings.
@@ -76,6 +84,7 @@ class ProfilingMetric:
         self._name = name
         self._units = units
         self._description = description
+        self._larger_is_better = larger_is_better
 
     @property
     def name(self) -> str:
@@ -91,6 +100,11 @@ class ProfilingMetric:
     def description(self) -> str:
         """Returns the description of the metric."""
         return self._description
+
+    @property
+    def larger_is_better(self) -> bool:
+        """Returns whether a larger value of the metric is the better one, which a selection keeps."""
+        return self._larger_is_better
 
     def __str__(self) -> str:
         return self._name

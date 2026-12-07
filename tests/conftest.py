@@ -13,21 +13,27 @@ are for test code only: production code states the same thing with an explicit V
 reader is a user rather than whoever is holding the test output.
 
 It also holds what more than one test module needs: a stand-in parser, the layout search of a Payu application,
-the variables of a Rose suite, and the closing of the figures a test draws.
+the variables of a Rose suite, the closing of the figures a test draws, and parsed studies, which the tests of the
+results and of the functions computing from them describe.
 """
 
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import matplotlib.pyplot as plt
 import pytest
+import xarray as xr
 from access.config import ComponentLayout, DomainDecompositionSpec
 
 from access.profiling.application import Application, LogSpec
+from access.profiling.metrics import count, tavg, tmax
 from access.profiling.parser import ProfilingParser
 from access.profiling.payu_configuration import PayuConfiguration
 from access.profiling.payu_manager import PayuManager
+from access.profiling.results import ParsedExperiment, ProfilingResults
+from access.profiling.run_length import MODEL_YEARS
 
 
 @pytest.fixture(autouse=True)
@@ -214,3 +220,116 @@ def legend_labels(ax) -> list[str]:
     legend = ax.get_legend()
     assert legend is not None, "the axes carries no legend"
     return [text.get_text() for text in legend.get_texts()]
+
+
+class ParsedStudy:
+    """Parsed experiments that a test describes by changing them, read through results made afresh for every call.
+
+    Results cannot be changed, so the parts of each experiment are kept here instead, where a test can give an
+    experiment a layout, a label or a log of its own. Any other attribute is read off results made from them at that
+    moment, so `study.gather(...)` is `study.results().gather(...)`.
+
+    Args:
+        paths (list[Path]): The experiments, named after the last part of each path.
+        ncpus (list[int] | None): The CPUs each experiment occupied, or None to leave them unknown.
+        datasets (list[dict[str, xr.Dataset]] | None): The data of each experiment, keyed by log, or None for none.
+    """
+
+    def __init__(self, paths, ncpus=None, datasets=None):
+        names = [path.name for path in paths]
+        self.application = MockApplication()
+        self.data = {name: dict(data) for name, data in zip(names, datasets or [{}] * len(names), strict=True)}
+        counts = ncpus if ncpus is not None else [None] * len(names)
+        self.experiments = {
+            name: SimpleNamespace(
+                labels={},
+                layout=None,
+                ncpus=n,
+                layout_error=None,
+                ncpus_error=None,
+                attrs={},
+                attrs_error=None,
+            )
+            for name, n in zip(names, counts, strict=True)
+        }
+
+    def results(self):
+        return ProfilingResults(
+            self.application,
+            {
+                name: ParsedExperiment(
+                    self.data[name],
+                    part.labels,
+                    part.layout,
+                    part.ncpus,
+                    part.layout_error,
+                    part.ncpus_error,
+                    part.attrs,
+                    part.attrs_error,
+                )
+                for name, part in self.experiments.items()
+            },
+        )
+
+    def __getattr__(self, name):
+        return getattr(self.results(), name)
+
+
+def make_component_dataset(tavg_values: list[float]) -> dict[str, xr.Dataset]:
+    """Builds mock parsed profiling data for a single component with two regions.
+
+    Args:
+        tavg_values (list[float]): Values of the tavg metric for "Region 1" and "Region 2".
+
+    Returns:
+        dict[str, xr.Dataset]: Mock data for a single component, named "component".
+    """
+    regions = ["Region 1", "Region 2"]
+    count_array = xr.DataArray([1, 2], dims=["region"]).pint.quantify(count.units)
+    tavg_array = xr.DataArray(list(tavg_values), dims=["region"]).pint.quantify(tavg.units)
+    return {"component": xr.Dataset(data_vars={count: count_array, tavg: tavg_array}, coords={"region": regions})}
+
+
+def timed(seconds):
+    """Returns the data of a log holding the time of two regions, "Total" and "Ocean", as tmax and as its count.
+
+    Args:
+        seconds (list[float]): The tmax of each region.
+
+    Returns:
+        dict[str, xr.Dataset]: The data, of a log named "payu".
+    """
+    return {
+        "payu": xr.Dataset(
+            {
+                tmax: xr.DataArray(seconds, dims=["region"]).pint.quantify(tmax.units),
+                count: xr.DataArray([1, 1], dims=["region"]).pint.quantify(count.units),
+            },
+            coords={"region": ["Total", "Ocean"]},
+        )
+    }
+
+
+def timed_study(**model_years):
+    """Returns a study of two experiments of 104 CPUs, one taking half an hour and one an hour, with their logs.
+
+    Args:
+        **model_years (float | None): The model years each run of an experiment simulates, keyed by its name, which
+            its attributes hold under MODEL_YEARS. Both simulate a year by default, and None is no run length.
+
+    Returns:
+        ParsedStudy: The study.
+    """
+    study = ParsedStudy(
+        [Path("fast"), Path("slow")],
+        ncpus=[104, 104],
+        datasets=[{**timed([1800.0, 900.0]), **make_component_dataset([1.0, 2.0])}, timed([3600.0, 1800.0])],
+    )
+    for name in ("fast", "slow"):
+        study.experiments[name].attrs = {MODEL_YEARS: model_years.get(name, 1.0)}
+    return study
+
+
+def values_of(results, exp_name, metric, log):
+    """Returns the values of a metric in a log of an experiment, without their units, as a list."""
+    return results.data[exp_name][log][metric].pint.dequantify().values.tolist()

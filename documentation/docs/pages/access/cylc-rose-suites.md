@@ -484,6 +484,48 @@ The labels of the suites work in the same way: pass the key of a label in place 
 [Configuration choices](../user-guide/configuration-choices.md#plotting-against-a-setting) describes this plot, and
 the tables that [`gather`][access.profiling.results.ProfilingResults.gather] makes from the same coordinates.
 
+The cost of each suite and its model years per day are computed with
+[`with_cost`][access.profiling.nci.with_cost] and
+[`with_model_years_per_day`][access.profiling.model_years.with_model_years_per_day], as
+[Cost and model years per day](../user-guide/scaling-studies.md#cost-and-model-years-per-day) shows. Each cycle runs
+the UM's task once, so the model years of a task are the length of a cycle. For ACCESS-AM3, the manager reads it from
+the variable `EXPT_RESUB`, in the same file as the layout. A length in days is counted in the calendar of
+`EXPT_CALENDAR`, and refused in `'gregorian'`, whose years differ in length.
+
+The number of CPUs of a suite is that of the UM's task, so the time charged is that of one of its tasks. We give
+`with_cost` the queue that the jobs ran in and the region `um` as the job, and `with_model_years_per_day` the same
+region. We then print the cost and the model years per day of the UM's task in the first cycle:
+
+```python
+from access.profiling import Region
+from access.profiling.model_years import model_years_per_day, with_model_years_per_day
+from access.profiling.nci import service_units, with_cost
+
+costed = with_model_years_per_day(with_cost(best, "normal", job=um), job=um)
+print(costed.table(Region("cost", "job"), "ncpus", metric=service_units))
+print(costed.table(Region("throughput", "job"), "ncpus", metric=model_years_per_day))
+```
+
+The other tasks of the suite are jobs of their own, which ask for CPUs of their own, so the cost leaves them out.
+ACCESS-rAM3 runs each of its two nests as a job of its own, and its number of CPUs is that of the larger nest. Its
+cost is therefore that of the task of the larger nest alone. The suite log's `pipeline_elapsed_time` is not a region to
+name, since it spans every task of every cycle.
+
+ACCESS-rAM3 and ACCESS-CM3 name no variable for the length of a cycle. They therefore get no cost per model year and
+no model years per day, with a warning. If your suite states the length in a variable, you can name it in a copy of
+the configuration. Replace `CYCLE_LENGTH` and `CALENDAR` with the variables of your suite:
+
+```python
+from dataclasses import replace
+
+from access.profiling.models.um_suites import RAM3
+
+ram3 = replace(RAM3, run_length_variable="CYCLE_LENGTH", calendar_variable="CALENDAR")
+```
+
+The length must be a quoted ISO 8601 duration of whole numbers, such as `'P1M'`, and the calendar one of `'360day'`,
+`'365day'`, `'366day'` and `'gregorian'`. The calendar is read only for a length in days or shorter units.
+
 ## Archiving
 
 [`archive_experiments`][access.profiling.cylc_manager.CylcRoseManager.archive_experiments] puts each suite and its

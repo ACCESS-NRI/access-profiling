@@ -64,9 +64,9 @@ src/access/profiling/
                         to and from a tarball)
   manager.py            ProfilingManager[AppT]: planning and generation, records and the study file, statuses,
                         parsing
-  results.py            ProfilingResults (what parsing returns: selection, reductions, tables and plotting),
-                        ParsedExperiment (the data, labels, layout and CPUs of one experiment), Region (one region
-                        of one log, under a label)
+  results.py            ProfilingResults (what parsing returns: selection, reductions, tables and plotting, and
+                        with_log, which adds a computed log), ParsedExperiment (the data, labels, layout, CPUs and
+                        attrs of one experiment), Region (one region of one log, under a label)
   parser.py             ProfilingParser (the ABC), flatten_hierarchical, aggregate_pe_data
   metrics.py            ProfilingMetric and the predefined metrics (tmin, tmax, tavg, count, ...)
   plotting_utils.py     plot_bar_metrics, plot_line_metrics
@@ -92,6 +92,13 @@ src/access/profiling/
                         opt_conf_paths, refuse_import
   cylc_manager.py       CylcRoseManager: copies of the control suite, rose suite-run and the Cylc suite database
 
+  ── the cost and the speed of the ACCESS models on Gadi: computed from the results, never parsed ──
+  run_length.py         MODEL_YEARS (the key of ParsedExperiment.attrs), run_length_years, the model_year unit
+  model_years.py        model_years_per_day, with_model_years_per_day; job_times and known_model_years, which nci
+                        shares
+  nci.py                GADI_CHARGE_RATES (the SU per CPU-hour of each queue of Gadi's CPU nodes), the SU unit,
+                        service_units, service_units_per_model_year, with_cost
+
   ── models/: the ACCESS models, as data ──
   cice.py               CICEPartitioning: CICE's block distribution, for ESM1.6, OM2 and OM3 alike
   components.py         UMComponent, MOM5Component, MOM6Component, CICEComponent: the codes the Payu models are put
@@ -109,7 +116,7 @@ conda/                  The conda recipe, for the accessnri channel
 ```
 
 **The imports run one way, and there is no cycle**: no `TYPE_CHECKING` block and no function-local import anywhere.
-Four boundaries in that graph are load-bearing:
+Five boundaries in that graph are load-bearing:
 
 - **The generic layer names no ACCESS model and no engine.** Whatever knows what a particular runner or code writes
   goes in a module named for it, which is why `payu_model_stdout` is in `payu_configuration` and `um_stdout` in
@@ -121,6 +128,11 @@ Four boundaries in that graph are load-bearing:
   everything, so this is about dependencies, not import time.
 - **`application`, `experiment` and `parser` never import a parser module.** `um_parser` imports `application` for
   `um_stdout`, so the reverse would close a cycle.
+- **The generic layer never imports `run_length`, `model_years` or `nci`, and the engines, the applications and the
+  models import only `run_length`.** What holds for the ACCESS models on Gadi alone is computed outside the generic
+  layer, through `ParsedExperiment.attrs` and `ProfilingResults.with_log`, so the generic layer names no machine and no
+  calendar. `run_length` imports nothing of the package; `model_years` and `nci` import `results`, which describing
+  what is profiled should not need.
 
 Which side a member belongs on is decided by what it reads (the module docstring of `application.py`): **the
 manager reads what the engine and the scheduler wrote; the application reads what its own input files say.**
@@ -163,7 +175,37 @@ guide with the change.
 - **The order of `_metrics` is load-bearing** in `UMProfilingParser`, which builds its regular expression for a
   region in that order, and in `FMSProfilingParser`, which zips them with the column labels.
 - New metrics are named `<base>_<stat>_<dimension>`, as the module docstring of `metrics.py` lays out; the
-  predefined ones keep their short names.
+  predefined ones keep their short names. Those that `model_years.py` and `nci.py` compute are not statistics over a
+  dimension, but quantities of the whole job, so they are named for what they are, with no suffix.
+- **A metric says which way is better.** `ProfilingMetric.larger_is_better` is False but for a rate, such as
+  `model_years_per_day` in `model_years.py`, and the readers that keep the best of several values keep the largest of
+  such a metric: `select_best_experiments`, `select_best_run` and `plot_metric`. A new reader that keeps a best value
+  honours it too. `plot_component_scaling` refuses any metric that is not a time, since its ideal line halves as the
+  cores double, so `plot_component_scaling_data` keeps the smallest.
+- **What the generic layer does not know reaches it through two extension points.** `ProfilingManager._parse_attrs`
+  reads what an engine wants of an experiment's files beyond its layout and CPUs (`{}` by default), which parsing keeps
+  as `ParsedExperiment.attrs`, read-only, or as `attrs_error`, never raising. `ProfilingResults.with_log(log, data)`
+  returns results adding a computed log to every experiment, with deep copies of the others. It refuses data with runs,
+  a log an experiment holds already, data that does not name exactly the experiments held, and a dataset without a
+  `region` dimension. A computation that holds for some applications only is a function of its own using these, as those
+  of `model_years.py` and `nci.py` are, never a method of the results.
+- **The cost and the model years per day are computed, never parsed, and only for the job.** Each is a function that
+  takes results and returns new ones, adding a log with one region, `"job"` (`JOB_REGION`), which holds the `tmax` of
+  the region named as the job. `nci.with_cost(results, queue, *, job)` adds `"cost"`, with `service_units` (`ncpus` x
+  its hours x the rate of the queue in `GADI_CHARGE_RATES`) and, where the model years of a run are known,
+  `service_units_per_model_year`. `model_years.with_model_years_per_day(results, *, job)` adds `"throughput"`, with
+  `model_years_per_day` where the model years are known; it needs no `ncpus`. They read the job's time and the model
+  years with `job_times` and `known_model_years`, in `model_years.py`. No other region is costed: `ncpus` is the CPUs
+  of the whole job, which no component uses on its own, so don't charge a region at them. The job is named by the
+  study, since no log records the walltime PBS charges: Payu's `payu_total_duration_seconds`, or the UM task's region
+  of a Rose suite. `SU` (`nci.py`) and `model_year` (`run_length.py`) are dimensions of their own in pint's
+  application registry, so that a model year is never converted as a Julian year of 365.25 days. NCI charges for the
+  larger of the CPUs and the memory requested over the memory per CPU; only the CPUs are charged here, which the
+  docstrings and the pages say. `with_cost` refuses a queue without a rate and an unknown `ncpus`. Both refuse a job
+  that is not one `Region`, a job region that is missing or has more than one `tmax`, and, through `with_log`, data
+  with runs and results with their log already. Where the application states no run length (rAM3, CM3), or the model
+  years could not be read, each gives the rest alone, with a warning that says which of the two and, for the second,
+  why.
 
 ### Runs
 
@@ -175,6 +217,15 @@ guide with the change.
   selection returns new results holding some of its experiments (`_only`), a reduction new results with deep copies of
   their datasets (`_with_data`), and `parse_profiling_data` new ones at every call. A notebook's cells then give the
   same answer whichever ran first, so don't add a method that changes the results it is called on.
+- **The model years of a run are read exactly, or not at all.** `PayuConfiguration.parse_model_years` and
+  `RoseSuiteConfiguration.read_model_years` read the length of one run (or one cycle of a Rose suite) from the
+  application's own files, and return None only where the application states no run length. That is the default of
+  the first: it is not abstract, so that a configuration written before it keeps working. An application that states
+  one raises where an experiment's files lack it. `run_length_years` counts years and months exactly, twelve months to
+  the year, and days or seconds only in a calendar whose years all have one length; in a calendar with leap years, or
+  one that is not stated, it refuses them rather than approximating. Parsing reads them at every call, through the
+  `_parse_attrs` of `PayuManager` and `CylcRoseManager` (which reads the same file as the layout), keeps them in
+  `attrs` under `MODEL_YEARS` and a failure as `attrs_error`, and records nothing: they are not in the record.
 - **Parsing reads what tells the experiments apart, once.** While an experiment's directory is open,
   `parse_profiling_data` reads its CPUs and, where it was given none, its layout, and keeps both on the experiment. One
   that cannot be read, whatever the reader raises (a Rose or a YAML parser raises errors of its own), is kept as
@@ -205,7 +256,7 @@ guide with the change.
   a number equal to it.
 - **`plot_metric` takes numbers along x, and anything hashable as a series.** A boolean is not a number there. Each
   value of the series is one line, shown under whichever of its values comes first, and two values that differ but are
-  shown alike are refused. Where several experiments share a point, it keeps the fastest of them, region by region,
+  shown alike are refused. Where several experiments share a point, it keeps the best of them, region by region,
   passing over NaN, and reports them at INFO, as `plot_component_scaling_data` does. It has linear axes and no ideal
   line, since x need not be a number of cores.
 - **A plot returns the axes it drew on and never calls `plt.show()`**, which would draw it twice as the last line of a
@@ -509,11 +560,13 @@ same second leaves the mutant's `.pyc` loaded.
   imported with `from conftest import ...`: those that narrow an optional result with an assertion message rather than
   an `AttributeError` (`layout_of`, `decomposition_of`, `grid_of`, `legend_labels`), and those more than one module
   needs (`fake_parser`, `select_layouts` for a Payu application, `write_suite_conf` for the variables of a Rose suite,
-  `leaf_layout` and `layout_with` for a layout built by hand, and `MockApplication`). The import works because `tests/`
-  has no `__init__.py`: don't add one.
-- **The tests of `results.py` describe a study by changing it**, through `ParsedStudy` in `test_results.py`, which
-  keeps the parts of each experiment and makes a `ProfilingResults` of them for every call. A test of what the
-  results themselves do, such as not changing, calls `.results()` and holds on to what it returns.
+  `leaf_layout` and `layout_with` for a layout built by hand, `MockApplication`, and `ParsedStudy` with what builds
+  one). The import works because `tests/` has no `__init__.py`: don't add one.
+- **The tests of the results describe a study by changing it**, through `ParsedStudy` in `conftest.py`, which keeps the
+  parts of each experiment and makes a `ProfilingResults` of them for every call. `test_results.py`,
+  `test_model_years.py` and `test_nci.py` use it, the last two through `timed_study`, whose experiments state their
+  model years. A test of what the results themselves do, such as not changing, calls `.results()` and holds on to what
+  it returns.
 - Newer files group tests in `class Test<Behaviour>:` blocks with no base class and no setup, the class docstring
   stating the behaviour. `pytest.raises` gets a `match=`. A test's docstring says what is checked and, where it is
   not obvious, why. Tests carry no type annotations.

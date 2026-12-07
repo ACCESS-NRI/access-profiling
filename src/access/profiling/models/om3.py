@@ -34,6 +34,7 @@ from access.profiling.experiment import ConfigurationChoice
 from access.profiling.models.cice import CICEPartitioning
 from access.profiling.models.components import CICEComponent, MOM6Component
 from access.profiling.payu_configuration import PayuComponent, PayuConfiguration, PlainComponent, control_name
+from access.profiling.run_length import run_length_years
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +88,20 @@ _ESMF_PROFILING_ENV: dict = {
     "ESMF_RUNTIME_PROFILE": DoubleQuotedScalarString("on"),
     "ESMF_RUNTIME_PROFILE_OUTPUT": DoubleQuotedScalarString("SUMMARY"),
 }
+
+# The values of stop_option in the CLOCK_attributes of nuopc.runconfig that state a length, each with the years, the
+# months and the seconds one of it is. The others, such as nsteps or date, state no length this package can tell.
+_STOP_OPTIONS: dict[str, tuple[int, int, int]] = {
+    **dict.fromkeys(("nyears", "nyear"), (1, 0, 0)),
+    **dict.fromkeys(("nmonths", "nmonth"), (0, 1, 0)),
+    **dict.fromkeys(("ndays", "nday"), (0, 0, 86400)),
+    **dict.fromkeys(("nhours", "nhour"), (0, 0, 3600)),
+    **dict.fromkeys(("nminutes", "nminute"), (0, 0, 60)),
+    **dict.fromkeys(("nseconds", "nsecond"), (0, 0, 1)),
+}
+
+# The days in a year of each calendar CMEPS runs: NO_LEAP has none, and GREGORIAN years of two lengths.
+_CALENDAR_DAYS_PER_YEAR: dict[str, int | None] = {"NO_LEAP": 365, "GREGORIAN": None}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -442,6 +457,47 @@ class OM3Configuration(PayuConfiguration):
             return self._layout_from_core_ranges(ranges)
         except ValueError as error:
             raise ValueError(f"The PE layout in {runconfig_path} is not a layout of this model: {error}") from error
+
+    def parse_model_years(self, output_dir: Path) -> float:
+        """Returns the model years one run simulates, from the clock its NUOPC configuration states.
+
+        CMEPS stops each run after `stop_n` of `stop_option`, in the `CLOCK_attributes` of `nuopc.runconfig`, and Payu
+        reads neither. A length in days, hours, minutes or seconds is counted in the calendar of the same block:
+        `NO_LEAP` has no leap years, and `GREGORIAN` years of two lengths, so it is refused there.
+
+        Args:
+            output_dir (Path): Directory holding the configuration files. Must contain a nuopc.runconfig.
+
+        Returns:
+            float: The model years.
+
+        Raises:
+            FileNotFoundError: If the directory has no nuopc.runconfig.
+            ValueError: If its `CLOCK_attributes` state a `stop_option` that is not a length, such as `nsteps` or
+                `date`, no whole `stop_n`, or a calendar other than those above where it is needed, or if the length
+                cannot be turned into model years exactly.
+        """
+        runconfig_path = output_dir / "nuopc.runconfig"
+        clock = NUOPCParser().load(runconfig_path).get("CLOCK_attributes") or {}
+        option, stop_n = clock.get("stop_option"), clock.get("stop_n")
+        if option not in _STOP_OPTIONS or not isinstance(stop_n, int):
+            raise ValueError(
+                f"The CLOCK_attributes of {runconfig_path} stop a run after {stop_n} {option}, which is not a length "
+                f"this package can tell. It reads a whole stop_n of one of {sorted(_STOP_OPTIONS)}."
+            )
+        years, months, seconds = (stop_n * per_one for per_one in _STOP_OPTIONS[option])
+        days_per_year = None
+        if seconds:
+            calendar = clock.get("calendar")
+            if calendar not in _CALENDAR_DAYS_PER_YEAR:
+                raise ValueError(
+                    f"The CLOCK_attributes of {runconfig_path} state the calendar {calendar}, which is neither NO_LEAP "
+                    "nor GREGORIAN, so a run length in days cannot be turned into model years."
+                )
+            days_per_year = _CALENDAR_DAYS_PER_YEAR[calendar]
+        return run_length_years(
+            years, months, seconds, days_per_year=days_per_year, source=f"The CLOCK_attributes of {runconfig_path}"
+        )
 
     def _parse_core_ranges(self, runconfig_path: Path) -> dict[str, tuple[int, int]] | None:
         """Returns the first core and the core count of each realm, as nuopc.runconfig states them.

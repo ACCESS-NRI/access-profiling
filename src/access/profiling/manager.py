@@ -32,7 +32,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Collection, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Generic, TypeVar
+from typing import Any, Generic, TypeVar
 
 import pandas as pd
 import xarray as xr
@@ -1634,7 +1634,8 @@ class ProfilingManager(ABC, Generic[AppT]):
         they are read once. The CPUs are read before the logs, and each log is checked against them, as
         ProfilingLog.parse() describes: a log whose data contradicts its metrics is refused as one its parser cannot
         read. The logs of an engine whose jobs are of several sizes, such as the tasks of a Cylc suite, are checked
-        without the CPUs.
+        without the CPUs. Whatever else the workflow engine reads out of the experiment's files, its attributes, is
+        read at every call and kept on the results only, as `ParsedExperiment.attrs`: the record does not hold them.
 
         Every call parses the logs again and returns new results. Those an earlier call returned are left as they
         were.
@@ -1673,7 +1674,10 @@ class ProfilingManager(ABC, Generic[AppT]):
                     error.add_note(f"While parsing the logs of experiment '{exp_name}'.")
                     raise
                 layout_error = self._read_layout(exp, exp_path, run_path)
-            parsed[exp_name] = ParsedExperiment(data, exp.labels, exp.layout, exp.ncpus, layout_error, ncpus_error)
+                attrs, attrs_error = self._read_attrs(exp_path, run_path)
+            parsed[exp_name] = ParsedExperiment(
+                data, exp.labels, exp.layout, exp.ncpus, layout_error, ncpus_error, attrs, attrs_error
+            )
         return ProfilingResults(self.application, parsed, skipped)
 
     def _parse_logs(self, exp_path: Path, run_path: Path | None, ncpus: int | None) -> dict[str, xr.Dataset]:
@@ -1758,6 +1762,24 @@ class ProfilingManager(ABC, Generic[AppT]):
                 return f"{type(error).__name__}: {error}"
         return None
 
+    def _read_attrs(self, exp_path: Path, run_path: Path | None) -> tuple[dict[str, Any], str | None]:
+        """Reads the attributes of an experiment being parsed.
+
+        Args:
+            exp_path (Path): Path to its directory, which is open.
+            run_path (Path | None): Optional path to a separate runs directory.
+
+        Returns:
+            tuple[dict[str, Any], str | None]: The attributes, none where they could not be read, and why they could
+                not be read, or None where they were.
+        """
+        try:
+            return self._parse_attrs(exp_path, run_path), None
+        # Whatever the reader raises, as for the count of CPUs: only what computes from them needs them, and it says why
+        # they are missing.
+        except Exception as error:
+            return {}, f"{type(error).__name__}: {error}"
+
     def _ncpus(self, exp_name: str) -> int:
         """Returns the number of CPUs occupied by an experiment, parsing it at most once.
 
@@ -1793,6 +1815,22 @@ class ProfilingManager(ABC, Generic[AppT]):
             ComponentLayout | None: The layout, or None if the files do not say.
         """
         return self.application.parse_layout(path)
+
+    def _parse_attrs(self, path: Path, run_path: Path | None) -> dict[str, Any]:
+        """Returns what else the workflow engine reads out of an experiment's files, besides its layout and its CPUs.
+
+        These are the experiment's attributes, keyed by name, which the functions computing from the results read
+        from `ParsedExperiment.attrs`. An engine whose experiments have such attributes overrides this. The default
+        reads none.
+
+        Args:
+            path (Path): Path to the experiment directory.
+            run_path (Path | None): Optional path to a separate runs directory.
+
+        Returns:
+            dict[str, Any]: The attributes, keyed by name.
+        """
+        return {}
 
     def status(self) -> pd.DataFrame:
         """Returns where every experiment of the study is, asking the workflow engine afresh.

@@ -46,6 +46,7 @@ from access.config import (
 
 from access.profiling.application import Application, LogSpec
 from access.profiling.parser import ProfilingParser
+from access.profiling.run_length import run_length_years
 
 SUITE_CONF: str = "rose-suite.conf"
 """The file of a suite that states its variables, relative to the suite directory."""
@@ -251,6 +252,42 @@ def _integers(variables: Mapping[str, str], name: str, source: str, count: int =
             "by commas."
         )
     return numbers
+
+
+def _string(variables: Mapping[str, str], name: str, source: str) -> str:
+    """Returns the string a variable of a suite holds, without its quotes.
+
+    The variables are Jinja2, so a string is quoted. Anything else is an expression, whose value cannot be told here.
+
+    Args:
+        variables (Mapping[str, str]): The variables of the suite.
+        name (str): The variable.
+        source (str): What to call the file in a message.
+
+    Returns:
+        str: The string.
+
+    Raises:
+        ValueError: If the variable is not set, or is not a quoted string.
+    """
+    if name not in variables:
+        raise ValueError(f"Cannot find the variable {name} in {source}.")
+    quoted = re.fullmatch(r"""(['"])(.+)\1""", variables[name])
+    if quoted is None:
+        raise ValueError(f"The variable {name} of {source} is {variables[name]}, which is not a quoted string.")
+    return quoted.group(2)
+
+
+# An ISO 8601 duration of whole numbers, as a suite states a length of time, such as P1M or PT6H. Weeks are left out,
+# as no suite states one.
+_DURATION = re.compile(
+    r"P(?:(?P<years>\d+)Y)?(?:(?P<months>\d+)M)?(?:(?P<days>\d+)D)?"
+    r"(?:T(?:(?P<hours>\d+)H)?(?:(?P<minutes>\d+)M)?(?:(?P<seconds>\d+)S)?)?"
+)
+
+# The calendars Cylc cycles in, as a suite's variable names them, and the days in each year of them: the gregorian
+# has years of two lengths.
+_CALENDAR_DAYS_PER_YEAR: dict[str, int | None] = {"360day": 360, "365day": 365, "366day": 366, "gregorian": None}
 
 
 class RoseComponent(ABC):
@@ -514,6 +551,12 @@ class RoseSuiteConfiguration(Application):
         walltime_variable (str | None): The variable of `[jinja2:suite.rc]` stating the walltime of the job that runs
             the layout, as an ISO 8601 duration, such as `MAIN_CLOCK` in ACCESS-AM3. None (the default) for a suite
             that states it elsewhere, which a study then changes as a change of its own.
+        run_length_variable (str | None): The variable of `[jinja2:suite.rc]` stating the model time one task of the
+            model simulates, as a quoted ISO 8601 duration: the length of a cycle, such as `EXPT_RESUB` in ACCESS-AM3.
+            None (the default) for a suite where it is not known, whose model years are then not read.
+        calendar_variable (str | None): The variable of `[jinja2:suite.rc]` naming the calendar the suite cycles in,
+            such as `EXPT_CALENDAR` in ACCESS-AM3: `'360day'`, `'365day'`, `'366day'` or `'gregorian'`. It is read
+            only for a run length in days or shorter units. None (the default) for a suite where it is not known.
 
     Raises:
         ValueError: If the name is empty, if the configuration runs no component, or if it uses one variable for
@@ -527,6 +570,8 @@ class RoseSuiteConfiguration(Application):
     core_sharing: CoreSharing = CoreSharing.PARTITIONED
     experiment_prefix: str = "rose-layout"
     walltime_variable: str | None = None
+    run_length_variable: str | None = None
+    calendar_variable: str | None = None
 
     def __post_init__(self) -> None:
         if not self.name:
@@ -538,8 +583,11 @@ class RoseSuiteConfiguration(Application):
         # A variable states one setting: two settings written into it would overwrite each other, and the layout
         # read back would not be the one written.
         names = [name for component in self.components for name in component.suite_variables]
-        if self.walltime_variable is not None:
-            names.append(self.walltime_variable)
+        names += [
+            name
+            for name in (self.walltime_variable, self.run_length_variable, self.calendar_variable)
+            if name is not None
+        ]
         shared = sorted({name for name in names if names.count(name) > 1})
         if shared:
             raise ValueError(
@@ -701,6 +749,61 @@ class RoseSuiteConfiguration(Application):
             decomposition=None,
             sub_layouts=sub_layouts,
             core_sharing=self.core_sharing,
+        )
+
+    def read_model_years(self, conf_path: Path) -> float | None:
+        """Returns the model years one task of the model simulates, from the file the suite's variables are read from.
+
+        That is the length of a cycle, which `run_length_variable` states as an ISO 8601 duration, such as `'P1M'`:
+        each cycle runs the model's task once, so each of its logs records one cycle. Years and months are counted as
+        model years, and a length in days or shorter units in the calendar `calendar_variable` names, which is refused
+        where its years differ in length, as in the gregorian, or where the configuration names no calendar.
+
+        `CylcRoseManager` reads them when an experiment is parsed, from the configuration its run recorded, and keeps
+        them in the experiment's attributes, under `access.profiling.run_length.MODEL_YEARS`.
+
+        Args:
+            conf_path (Path): The suite's `rose-suite.conf`, or the copy of it the run recorded.
+
+        Returns:
+            float | None: The model years, or None if this configuration names no `run_length_variable`.
+
+        Raises:
+            FileNotFoundError: If the file does not exist.
+            ValueError: If the file has no `[jinja2:suite.rc]` section, if a variable the configuration names is not
+                set in it or is not a quoted string, if the run length is not an ISO 8601 duration of whole numbers,
+                if the calendar is not one of those above where it is needed, or if the length cannot be turned into
+                model years exactly.
+        """
+        if self.run_length_variable is None:
+            return None
+        variables = read_section(conf_path, SUITE_VARIABLES)
+        source = str(conf_path)
+        duration = _string(variables, self.run_length_variable, source)
+        parts = _DURATION.fullmatch(duration)
+        if parts is None or not any(parts.groupdict().values()):
+            raise ValueError(
+                f"The variable {self.run_length_variable} of {source} is {duration!r}, which is not an ISO 8601 "
+                "duration of whole numbers, such as 'P1M' or 'PT6H'."
+            )
+        length = {unit: int(value or 0) for unit, value in parts.groupdict().items()}
+        seconds = ((length["days"] * 24 + length["hours"]) * 60 + length["minutes"]) * 60 + length["seconds"]
+        days_per_year = None
+        if seconds and self.calendar_variable is not None:
+            calendar = _string(variables, self.calendar_variable, source)
+            if calendar not in _CALENDAR_DAYS_PER_YEAR:
+                raise ValueError(
+                    f"The variable {self.calendar_variable} of {source} names the calendar {calendar!r}, which is not "
+                    f"one of {list(_CALENDAR_DAYS_PER_YEAR)}, so a run length in days cannot be turned into model "
+                    "years."
+                )
+            days_per_year = _CALENDAR_DAYS_PER_YEAR[calendar]
+        return run_length_years(
+            length["years"],
+            length["months"],
+            seconds,
+            days_per_year=days_per_year,
+            source=f"The variable {self.run_length_variable} of {source}",
         )
 
     def occupied_cpus(self, conf_path: Path) -> int:

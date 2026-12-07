@@ -435,8 +435,9 @@ There are a few things to know about this plot:
 
 - The values of the coordinate must be numbers. If a label holds a string or a boolean, the method raises a
   `ValueError`. Use a bar chart for such a label.
-- If several experiments have the same value of the coordinate, the fastest of them is plotted. These experiments
-  are named in an INFO message. An experiment with no value for a region, which is NaN, is passed
+- If several experiments have the same value of the coordinate, the best of them is plotted. This is the smallest
+  value of the metric, such as the fastest time, or the largest of a rate. These experiments are named in an INFO
+  message. An experiment with no value for a region, which is NaN, is passed
   over for that region.
 - With `series`, the experiments are first divided by a second coordinate. Each region then has one line for
   each value of that coordinate.

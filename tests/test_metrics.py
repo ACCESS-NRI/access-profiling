@@ -47,3 +47,15 @@ class TestRepr:
 
         with pytest.raises(KeyError, match=re.escape("<ProfilingMetric 'maximum time' [second]>")):
             ds["maximum time"]
+
+
+class TestLargerIsBetter:
+    """A metric says which way is better, which the selections and the plots keeping the best of several honour."""
+
+    def test_a_smaller_value_is_better_by_default(self):
+        """As for a time, which every predefined metric but the PEs is."""
+        assert not tmax.larger_is_better
+        assert not ProfilingMetric("test_name", Unit("second"), "test_description").larger_is_better
+
+    def test_a_rate_says_a_larger_value_is_better(self):
+        assert ProfilingMetric("rate", Unit("1 / day"), "Work done per day", larger_is_better=True).larger_is_better

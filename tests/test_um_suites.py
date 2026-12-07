@@ -20,6 +20,7 @@ from access.profiling.models.um_suites import (
     UM_SUITE_PARSERS,
     am3_from_control,
 )
+from access.profiling.rose_configuration import SUITE_CONF
 from access.profiling.um_parser import UMProfilingParser, UMTotalRuntimeParser
 
 
@@ -74,6 +75,18 @@ def test_am3_n512e_is_n96e_on_another_grid():
     assert AM3_N512E.experiment_prefix == AM3_N96E.experiment_prefix
     assert AM3_N512E.walltime_variable == AM3_N96E.walltime_variable
     assert (AM3_N96E_SOURCE.start_point, AM3_N512E_SOURCE.start_point) == ("release-n96e-3.0", "release-n512e-1.0")
+
+
+def test_am3_reads_the_model_years_of_a_cycle_and_the_other_suites_none(tmp_path):
+    """Each cycle runs the UM's task once over EXPT_RESUB, so each of its logs records that many model years."""
+
+    write_suite_conf(tmp_path, {"EXPT_RESUB": "'P1M'", "EXPT_RUNLEN": "'P1Y'", "EXPT_CALENDAR": "'gregorian'"})
+
+    assert (AM3_N96E.run_length_variable, AM3_N96E.calendar_variable) == ("EXPT_RESUB", "EXPT_CALENDAR")
+    assert (AM3_N512E.run_length_variable, AM3_N512E.calendar_variable) == ("EXPT_RESUB", "EXPT_CALENDAR")
+    assert AM3_N96E.read_model_years(tmp_path / SUITE_CONF) == pytest.approx(1 / 12)
+    assert RAM3.read_model_years(tmp_path / SUITE_CONF) is None
+    assert CM3_O25KM.read_model_years(tmp_path / SUITE_CONF) is None
 
 
 def test_cm3_adds_the_ocean_and_the_sea_ice_to_the_um_s_request(tmp_path):

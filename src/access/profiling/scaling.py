@@ -199,8 +199,10 @@ def plot_component_scaling(
     only unique within one log, so two components may well each have a "Total", which then need labels of their
     own.
 
-    The metric is plotted as it stands rather than turned into a speedup, so there is no baseline to choose
-    and no need for the metric to be a time, though a time is what this is for.
+    The metric is plotted as it stands rather than turned into a speedup, so there is no baseline to choose. It
+    must be a time, since the ideal below is that of a time. A rate, such as the work done per day, would double as
+    the cores double, and the cost of the cores would stay flat. `ProfilingResults.plot_metric` plots any
+    metric against a component's cores, given `component_cores`, and draws no ideal.
 
     The data comes as a list rather than a mapping because the same log may appear more than once: a log
     holding several components' regions is read once per component, each time against different cores.
@@ -238,7 +240,16 @@ def plot_component_scaling(
 
     Returns:
         Axes: The axes the lines are drawn on.
+
+    Raises:
+        ValueError: If the metric is not a time.
     """
+    if metric.units.dimensionality != "[time]":
+        raise ValueError(
+            f"The metric '{metric.name}' is in {metric.units}, not a time. The ideal of a component scaling plot "
+            "halves as the cores double, which only a time does. Plot another metric against a component's cores "
+            "with ProfilingResults.plot_metric and component_cores, which draws no ideal."
+        )
     own_figure = ax is None
     if ax is None:
         _, ax = plt.subplots(figsize=(10, 6))

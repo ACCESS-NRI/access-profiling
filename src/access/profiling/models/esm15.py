@@ -17,7 +17,7 @@ is the slot OASIS takes.
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from access.config import Domain
+from access.config import Domain, FortranNMLParser
 
 from access.profiling.application import LogSpec, log_at
 from access.profiling.cice5_parser import CICE5ProfilingParser
@@ -28,8 +28,10 @@ from access.profiling.payu_configuration import (
     PlainComponent,
     SubmodelsConfiguration,
     control_name,
+    read_calendar_runtime,
     read_submodels,
 )
+from access.profiling.run_length import run_length_years
 
 ESM15_UM7_NAME: str = UMComponent.name
 """Component name of the atmosphere, UM7."""
@@ -48,6 +50,31 @@ ESM15_CICE4_RANKS: int = 12
 `cice_access_360x300_12x1_12p.exe` divides the ocean's grid into 12 blocks of 30 x 300, one per rank, and runs on
 no other number of ranks.
 """
+
+# The sea ice's namelist, whose coupling group Payu's ACCESS-ESM1.5 driver reads the calendar from, and the days in a
+# year of each calendar it numbers: 0 has no leap years, and 1, the proleptic Gregorian, has years of two lengths.
+_INPUT_ICE: str = "ice/input_ice.nml"
+_CALTYPE_DAYS_PER_YEAR: dict[int, int | None] = {0: 365, 1: None}
+
+
+def _coupling(output_dir: Path) -> dict:
+    """Returns the `coupling` group of the sea ice's `ice/input_ice.nml`.
+
+    Args:
+        output_dir (Path): Directory holding the configuration files.
+
+    Returns:
+        dict: The group.
+
+    Raises:
+        FileNotFoundError: If the directory has no `ice/input_ice.nml`.
+        ValueError: If the namelist has no `coupling` group.
+    """
+    coupling = FortranNMLParser().load(output_dir / _INPUT_ICE).get("coupling")
+    if coupling is None:
+        raise ValueError(f"{output_dir / _INPUT_ICE} has no coupling group, which states the run length and calendar.")
+    return coupling
+
 
 ESM15_PREINDUSTRIAL_CORES: dict[str, int] = {ESM15_UM7_NAME: 240, ESM15_MOM5_NAME: 180, ESM15_CICE4_NAME: 12}
 """Cores each component receives in the released pre-industrial configuration, keyed by component name.
@@ -114,6 +141,65 @@ class ESM15Configuration(SubmodelsConfiguration):
         if len(submodels) > 1:
             submodels.append(PayuSubmodel("coupler", "oasis"))
         return tuple(submodels)
+
+    def parse_model_years(self, output_dir: Path) -> float:
+        """Returns the model years one run simulates, as Payu's ACCESS-ESM1.5 driver works out its length.
+
+        The driver reads the years, months, days and seconds of `calendar: runtime:` in `config.yaml`. Where that
+        states none, or an empty one, it reads `runtime`, in seconds, from the `coupling` group of the sea ice's
+        `ice/input_ice.nml`. The years and months are counted exactly, but days are refused. The driver adds them to
+        the date the run starts on the proleptic Gregorian calendar, and then leaves out each 29 February they span
+        where the calendar has no leap years. How many model years a number of days makes therefore depends on the
+        dates of the run, whichever the calendar. A length in seconds is added after that, and is counted in the
+        calendar that `caltype` states in the `coupling` group: 0 is one without leap years, and 1 the proleptic
+        Gregorian, whose years differ in length, so it is refused there.
+
+        Args:
+            output_dir (Path): Directory holding the configuration files. Must contain a `config.yaml`.
+
+        Returns:
+            float: The model years.
+
+        Raises:
+            FileNotFoundError: If the directory has no `config.yaml`, or no `ice/input_ice.nml` where it is read.
+            ValueError: If the calendar runtime of `config.yaml` states days, if `ice/input_ice.nml` has no
+                `coupling` group, or it states no `runtime` where it is read or no `caltype` of those above where it
+                is needed, or if the length cannot be turned into model years exactly.
+        """
+        runtime = read_calendar_runtime(output_dir)
+        coupling = None
+        # Payu's driver tests the runtime for truth, so an empty one falls back on the sea ice as a missing one does.
+        if runtime:
+            source = f"The calendar runtime of {output_dir / 'config.yaml'}"
+            if runtime.get("days"):
+                raise ValueError(
+                    f"{source} states {runtime['days']} days. Payu adds them to the date the run starts on the "
+                    "Gregorian calendar, leaving out each 29 February they span where caltype is 0, so how many model "
+                    "years they make depends on the dates of the run. State the run length in whole months or years."
+                )
+            years, months = runtime.get("years", 0), runtime.get("months", 0)
+            seconds = runtime.get("seconds", 0)
+        else:
+            coupling = _coupling(output_dir)
+            if coupling.get("runtime") is None:
+                raise ValueError(
+                    f"{output_dir / 'config.yaml'} states no calendar runtime, and the coupling group of "
+                    f"{output_dir / _INPUT_ICE} states no runtime either, so the length of a run cannot be told."
+                )
+            years, months, seconds = 0, 0, coupling["runtime"]
+            source = f"The coupling runtime of {output_dir / _INPUT_ICE}"
+
+        days_per_year = None
+        if seconds:
+            caltype = (coupling or _coupling(output_dir)).get("caltype")
+            if caltype not in _CALTYPE_DAYS_PER_YEAR:
+                raise ValueError(
+                    f"{output_dir / _INPUT_ICE} states the calendar as caltype {caltype}, which is neither 0, a "
+                    "calendar without leap years, nor 1, the proleptic Gregorian, so a run length in days cannot "
+                    "be turned into model years."
+                )
+            days_per_year = _CALTYPE_DAYS_PER_YEAR[caltype]
+        return run_length_years(years, months, seconds, days_per_year=days_per_year, source=source)
 
     @classmethod
     def from_control(cls, directory: Path, name: str | None = None) -> "ESM15Configuration":

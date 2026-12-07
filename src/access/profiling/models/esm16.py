@@ -22,7 +22,14 @@ from access.config import Domain
 from access.profiling.control import GitControlSource
 from access.profiling.models.cice import CICEPartitioning
 from access.profiling.models.components import CICEComponent, MOM5Component, UMComponent
-from access.profiling.payu_configuration import PayuSubmodel, SubmodelsConfiguration, control_name, read_submodels
+from access.profiling.payu_configuration import (
+    PayuSubmodel,
+    SubmodelsConfiguration,
+    control_name,
+    read_calendar_runtime,
+    read_submodels,
+)
+from access.profiling.run_length import run_length_years
 
 ESM16_UM7_NAME: str = UMComponent.name
 """Component name of the atmosphere, UM7."""
@@ -110,6 +117,52 @@ class ESM16Configuration(SubmodelsConfiguration):
         if len(submodels) > 1:
             submodels.append(PayuSubmodel("coupler", "oasis"))
         return tuple(submodels)
+
+    def parse_model_years(self, output_dir: Path) -> float:
+        """Returns the model years one run simulates, as Payu works out its length.
+
+        The length is the `calendar: runtime:` of `config.yaml`. With sea ice, Payu's ACCESS-ESM1.6 driver requires
+        it, and reads its years, months and days, leaving out any seconds. The years and months are counted exactly,
+        but days are refused. The driver adds them to the date the run starts on the proleptic Gregorian calendar,
+        and then leaves out each 29 February they span where CICE5's calendar has no leap years. How many model years
+        a number of days makes therefore depends on the dates of the run, whichever calendar CICE5 runs. A
+        configuration without sea ice, such as `amip`, is run by Payu's UM driver instead, which adds the seconds too.
+        It runs the UM's calendar, the proleptic Gregorian, so that its days and seconds are refused. Without a
+        runtime, the UM driver keeps the `RUN_TARGET_END` of the UM's namelist, which is not read here, so that a
+        configuration without one is refused.
+
+        Args:
+            output_dir (Path): Directory holding the configuration files. Must contain a `config.yaml`.
+
+        Returns:
+            float: The model years.
+
+        Raises:
+            FileNotFoundError: If the directory has no `config.yaml`.
+            ValueError: If `config.yaml` states no calendar runtime, if it states days where there is sea ice, or if
+                the length cannot be turned into model years exactly.
+        """
+        config_path = output_dir / "config.yaml"
+        runtime = read_calendar_runtime(output_dir)
+        # Payu's drivers test the runtime for truth, so an empty one is a missing one.
+        if not runtime:
+            raise ValueError(
+                f"{config_path} states no calendar runtime, which is where the length of a run is read from."
+            )
+        source = f"The calendar runtime of {config_path}"
+        if self.sea_ice is None:
+            seconds = runtime.get("days", 0) * 86400 + runtime.get("seconds", 0)
+        elif runtime.get("days"):
+            raise ValueError(
+                f"{source} states {runtime['days']} days. Payu adds them to the date the run starts on the Gregorian "
+                "calendar, leaving out each 29 February they span where CICE5 has no leap years, so how many model "
+                "years they make depends on the dates of the run. State the run length in whole months or years."
+            )
+        else:
+            seconds = 0
+        return run_length_years(
+            runtime.get("years", 0), runtime.get("months", 0), seconds, days_per_year=None, source=source
+        )
 
     @classmethod
     def from_control(cls, directory: Path, name: str | None = None) -> "ESM16Configuration":
