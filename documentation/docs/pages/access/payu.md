@@ -198,8 +198,9 @@ manager = PayuManager(work_dir, archive_dir, om3, control, lab_dir=lab_dir)
 
 An [`ExistingDirectoryControlSource`][access.profiling.control.ExistingDirectoryControlSource] needs no clone:
 read the configuration from its `path`. A configuration that is read in this way is what its control states. For
-ACCESS-OM3, this means the block size that the control fixes for CICE6. The presets choose it from the number of
-ranks instead, so that every rank holds 5 to 8 blocks at any number of cores
+ACCESS-OM3, this means the block size that the control fixes for CICE6. The search then gives CICE6 no more ranks
+than there are blocks of that size, since a rank without a block aborts the run. The presets choose the block size
+from the number of ranks instead, so that every rank holds 5 to 8 blocks at any number of cores
 ([`OM3_CICE6_BLOCKS_PER_RANK_RANGE`][access.profiling.models.om3.OM3_CICE6_BLOCKS_PER_RANK_RANGE]). If you want the
 same for a configuration read from a control, replace the partitioning:
 

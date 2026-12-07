@@ -65,8 +65,9 @@ class CICEPartitioningMode(Enum):
             are shared out. The block size is not written; how many blocks a rank may hold is.
         OPAQUE: The search chooses the rank count and nothing else. Either the distribution forms no process
             grid, or the processor shape is not one a one-dimensional domain can express - and either way
-            there is no decomposition here to choose or to write. The blocks per rank still follow from the
-            rank count, so max_blocks is written as -1, for CICE to work out.
+            there is no decomposition here to choose or to write. Where the control pins the block size, the rank
+            count may not exceed the blocks. The blocks per rank still follow from the rank count, so max_blocks is
+            written as -1, for CICE to work out.
         CHOSEN_BLOCKS: The search chooses the rank count and nothing else, and the block size follows from it,
             so that each rank holds as many blocks as the partitioning asks for. Whatever the distribution:
             it is the block size that is chosen here, not the process grid, which CICE still forms itself.
@@ -340,13 +341,15 @@ class CICEPartitioning:
 
         Returns:
             tuple[LocalConstraint, ...]: The constraints, which is empty where the search chooses only a
-                rank count and there is no decomposition for a constraint to read - unless the block size
-                follows from that rank count, when the one requirement is that some block size does.
+                rank count and there is no decomposition for a constraint to read - unless the control pins the
+                block size, when the one requirement is that there are no more ranks than blocks, or the block
+                size follows from that rank count, when it is that some block size does.
         """
         if self.mode is CICEPartitioningMode.CHOSEN_BLOCKS:
             return (CICEBlocksPerRankConstraint(partitioning=self),)
         if self.mode is CICEPartitioningMode.OPAQUE:
-            return ()
+            # A rank left without a block aborts the run, as check() says.
+            return () if self.block_shape is None else (CICEBlockCountConstraint(partitioning=self),)
         # The blocks have to tile what they cover exactly: a rank left without one aborts the run, and a
         # partial column under a cartesian distribution is not a column the scheme knows how to place. The
         # admissible rank counts therefore thin out as the total grows, so a strategy giving the sea ice a
@@ -493,6 +496,23 @@ class CICEBlocksPerRankConstraint(LocalConstraint):
 
     def is_satisfied(self, layout: ComponentLayout) -> bool:
         return self.partitioning.blocks(layout.n_ranks) is not None
+
+
+@dataclass(frozen=True)
+class CICEBlockCountConstraint(LocalConstraint):
+    """A CICE component whose control pins its block size may not have more ranks than there are blocks.
+
+    Reads the rank count alone, so it applies to a component that carries no domain - which is what one whose
+    distribution forms no process grid a search can choose is.
+
+    Args:
+        partitioning (CICEPartitioning): How the component divides its grid. Must pin a block size.
+    """
+
+    partitioning: CICEPartitioning
+
+    def is_satisfied(self, layout: ComponentLayout) -> bool:
+        return layout.n_ranks <= self.partitioning.n_block_columns * self.partitioning.n_block_rows
 
 
 def _namelist_group(directory: Path, namelist_path: str, namelist_group: str) -> dict:

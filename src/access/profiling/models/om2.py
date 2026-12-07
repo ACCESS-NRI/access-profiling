@@ -78,8 +78,8 @@ OM2_025DEG_CICE5: CICEPartitioning = CICEPartitioning(
 )
 """How the 025deg configurations' CICE5 divides its grid: 30 x 27 blocks distributed roundrobin.
 
-Roundrobin forms no process grid, so the search chooses the rank count and nothing else, and max_blocks is left
-for CICE5 to work out.
+Roundrobin forms no process grid, so the search chooses the rank count and nothing else, up to the 1920 blocks
+there are, and max_blocks is left for CICE5 to work out.
 """
 OM2_01DEG_CICE5: CICEPartitioning = CICEPartitioning(
     grid=(3600, 2700),
@@ -92,7 +92,8 @@ OM2_01DEG_CICE5: CICEPartitioning = CICEPartitioning(
 )
 """How the 01deg configurations' CICE5 divides its grid: 40 x 30 blocks distributed sectrobin.
 
-Sectrobin forms no process grid either, so the search chooses the rank count and nothing else.
+Sectrobin forms no process grid either, so the search chooses the rank count and nothing else, up to the 8100
+blocks there are.
 """
 
 

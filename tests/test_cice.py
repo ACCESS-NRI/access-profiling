@@ -14,6 +14,7 @@ from access.config import (
 )
 
 from access.profiling.models.cice import (
+    CICEBlockCountConstraint,
     CICEBlocks,
     CICEBlocksPerRankConstraint,
     CICEPartitioning,
@@ -132,6 +133,15 @@ class TestTheConstraintsFollowFromTheMode:
         """There is no decomposition for a constraint to read, so one that read it would raise mid-search."""
 
         assert CICEPartitioning(grid=GRID, distribution_type="roundrobin").local_constraints == ()
+
+    def test_an_opaque_sea_ice_with_pinned_blocks_has_no_more_ranks_than_blocks(self):
+        """Read off the rank count, as check() refuses: otherwise the search offers a layout the writer refuses."""
+
+        partitioning = CICEPartitioning(grid=GRID, distribution_type="roundrobin", block_shape=(90, 150))  # 4 x 2
+
+        assert partitioning.local_constraints == (CICEBlockCountConstraint(partitioning=partitioning),)
+        assert CICEBlockCountConstraint(partitioning=partitioning).is_satisfied(_ice_layout(8))
+        assert not CICEBlockCountConstraint(partitioning=partitioning).is_satisfied(_ice_layout(9))
 
 
 class TestWhatIsWritten:
