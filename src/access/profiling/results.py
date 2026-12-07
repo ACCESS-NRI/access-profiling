@@ -616,7 +616,7 @@ class ProfilingResults:
             )
         exp_names = self._names(refuse_runs=False)
         if coordinate == "experiment":
-            self._refuse_names_not_held(values)
+            self._refuse_names_not_held(values, " Give each name as a value of its own, not a list of them.")
         if isinstance(coordinate, str) and coordinate not in BUILT_IN_COORDINATES:
             labelled = [exp_name for exp_name in exp_names if coordinate in self.experiments[exp_name].labels]
             if not labelled:
@@ -630,11 +630,12 @@ class ProfilingResults:
             exp_name for exp_name in exp_names if _value_key(self._coordinate_value(exp_name, coordinate)) in keys
         )
 
-    def _refuse_names_not_held(self, names: Sequence[Hashable]) -> None:
+    def _refuse_names_not_held(self, names: Sequence[Hashable], advice: str = "") -> None:
         """Refuses the names of experiments these results do not hold, saying why for those that were not parsed.
 
         Args:
             names (Sequence[Hashable]): The names asked for.
+            advice (str): What the caller advises where one of the names is not a string, which it adds to the error.
 
         Raises:
             ValueError: If one of the names is not that of an experiment these results hold.
@@ -646,11 +647,8 @@ class ProfilingResults:
                 for name in missing
                 if isinstance(name, str) and name in self.skipped
             )
-            advice = (
-                " Give each name as a value of its own, not a list of them."
-                if any(not isinstance(name, str) for name in missing)
-                else ""
-            )
+            if all(isinstance(name, str) for name in missing):
+                advice = ""
             raise ValueError(
                 f"These results hold no experiment named {missing}.{why} They hold {list(self.experiments)}.{advice}"
             )
@@ -1148,8 +1146,8 @@ class ProfilingResults:
             coords (ExperimentCoordinate | str | Sequence[ExperimentCoordinate | str]): What to tell the
                 experiments apart by: one coordinate or several, each the key of a label, a quantity of the layouts,
                 "ncpus" or "experiment". Empty by default.
-            metric (ProfilingMetric | None): The one metric to keep, which every log of the regions must have. None
-                (the default) keeps the metrics every log of the regions has.
+            metric (ProfilingMetric | None): The one metric to keep, which every log of the regions must have, in its
+                own units. None (the default) keeps the metrics every log of the regions has, in the units they have.
 
         Returns:
             xr.Dataset: The regions of every experiment, along `experiment` and `region`.
@@ -1341,7 +1339,8 @@ class ProfilingResults:
         value for one region from one run and for another from another: each curve answers how fast its
         own region went on that many cores, and deciding a single winning run would mean picking a region
         to decide it by. The fastest is the smallest value of the metric, which is a time, since the ideal line of
-        the plot is that of a time.
+        the plot is that of a time. A time of zero is passed over, as no time is, so that it replaces no time
+        measured on the same cores.
 
         Args:
             regions (Region | Sequence[Region]): Regions to plot, and what to read each of them against.
@@ -1381,11 +1380,13 @@ class ProfilingResults:
             _note_shared_core_counts(component, cores)
 
             # Grouping by the cores is what reduces the experiments that share a count to the fastest of
-            # them, and it orders the result as it goes, so there is nothing left to sort.
+            # them, and it orders the result as it goes, so there is nothing left to sort. A time of zero is masked
+            # first, so that the minimum passes over it as over NaN, rather than replacing a time measured there.
             data = [
                 ds.sel(region=labels).expand_dims({"ncpus": [cores[exp_name]]}) for exp_name, ds in selected.items()
             ]
-            scaling_data.append(xr.concat(data, dim="ncpus", join="outer").groupby("ncpus").min())
+            stat = xr.concat(data, dim="ncpus", join="outer")
+            scaling_data.append(stat.where(stat[metric].pint.dequantify() != 0).groupby("ncpus").min())
 
         return plot_component_scaling(scaling_data, metric, xlabel=xlabel, ylabel=ylabel, ax=ax)
 

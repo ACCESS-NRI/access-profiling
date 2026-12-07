@@ -125,8 +125,9 @@ The number of cores of each component comes from the layout of each experiment. 
 one can use all the experiments of a study. If several experiments give a component the same number of cores, the
 fastest value is kept.
 
-A time of zero cannot be shown on a logarithmic axis, so it is left out of its curve. A region with no value, or a
-time of zero, at the fewest cores of its component is refused, with a `ValueError`, since its black line starts there.
+A time of zero cannot be shown on a logarithmic axis, so it is left out of its curve. Where another experiment
+measured a time on the same number of cores, that time is kept instead. A region with no value, or a time of zero, at
+the fewest cores of its component is refused, with a `ValueError`, since its black line starts there.
 
 The metric must be a time, such as `tmax` or `tavg`, since the black lines are those of a time. Any other metric is
 refused. A rate, such as the model years per day, would double as the cores double, and a cost would stay flat. To

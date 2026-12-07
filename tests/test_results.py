@@ -291,16 +291,16 @@ def test_select_best_experiments_keeps_the_first_where_every_value_is_a_nan():
 
 def test_select_best_experiments_warns_where_no_experiment_of_a_group_has_a_value(caplog):
     """Two NaNs are never equal, so they never made a tie, though they cannot be ranked any more than a tie can."""
-    paths = [Path("4cpu_a"), Path("4cpu_b"), Path("8cpu_nan"), Path("8cpu")]
-    datasets = [make_component_dataset([value, 4.0]) for value in (math.nan, math.nan, math.nan, 1.0)]
+    paths = [Path("4cpu_a"), Path("4cpu_b"), Path("8cpu_nan"), Path("8cpu"), Path("16cpu_nan")]
+    datasets = [make_component_dataset([value, 4.0]) for value in (math.nan, math.nan, math.nan, 1.0, math.nan)]
 
     with caplog.at_level(logging.WARNING):
-        best = ParsedStudy(paths, ncpus=[4, 4, 8, 8], datasets=datasets).select_best_experiments(
+        best = ParsedStudy(paths, ncpus=[4, 4, 8, 8, 16], datasets=datasets).select_best_experiments(
             Region("component", "Region 1"), metric=tavg
         )
 
-    assert list(best.experiments) == ["4cpu_a", "8cpu"]
-    assert len(caplog.records) == 1, "a group in which one experiment has a value ranks it first, without a word"
+    assert list(best.experiments) == ["4cpu_a", "8cpu", "16cpu_nan"]
+    assert len(caplog.records) == 1, "a group with a value, or of one experiment, has nothing to rank"
     assert (
         "None of the experiments ['4cpu_a', '4cpu_b'] has a value of average time for region 'Region 1' of log "
         "'component' at 'ncpus' 4, so they cannot be ranked. Keeping '4cpu_a'."
@@ -846,6 +846,19 @@ class TestPlotComponentScalingData:
         (stat,) = mock_plot.call_args.args[0]
         at_sixty = stat[tavg].sel(ncpus=60).pint.dequantify().values.tolist()
         assert at_sixty == [25.0, 10.0], "Region 1 from 'large', Region 2 from 'small'"
+
+    @mock.patch("access.profiling.results.plot_component_scaling")
+    def test_a_time_of_zero_is_passed_over_by_the_fastest(self, mock_plot, component_scaling_data):
+        """So it replaces no time measured on the same cores, as it would as the smallest value, only to be refused."""
+
+        study, _ = component_scaling_data
+        study.experiments["large"].layout = layout_with(component=60, other=240)
+        study.data["large"] = make_component_dataset([0.0, 10.0])
+
+        study.plot_component_scaling_data([Region("component", "Region 1")], metric=tavg)
+
+        (stat,) = mock_plot.call_args.args[0]
+        assert stat[tavg].pint.dequantify().values.tolist() == [[100.0], [50.0]], "the time 'small' measured"
 
     def test_the_experiments_sharing_a_core_count_are_reported(self, component_scaling_data, caplog):
         """A point that is the best of several is not the only measurement there was, and says so."""
@@ -1522,6 +1535,14 @@ class TestBarChartNamedByARelabelMap:
 
         with pytest.raises(ValueError, match="These results hold no experiment named \\['exp-0009'\\]\\. They hold"):
             block_study.plot_bar_chart(BLOCK_STUDY_GROUP, metric=tavg, experiment_relabel_map={"exp-0009": "nine"})
+
+    def test_a_key_that_is_not_a_string(self, block_study):
+        """It is refused as a name not held, without the advice select_experiments gives for a list of names."""
+
+        with pytest.raises(ValueError, match="hold no experiment named \\[1\\]") as raised:
+            block_study.plot_bar_chart(BLOCK_STUDY_GROUP, metric=tavg, experiment_relabel_map={1: "one"})
+
+        assert "not a list of them" not in str(raised.value)
 
     def test_names_shown_alike(self, block_study):
         """1 and "1" differ, but a chart shows both as 1."""

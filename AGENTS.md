@@ -268,8 +268,9 @@ guide with the change.
   `plot_scaling_data` draws two plots and a table on a figure of its own and returns the two axes. Each of its
   series is a dataset of its own, relative to its own smallest size, and its table spans every size of any of them.
   A region without a time there, or with a time of zero, is refused, before the figure is made, and so is one without
-  a time at the fewest cores of `plot_component_scaling_data`, where its ideal starts. A time of zero elsewhere is left
-  out of the curves.
+  a time, or with a time of zero, at the fewest cores of `plot_component_scaling_data`, where its ideal starts. A time
+  of zero elsewhere is left out of the curves, and that plot passes over it when it keeps the fastest of the experiments
+  that share a number of cores.
 - **`table` pivots what `gather` collects, and never picks between experiments.** Its rows are sorted, as `plot_metric`
   sorts x, and its columns keep the order of the regions and of the experiments, as `plot_metric` orders its series. Two
   experiments in one cell raise, naming them, rather than one being kept, and so do two regions with one label. The
