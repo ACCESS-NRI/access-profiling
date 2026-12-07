@@ -113,16 +113,16 @@ def _refuse_no_start_point(control: ControlSource) -> None:
         )
 
 
-def _refuse_config_yaml_spelling(changes: dict, whose: str) -> None:
-    """Refuses changes that name `config.yaml` by another spelling of its path, such as `./config.yaml`.
+def _refuse_config_yaml_spelling(changes: dict) -> None:
+    """Refuses the changes of a plan that name `config.yaml` by another spelling of its path, such as `./config.yaml`.
 
-    The generator writes changes to the file their key names, whatever its spelling, but the manager reads the
-    laboratory, the experiment and the walltime under `config.yaml` alone. Changes keyed otherwise would escape
-    those refusals, and would be applied beside those keyed `config.yaml` rather than merged with them.
+    The manager reads the laboratory, the experiment and the walltime under `config.yaml` alone, so changes keyed
+    otherwise would escape those refusals. The generator writes `./config.yaml` to the same file, beside the changes
+    keyed `config.yaml` rather than merged with them, and drops `config.yaml/`, since it chooses how to write a file by
+    the suffix of its key.
 
     Args:
         changes (dict): Changes keyed by file, in the generator's format.
-        whose (str): What the changes are, as the error names them.
 
     Raises:
         ValueError: If a key names `config.yaml` but is not spelled so.
@@ -130,8 +130,33 @@ def _refuse_config_yaml_spelling(changes: dict, whose: str) -> None:
     for key in changes:
         if key != "config.yaml" and posixpath.normpath(key) == "config.yaml":
             raise ValueError(
-                f"{whose} name config.yaml as {key!r}. The manager reads what Payu is told of the laboratory, the "
-                "experiment and the walltime under 'config.yaml' alone, so write the key as 'config.yaml'."
+                f"The changes of an experiment name config.yaml as {key!r}. The manager reads what Payu is told of the "
+                "laboratory, the experiment and the walltime under 'config.yaml' alone, so write the key as "
+                "'config.yaml'."
+            )
+
+
+def _refuse_control_paths(changes: dict) -> None:
+    """Refuses changes made to the control keyed by a path that is not that of a file in the clone, as Git writes it.
+
+    The generator applies a change to the control only where its key is the exact path of a file in the clone,
+    relative to it, since it looks each file up by that path, and drops any other without a word. The experiments
+    would then run without the change. A key naming a file the control does not have is dropped too, but that
+    cannot be told before the clone exists.
+
+    Args:
+        changes (dict): Changes keyed by file, in the generator's format.
+
+    Raises:
+        ValueError: If a key is an absolute path, or a relative one written otherwise than as it normalises.
+    """
+    for key in changes:
+        if posixpath.isabs(key) or posixpath.normpath(key) != key:
+            raise ValueError(
+                f"The changes made to the control name the file {key!r}. experiment-generator applies a change to "
+                "the control only where its key is the path of a file of the clone, relative to it and written as "
+                f"Git writes it, and drops any other without a word. Write the key as the path relative to the "
+                f"control, such as {posixpath.normpath(key).lstrip('/')!r}."
             )
 
 
@@ -405,10 +430,11 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         Raises:
             ValueError: If this manager has no `lab_dir`, if the control states no start point, which the generator
                 needs to branch from, if the application and the control options both give a list for one key, if
-                the changes made to the control or those of a plan name `config.yaml` by another spelling of its
-                path, such as `./config.yaml`, if the control options name a laboratory, if the changes made to the
-                control name an experiment, if the changes of a plan name a laboratory or an experiment, or if they
-                name a walltime and the plan has one of its own.
+                the changes made to the control name a file by a path that is absolute or not normalised, such as
+                `./config.yaml`, if those of a plan name `config.yaml` by another spelling of its path, if the
+                control options name a laboratory, if the changes made to the control name an experiment, if the
+                changes of a plan name a laboratory or an experiment, or if they name a walltime and the plan has one
+                of its own.
             RuntimeError: If `PAYU_LAB_PATH` is set in the environment.
         """
         if self.laboratory is None:
@@ -419,9 +445,9 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         _refuse_payu_lab_path()
         assert self.control is not None, "the base class refuses a manager with no control before generating"
         _refuse_no_start_point(self.control)
-        _refuse_config_yaml_spelling(self._control_options(), "The changes made to the control")
+        _refuse_control_paths(self._control_options())
         for plan in plans:
-            _refuse_config_yaml_spelling(plan.changes, "The changes of an experiment")
+            _refuse_config_yaml_spelling(plan.changes)
         # Merged here, before a number is taken, rather than first in _create_experiments.
         if "experiment" in self._control_options().get("config.yaml", {}):
             raise ValueError(
@@ -483,10 +509,11 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
 
         Raises:
             ValueError: If this manager has no control or no `lab_dir`, if the control states no start point,
-                which the generator needs to branch from, if the changes made to the control or those of a plan name
-                `config.yaml` by another spelling of its path, if the control options name a laboratory, if the
-                changes made to the control name an experiment, if the changes of a plan name a laboratory or an
-                experiment, or if they name a walltime and the plan has one.
+                which the generator needs to branch from, if the changes made to the control name a file by a path
+                that is absolute or not normalised, if those of a plan name `config.yaml` by another spelling of its
+                path, if the control options name a laboratory, if the changes made to the control name an
+                experiment, if the changes of a plan name a laboratory or an experiment, or if they name a walltime
+                and the plan has one.
             RuntimeError: If `PAYU_LAB_PATH` is set in the environment.
             Exception: Whatever the experiment generator raises, unchanged.
         """

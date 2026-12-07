@@ -2296,14 +2296,36 @@ class TestLaboratory:
     def test_config_yaml_by_another_spelling_in_the_changes_to_the_control_is_refused(
         self, mock_experiment_generator, manager, control_options, control_changes
     ):
-        """The generator writes the same file, so the laboratory and the experiment would escape the refusal."""
+        """The generator would drop the change without a word, and the refusals of the laboratory and the experiment,
+        which read the changes under 'config.yaml', would not see it."""
         with (
             mock.patch.object(
                 MockPayuConfiguration, "control_changes", new_callable=mock.PropertyMock, return_value=control_changes
             ),
-            pytest.raises(ValueError, match=r"The changes made to the control name config.yaml as '\./config.yaml'"),
+            pytest.raises(ValueError, match=r"The changes made to the control name the file '\./config.yaml'"),
         ):
             self.generate(manager, control_options)
+        mock_experiment_generator.assert_not_called()
+        assert not (manager.work_dir / STUDY_FILENAME).exists(), "nor is a number taken"
+
+    @pytest.mark.parametrize(
+        ("key", "written"),
+        [
+            ("./input.nml", "input.nml"),
+            ("ice//cice_in.nml", "ice/cice_in.nml"),
+            ("/control/input.nml", "control/input.nml"),
+        ],
+    )
+    @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
+    def test_a_change_to_the_control_the_generator_would_drop_is_refused(
+        self, mock_experiment_generator, manager, key, written
+    ):
+        """The generator looks each file of the clone up by its exact relative path, so any other key would be dropped
+        without a word, and the experiments would run without the change."""
+        with pytest.raises(
+            ValueError, match=rf"The changes made to the control name the file '{re.escape(key)}'.* such as '{written}'"
+        ):
+            self.generate(manager, {key: {"grp": {"x": 2}}})
         mock_experiment_generator.assert_not_called()
         assert not (manager.work_dir / STUDY_FILENAME).exists(), "nor is a number taken"
 
@@ -3068,7 +3090,9 @@ class TestConfigurationChoices:
     @pytest.mark.parametrize("key", ["./config.yaml", "config.yaml/", "ice/../config.yaml"])
     @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
     def test_config_yaml_by_another_spelling_is_refused(self, mock_experiment_generator, manager, key):
-        """The generator writes the same file, so the laboratory and the experiment would escape the refusal."""
+        """The refusals of the laboratory and the experiment read the changes under 'config.yaml' alone, so these would
+        escape them: the generator writes './config.yaml' beside the changes keyed 'config.yaml', and drops
+        'config.yaml/'."""
         choice = ConfigurationChoice({key: {"laboratory": "/scratch/tm70/elsewhere"}})
 
         with pytest.raises(ValueError, match=rf"The changes of an experiment name config.yaml as '{re.escape(key)}'"):

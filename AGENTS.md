@@ -346,8 +346,10 @@ guide with the change.
   and Payu refuses to check out again a branch with neither a name nor an archive in its laboratory, which every later
   call of the generator does. `_refuse_plans` refuses a `laboratory` or an `experiment` among those changes, and a
   plan whose `config.yaml` changes name a `laboratory` or an `experiment`. It reads them under the key `config.yaml`
-  alone, so it refuses changes naming that file by another spelling, such as `./config.yaml`, which the generator
-  would write to the same file (`_refuse_config_yaml_spelling`). Payu's default
+  alone, so it refuses a plan's changes naming that file by another spelling, such as `./config.yaml`, which the
+  generator writes beside them, unmerged (`_refuse_config_yaml_spelling`). The changes made to the control are applied
+  only where their key is the path of a file of the clone, written as Git writes it, and others are dropped without a
+  word, so a key that is absolute or not normalised is refused there (`_refuse_control_paths`). Payu's default
   laboratory is shared by every study of a model, and every study numbers its experiments from `exp-0001`, so sharing
   one makes the runner skip the experiments another study ran and `payu sweep --hard` delete its runs. The generator's
   and the runner's `lab_path` reaches Payu only while it checks a branch out, and the runner's `payu run` passes no
