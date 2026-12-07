@@ -4,6 +4,7 @@
 import hashlib
 import json
 import logging
+import os
 import re
 import shutil
 import sqlite3
@@ -156,6 +157,22 @@ class TestParseStatus:
         """Cylc expires a task that is too late to run, and the suite finishes without it."""
         self._suite_db(tmp_path, [0], pending={"task1": "expired"})
         assert manager.parse_status(Path("/fake/expt"), tmp_path) == ProfilingExperimentStatus.DONE
+
+    @pytest.mark.parametrize("name", ["run#2", "what?", "a%20b"])
+    def test_a_run_directory_named_with_what_a_uri_reads_is_read(self, manager, tmp_path, name):
+        """The database is opened by a URI, in which '#' starts a fragment, '?' a query and '%20' is a blank. Unescaped,
+        another file is opened, created empty where it does not exist, and the status is lost."""
+        self._suite_db(tmp_path / name, [0])
+
+        assert manager.parse_status(Path("/fake/expt"), tmp_path / name) == ProfilingExperimentStatus.DONE
+        assert sorted(path.name for path in tmp_path.iterdir()) == [name], "nothing is created beside it"
+
+    def test_a_run_directory_named_relative_to_the_working_directory_is_read(self, manager, tmp_path):
+        """As `add_rose_experiment` keeps a relative `run_path`: a file URI names an absolute path."""
+        self._suite_db(tmp_path / "run#2", [0])
+
+        run_path = Path(os.path.relpath(tmp_path / "run#2"))
+        assert manager.parse_status(Path("/fake/expt"), run_path) == ProfilingExperimentStatus.DONE
 
     def test_no_task_recorded_yet_says_nothing(self, manager, tmp_path):
         self._suite_db(tmp_path, [])
@@ -952,6 +969,24 @@ class TestGeneratingSuites:
         assert (suite / "site/gadi.rc").read_text() == CONTROL_SITE_RC.replace("3600", "7200").replace("=2", "=4")
         assert manager.experiments["exp-0001"].changes == choice.changes, "what the study stated, not the options"
 
+    def test_a_file_named_in_another_way_is_changed_in_layers_too(self, tmp_path, home):
+        """`./rose-suite.conf` and `site//gadi.rc` are the files the layout and the choice change. Edited apart, from
+        the control's text each, the text written last would replace the other, and the layout would be lost."""
+        manager = generating_manager(tmp_path)
+        layout = manager.select_layouts(4, allocations=WHOLE_BUDGET)[0]
+        manager.control_options = {
+            "./rose-suite.conf": {"jinja2:suite.rc": {"PROJECT": "'tm70'"}},
+            "site//gadi.rc": {"3600": "7200"},
+        }
+
+        choice = ConfigurationChoice({"site/gadi.rc": {"per_cpu=2": "per_cpu=4"}}, layout=layout)
+        manager.generate(manager.plan_experiments([choice]))
+
+        suite = manager.experiments["exp-0001"].path
+        settings = read_section(suite / "rose-suite.conf", "jinja2:suite.rc")
+        assert (settings["PROJECT"], settings["um_layout"]) == ("'tm70'", "1,4")
+        assert (suite / "site/gadi.rc").read_text() == CONTROL_SITE_RC.replace("3600", "7200").replace("=2", "=4")
+
     def test_a_setting_with_no_value_is_given_one(self, tmp_path, home):
         """In its own line, where it stands."""
         manager = generating_manager(tmp_path)
@@ -981,6 +1016,50 @@ class TestGeneratingSuites:
 
         conf = manager.experiments["exp-0001"].path / "rose-suite.conf"
         assert read_section(conf, "jinja2:suite.rc") == {"PROCX": "6", "IOS": "16", "PROCY": "4"}
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            (
+                "[jinja2:suite.rc]\nPROCX=6\n!IOS=0\n[env]\nZ=1\n[jinja2:suite.rc]\nPROCY=4\n",
+                {"PROCX": "6", "IOS": "16", "PROCY": "4"},
+            ),
+            (
+                "[jinja2:suite.rc]\nPROCX=6\n[!jinja2:suite.rc]\nIOS=0\n[jinja2:suite.rc]\nPROCY=4\n",
+                {"PROCX": "6", "IOS": "16", "PROCY": "4"},
+            ),
+            (
+                "[jinja2:suite.rc]\n# copied from [jinja2:suite.rc] of another suite\nPROCX=6\n",
+                {"PROCX": "6", "IOS": "16"},
+            ),
+        ],
+        ids=["written ignored", "written under a header ignored", "a header named in a comment"],
+    )
+    def test_a_setting_the_section_has_is_set_whatever_its_headers(self, tmp_path, home, text, expected):
+        """A setting written ignored, or under a header written ignored, is one the section has, and a header must
+        start its line: none of these is a setting added to a section written under several headers."""
+        manager = generating_manager(tmp_path)
+        (manager.work_dir / "config/rose-suite.conf").write_text(text)
+
+        manager.generate(
+            manager.plan_experiments([ConfigurationChoice({"rose-suite.conf": {"jinja2:suite.rc": {"IOS": "16"}}})])
+        )
+
+        assert read_section(manager.experiments["exp-0001"].path / "rose-suite.conf", "jinja2:suite.rc") == expected
+
+    def test_a_setting_is_added_to_a_section_written_under_one_header_in_use(self, tmp_path, home):
+        """The header the file ignores does not count: the setting goes at the end of the section, under the other."""
+        manager = generating_manager(tmp_path)
+        (manager.work_dir / "config/rose-suite.conf").write_text(
+            "[!jinja2:suite.rc]\nPROCX=6\n[env]\nZ=1\n[jinja2:suite.rc]\nPROCY=4\n"
+        )
+
+        manager.generate(
+            manager.plan_experiments([ConfigurationChoice({"rose-suite.conf": {"jinja2:suite.rc": {"IOS": "16"}}})])
+        )
+
+        conf = manager.experiments["exp-0001"].path / "rose-suite.conf"
+        assert conf.read_text().endswith("[jinja2:suite.rc]\nPROCY=4\nIOS=16\n")
 
     def test_a_control_on_disk_is_copied_from_where_it_is(self, tmp_path, home):
         control = write_control(tmp_path / "roses" / "u-by395")
@@ -1148,6 +1227,14 @@ class TestRefusedBeforeANumberIsTaken:
                 r"'sites/gadi.rc', which is reached through the symbolic link .*/config/sites to a directory\.",
             ),
             ({"suite.rc": {"3600": "7200"}}, r"'suite.rc', which the suite .* does not have"),
+            (
+                {"rose-suite.conf": {"": {"opts": "a"}}, "./rose-suite.conf": {"": {"opts": "b"}}},
+                r"name the file rose-suite.conf in two ways, 'rose-suite.conf' and './rose-suite.conf', so which",
+            ),
+            (
+                {"site/gadi.rc": {"3600": "7200"}, "site//gadi.rc": {"=2": "=4"}},
+                r"name the file site/gadi.rc in two ways, 'site/gadi.rc' and 'site//gadi.rc'",
+            ),
         ],
         ids=[
             "a section the file lacks",
@@ -1166,6 +1253,8 @@ class TestRefusedBeforeANumberIsTaken:
             "an absolute path",
             "a file reached through a link to a directory",
             "a file the suite lacks",
+            "a file named in two ways",
+            "a file of a directory named in two ways",
         ],
     )
     def test_a_change_that_cannot_be_made(self, tmp_path, home, changes, match):
@@ -1193,6 +1282,46 @@ class TestRefusedBeforeANumberIsTaken:
 
         with pytest.raises(ValueError, match="replace 'walltime = 7200', which does not occur"):
             manager.control_options = {"site/gadi.rc": {"walltime = 7200": "x"}}
+            manager.generate(manager.plan_experiments([ConfigurationChoice({})]))
+
+        self.assert_nothing_was_written(manager)
+
+    def test_a_setting_added_to_a_section_written_under_several_headers(self, tmp_path, home):
+        """`RoseConfig` adds a setting to none, so the refusal says why, and how to set it all the same."""
+        manager = generating_manager(tmp_path)
+        (manager.work_dir / "config/rose-suite.conf").write_text(
+            "[jinja2:suite.rc]\nPROCX=6\n[env]\nZ=1\n[jinja2:suite.rc]\nPROCY=4\n"
+        )
+        changes = {"rose-suite.conf": {"jinja2:suite.rc": {"IOS": "16"}}}
+
+        with pytest.raises(
+            ValueError,
+            match=r"Cannot add IOS to \[jinja2:suite.rc\] of rose-suite.conf, which writes the section under 2 "
+            r"headers: .* Write the setting in the control under one of its headers",
+        ):
+            manager.generate(manager.plan_experiments([ConfigurationChoice(changes)]))
+
+        self.assert_nothing_was_written(manager)
+
+    @pytest.mark.parametrize(
+        ("options", "match"),
+        [
+            ({5: {"x": "2"}}, r"name the file 5, which is not a string"),
+            ({"site/gadi.rc": {3600: "7200"}}, r"The changes to site/gadi.rc replace 3600, which is not a string"),
+            (
+                {"rose-suite.conf": {"jinja2:suite.rc": {5: "2"}}},
+                r"set 5 in \[jinja2:suite.rc\] of rose-suite.conf, which is not a string",
+            ),
+        ],
+        ids=["a file", "a text to replace", "a setting"],
+    )
+    def test_a_control_option_named_by_other_than_a_string(self, tmp_path, home, options, match):
+        """A configuration choice refuses them, since its record would give them back as strings, but nothing else
+        does: without the check, they fail inside the package, with a TypeError or an AttributeError."""
+        manager = generating_manager(tmp_path)
+
+        with pytest.raises(ValueError, match=match):
+            manager.control_options = options
             manager.generate(manager.plan_experiments([ConfigurationChoice({})]))
 
         self.assert_nothing_was_written(manager)
@@ -1253,6 +1382,35 @@ class TestRefusedBeforeANumberIsTaken:
         changes = {"rose-suite.conf": {"jinja2:suite.rc": {"CLOCK": "'PT1H'"}}}
 
         with pytest.raises(ValueError, match="The changes of a scaling study set CLOCK in rose-suite.conf"):
+            manager.generate(
+                manager.plan_scaling_experiments(
+                    [1.0], cores_per_node=4, walltime=2.0, allocations=WHOLE_BUDGET, changes=changes
+                )
+            )
+
+        self.assert_nothing_was_written(manager)
+
+    @pytest.mark.parametrize(
+        ("changes", "match"),
+        [
+            (
+                {"./rose-suite.conf": {"jinja2:suite.rc": {"CLOCK": "'PT1H'"}}},
+                r"name the file rose-suite.conf in two ways, 'rose-suite.conf' and './rose-suite.conf'",
+            ),
+            ({"rose-suite.conf": "CLOCK='PT1H'"}, r"The changes to rose-suite.conf are not a mapping"),
+            ({"rose-suite.conf": {"jinja2:suite.rc": None}}, r"give None for 'jinja2:suite.rc'"),
+        ],
+        ids=["the walltime in a file named in another way", "a file given a text", "a section given nothing"],
+    )
+    def test_the_changes_of_a_scaling_study_are_read_for_the_walltime_in_any_shape(
+        self, tmp_path, home, changes, match
+    ):
+        """The walltime is looked for before the changes are made, so each file is named in one way first: the
+        layout's changes name it `rose-suite.conf`, and a walltime under `./rose-suite.conf` would pass unseen.
+        Changes of another shape are refused as any others are, rather than failing inside the package."""
+        manager = generating_manager(tmp_path)
+
+        with pytest.raises(ValueError, match=match):
             manager.generate(
                 manager.plan_scaling_experiments(
                     [1.0], cores_per_node=4, walltime=2.0, allocations=WHOLE_BUDGET, changes=changes

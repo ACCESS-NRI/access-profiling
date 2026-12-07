@@ -352,9 +352,12 @@ guide with the change.
   names a suite after its directory and Cylc runs every suite of a user in `~/cylc-run/<suite name>`, which is the
   experiment's `run_path`. `_edits` works out the text of every file a call changes and writes nothing: it is what
   `_refuse_plans` checks and what `_create_experiments` writes, so the two cannot disagree, and `_refuse_plans` keeps it
-  (`_checked`) for `_create_experiments` to write, since a large `.conf` takes seconds to read. A `.conf` file is edited
-  with `RoseConfParser` (`{section: {key: value}}`, `""` for no section, an ignored setting enabled where it stands, and
-  one written more than once set where it is written last, with `RoseConfig.enable`), any other by text replacement,
+  (`_checked`) for `_create_experiments` to write, since a large `.conf` takes seconds to read. It keys each file by its
+  path as `PurePosixPath` writes it (`_by_file`), so that `./rose-suite.conf` is changed in layers with
+  `rose-suite.conf` rather than from the control's text apart, and refuses one set of changes naming a file in two ways.
+  A `.conf` file is edited with `RoseConfParser` (`{section: {key: value}}`, `""` for no section, an ignored setting
+  enabled where it stands, and one written more than once set where it is written last, with `RoseConfig.enable`, which
+  adds no setting to a section written under several headers in use, so that is refused), any other by text replacement,
   refused where the text does not occur. A `.conf` change that the optional configurations named by the file's `opts=`
   would undo is refused too (`_refuse_undone`), since Rose applies them over the file and the experiment would not run
   as recorded: the last of them, in Rose's order, to write the setting writes it ignored or with another value, or the
@@ -453,7 +456,8 @@ guide with the change.
   `rose-suite.conf`, so the two never disagree. That count is
   `RoseSuiteConfiguration.occupied_cpus`: the components' counts added up, or the largest of them where the
   components share the cores (`CoreSharing.SHARED`, rAM3's nests, each a job of its own). A process grid counts its
-  I/O server, which is never part of a layout.
+  I/O server, which is never part of a layout, and none where the suite writes its variable ignored, since Rose then
+  gives the suite no such variable. A variable the file does not write at all is refused, as any other is.
 
 ### Applications
 

@@ -28,6 +28,7 @@ import re
 import shlex
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -201,6 +202,30 @@ def read_section(conf_path: Path, section: str, opt_paths: Sequence[Path] = ()) 
         ValueError: If the file holds no such section, or ignores it where it writes it last, the optional
             configurations being read after the file.
     """
+    return _read_section(conf_path, section, opt_paths)[0]
+
+
+def _read_section(
+    conf_path: Path, section: str, opt_paths: Sequence[Path] = ()
+) -> tuple[dict[str, str], frozenset[str]]:
+    """Returns what `read_section` does, and the names of the settings of the section that Rose ignores.
+
+    A setting is ignored where it is written ignored (`!KEY` or `!!KEY`), under a header of the section in any state,
+    and is not in use where it is written last.
+
+    Args:
+        conf_path (Path): The file.
+        section (str): The section, as its header names it without the brackets.
+        opt_paths (Sequence[Path]): Optional configurations of the file, in the order Rose applies them.
+
+    Returns:
+        tuple[dict[str, str], frozenset[str]]: The values of the settings in use, keyed by setting, and the names of
+            those ignored.
+
+    Raises:
+        FileNotFoundError: If the file, or an optional configuration, does not exist.
+        ValueError: If the file holds no such section, or ignores it where it writes it last.
+    """
     if not opt_paths:
         source = str(conf_path)
         conf = RoseConfParser().load(conf_path)
@@ -218,7 +243,16 @@ def read_section(conf_path: Path, section: str, opt_paths: Sequence[Path] = ()) 
     settings = conf.active().get(section)
     if not isinstance(settings, RoseConfig):
         raise ValueError(f"The Rose configuration {source} has no section [{section}] in use.")
-    return {key: "" if value is None else value for key, value in settings.active().items()}
+    active = {key: "" if value is None else value for key, value in settings.active().items()}
+    # The parser keeps the headers of a section written in different states apart, as keys of their own.
+    written_ignored = {
+        key.lstrip("!")
+        for name, block in conf.items()
+        if name.lstrip("!") == section and isinstance(block, RoseConfig)
+        for key in block
+        if key.startswith("!")
+    }
+    return active, frozenset(written_ignored - active.keys())
 
 
 def _integers(variables: Mapping[str, str], name: str, source: str, count: int = 1) -> tuple[int, ...]:
@@ -361,12 +395,14 @@ class RoseComponent(ABC):
         """
 
     @abstractmethod
-    def occupied_cpus(self, variables: Mapping[str, str], source: str) -> int:
+    def occupied_cpus(self, variables: Mapping[str, str], source: str, ignored: AbstractSet[str] = frozenset()) -> int:
         """Returns the number of CPUs this component occupies, as the suite's variables state it.
 
         Args:
             variables (Mapping[str, str]): The variables of the suite.
             source (str): What to call the file in a message.
+            ignored (AbstractSet[str]): The variables the file writes but Rose ignores, which Rose gives the suite
+                no value of. Empty by default.
 
         Returns:
             int: The number of CPUs, including those of anything the component runs beside its layout.
@@ -396,7 +432,8 @@ class RoseProcessGrid(RoseComponent):
             runs one thread per rank, and every layout of the component has one.
         io_server_variable (str | None): The variable stating the ranks of the I/O server, which the job runs on
             cores of their own, each running as many threads as a rank of the process grid. None (the default) runs
-            no I/O server.
+            no I/O server, and so does a suite that writes the variable ignored, since Rose then gives the suite no
+            such variable. A suite that does not write it at all is refused, as for any other variable.
         local_constraints (tuple[LocalConstraint, ...]): The requirements every layout of the code meets, such as
             `UM_CONSTRAINTS` in `access.profiling.models.components`.
 
@@ -487,9 +524,12 @@ class RoseProcessGrid(RoseComponent):
             decomposition=decomposition,
         )
 
-    def occupied_cpus(self, variables: Mapping[str, str], source: str) -> int:
+    def occupied_cpus(self, variables: Mapping[str, str], source: str, ignored: AbstractSet[str] = frozenset()) -> int:
         nx, ny = self._process_grid(variables, source)
-        io_ranks = 0 if self.io_server_variable is None else _integers(variables, self.io_server_variable, source)[0]
+        if self.io_server_variable is None or self.io_server_variable in ignored:
+            io_ranks = 0
+        else:
+            io_ranks = _integers(variables, self.io_server_variable, source)[0]
         return (nx * ny + io_ranks) * self._threads(variables, source)
 
 
@@ -527,7 +567,7 @@ class RoseRanks(RoseComponent):
             return None
         return ComponentLayout(name=self.name, n_cores=ranks, n_ranks=ranks, threads_per_rank=1, decomposition=None)
 
-    def occupied_cpus(self, variables: Mapping[str, str], source: str) -> int:
+    def occupied_cpus(self, variables: Mapping[str, str], source: str, ignored: AbstractSet[str] = frozenset()) -> int:
         return _integers(variables, self.variable, source)[0]
 
 
@@ -821,9 +861,9 @@ class RoseSuiteConfiguration(Application):
 
         Raises:
             FileNotFoundError: If the file does not exist.
-            ValueError: If the file has no `[jinja2:suite.rc]` section, or if a variable a component names is not
-                set in it or does not hold whole numbers.
+            ValueError: If the file has no `[jinja2:suite.rc]` section, if a variable a component names is not set in
+                it, but for that of an I/O server written ignored, or if a variable does not hold whole numbers.
         """
-        variables = read_section(conf_path, SUITE_VARIABLES)
-        counts = [component.occupied_cpus(variables, str(conf_path)) for component in self.components]
+        variables, ignored = _read_section(conf_path, SUITE_VARIABLES)
+        counts = [component.occupied_cpus(variables, str(conf_path), ignored) for component in self.components]
         return max(counts) if self.core_sharing is CoreSharing.SHARED else sum(counts)

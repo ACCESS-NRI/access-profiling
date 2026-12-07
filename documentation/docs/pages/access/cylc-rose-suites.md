@@ -232,7 +232,9 @@ already have an experiment are skipped.
 
 The control options, like the changes of a
 [configuration choice](../user-guide/configuration-choices.md), are given for each file of the suite. The file is
-named by its path relative to the directory of the suite. What you give for it depends on the kind of file:
+named by its path relative to the directory of the suite. Name each file in one way: `rose-suite.conf` and
+`./rose-suite.conf` are the same file, and changes that name it in both ways are refused. The changes that the
+package makes for a layout name it `rose-suite.conf`. What you give for a file depends on the kind of file:
 
 | File | What you give | Example |
 |---|---|---|
@@ -243,7 +245,9 @@ A section is named as in its header, without the brackets. A value is always a s
 state it. The variables of `[jinja2:suite.rc]` are Jinja2 values, which the `suite.rc` of the suite is written
 with, so a string carries its own quotes, as in `"'tm70'"`. These are the rules of a Rose configuration:
 
-- A setting that the section does not have is added at the end of the section.
+- A setting that the section does not have is added at the end of the section. This is refused where the file
+  writes the header of the section in use more than once, since the package cannot add a setting to such a section.
+  Write the setting in the control under one of the headers instead, with any value, and the change then sets it.
 - A setting that the suite ignores, written `!KEY=` or `!!KEY=`, is enabled where it stands. This is what
   `rose suite-run -D` does with such a setting.
 - A setting written more than once, such as under two headers of its section, is set where it is written last.
@@ -615,8 +619,10 @@ These are the messages you may see when you generate and run the experiments of 
 | `The changes to ... set ..., which ... writes ignored or with another value. ...` or `..., whose section ... ignores. ...` | The optional configurations that the `opts=` of the file names would undo the change when Rose runs the suite. The message names the one that undoes each change. Make the change in it instead, or remove its key from `opts=`, in the control. |
 | `..., an optional configuration that the opts= of ... names, cannot be read (...), ...` | The optional configuration holds what the package cannot read, such as an empty header `[]`, or a header with blanks before it or inside its brackets. Write it without them, or remove its key from `opts=`, in the control. |
 | `There is no ..., the optional configuration of the key '...' for .... ...` | The `opts=` of a file of the control names a key whose optional configuration does not exist. Rose refuses to run the suite too. Add the file, or write the key in brackets, as `(key)`, where the file may be missing. |
+| `Cannot add ... to [...] of ..., which writes the section under ... headers: ...` | The file writes the header of the section more than once, and the setting is not in the section, so it cannot be added. Write the setting in the control under one of the headers, with any value, or write the section under one header. |
 | `... has no section [...] in use, ...` | The file has no such section, or ignores it where it writes its header last. Check the name of the section in the file. |
 | `The changes to ... replace '...', which does not occur in it. ...` | The control writes the text in another way, or an earlier change has replaced it already. Copy the text from the file. |
+| `The changes name the file ... in two ways, ...` | The changes name one file in two ways, such as `./rose-suite.conf` and `rose-suite.conf`, or the changes of a choice name it in another way than those of its layout. Name it as the message says, in every change. |
 | `The changes set ... to ..., which is not a string. ...` | A value of a Rose configuration is given as a number. Give it as a string, as the file is to state it. |
 | `The changes name the file ..., which is reached through the symbolic link ... to a directory. ...` | Writing the file would change a file in the directory that the link leads to. Name the file through that directory instead, if it is in the suite. |
 | `The name of the application, '...', cannot begin the name of a suite, ...` | The name has a character that the name of a directory of a suite cannot have. Give the configuration another name. |
@@ -667,7 +673,9 @@ ranks along a process grid, as the UM does. Its fields are:
 - `grid`, the grid that the code divides. Without one, the layout of a suite is still read, but cannot be searched
   for;
 - `threads_variable` and `io_server_variable`, the variables that set the OpenMP threads of each rank and the ranks
-  of the I/O server, if the suite has them. Without a threads variable, every rank runs one thread;
+  of the I/O server, if the suite has them. Without a threads variable, every rank runs one thread. A suite that
+  writes the variable of the I/O server ignored runs no I/O server, since Rose gives the suite no such variable. A suite
+  that does not write it at all is refused, since it is not the suite the configuration describes;
 - `local_constraints`, the rules that every layout of the code follows.
   [`UM_CONSTRAINTS`][access.profiling.models.components.UM_CONSTRAINTS] are the UM's: an even number of processes
   along x, and subdomains no more than four times as long as they are wide.
