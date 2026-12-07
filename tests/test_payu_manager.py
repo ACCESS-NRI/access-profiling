@@ -1002,11 +1002,16 @@ class TestTheSizesOfAScalingPlan:
         assert plan.table["cores"].tolist() == [60] * 4
         assert [experiment.layout.n_cores for experiment in plan.experiments] == [60] * 4
 
-    def test_a_fraction_of_a_node_making_no_whole_number_of_cores_is_refused(self, manager):
-        with pytest.raises(ValueError, match=r"0\.577 nodes of 104 cores are 60\.00\d* cores, which is not a whole"):
+    def test_a_fraction_of_a_node_making_no_whole_number_of_cores_is_refused(self, manager, caplog):
+        with (
+            caplog.at_level(logging.INFO),
+            pytest.raises(ValueError, match=r"0\.577 nodes of 104 cores are 60\.00\d* cores, which is not a whole"),
+        ):
             manager.plan_scaling_experiments(
                 num_nodes_list=[1.0, 0.577], cores_per_node=104, walltime=2.0, allocations=MOCK_ALLOCATIONS
             )
+        # Refused before any search, that of the first size included.
+        assert "layouts for" not in caplog.text
         # Less than a core is refused too, with no layout search for zero cores.
         with pytest.raises(ValueError, match=r"0\.104.* cores, which is not a whole .* such as 1/104"):
             manager.plan_scaling_experiments(
@@ -1182,7 +1187,7 @@ def test_generate_scaling_experiments_no_layouts(mock_experiment_generator, mana
 
 @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
 def test_generate_scaling_experiments_fractional_nodes(mock_experiment_generator, manager):
-    """Test that a fractional node count reaches the layout search as the truncated number of cores."""
+    """Test that a fractional node count reaches the layout search as its whole number of cores."""
 
     # Half of an 8 core node is the same 4 core budget as a whole 4 core one
     manager.generate(
