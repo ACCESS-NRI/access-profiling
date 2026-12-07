@@ -178,7 +178,9 @@ class ESM16Configuration(SubmodelsConfiguration):
         Args:
             directory (Path): The control directory, as `clone_control` returns it or as an
                 `ExistingDirectoryControlSource` names it.
-            name (str | None): The configuration's name. Defaults to the `jobname` of `config.yaml`.
+            name (str | None): The configuration's name. Defaults to the `jobname` of `config.yaml`, unless that
+                is the name of the directory, as experiment-generator leaves it in the clone of a generated
+                study: such a control has to be given a name.
 
         Returns:
             ESM16Configuration: The configuration.

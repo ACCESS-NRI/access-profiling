@@ -298,6 +298,12 @@ def read_submodels(directory: Path) -> tuple[ControlSubmodel, ...]:
 def control_name(directory: Path, name: str | None = None) -> str:
     """Returns the name a configuration read from a control takes: the one given, else `config.yaml`'s jobname.
 
+    A jobname that is the name of the control directory is not taken. experiment-generator writes the name of the
+    clone's directory, `config` by default, into the jobname of every `config.yaml` it updates, and generating a study
+    updates every branch of the clone. Read from the clone in a later session, the jobname would name the
+    configuration otherwise than in the session that generated the study, whose manager then refuses it as another
+    application. A control that names its jobname after its directory cannot be told from such a clone.
+
     Args:
         directory (Path): The control directory.
         name (str | None): The name the caller chose, if any.
@@ -306,7 +312,8 @@ def control_name(directory: Path, name: str | None = None) -> str:
         str: The name.
 
     Raises:
-        ValueError: If no name is given and the control states no jobname either.
+        ValueError: If no name is given and the control states no jobname either, or states the name of its
+            directory as its jobname.
     """
     if name is not None:
         return name
@@ -315,6 +322,13 @@ def control_name(directory: Path, name: str | None = None) -> str:
         raise ValueError(
             f"The config.yaml of the control at {directory} states no jobname, so the configuration has to be "
             "given a name."
+        )
+    if str(jobname) == directory.resolve().name:
+        raise ValueError(
+            f"The config.yaml of the control at {directory} states its jobname as {jobname!r}, the name of its "
+            "directory, which experiment-generator writes there once a study has been generated, so it may not be "
+            "the control's own. Give the configuration a name: the one the study was made with, if it has been "
+            "generated."
         )
     return str(jobname)
 
