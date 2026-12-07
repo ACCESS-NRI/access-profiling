@@ -34,11 +34,27 @@ logger = logging.getLogger(__name__)
 # The name Payu gives the output directory of a run, the run number following it.
 _OUTPUT_DIR = re.compile(r"output(\d+)")
 
-# The defaults Payu applies to platform.nodesize and ncpus in payu.subcommands.run_cmd.runcmd, which
-# _requested_ncpus mirrors. They are copied rather than imported because Payu states them as bare literals in
-# the body of that function, and exposes them nowhere: if Payu ever changes them, these have to follow.
-_PAYU_DEFAULT_NODE_SIZE = 48
+# The defaults Payu applies to queue and ncpus in payu.subcommands.run_cmd.runcmd, which _requested_ncpus mirrors.
+# They are copied rather than imported because Payu states them as bare literals in the body of that function, and
+# exposes them nowhere: if Payu ever changes them, these have to follow.
+_PAYU_DEFAULT_QUEUE = "normal"
 _PAYU_DEFAULT_NCPUS = 1
+
+# The cores of a node of each queue: the node size Payu takes where config.yaml states no platform.nodesize, and
+# requires it to equal where it does. Payu maps each queue to the topology of its nodes in
+# payu.schedulers.pbs.PBS.QUEUE_MAPS, and PBS.get_queue_node_shape counts the cores of those nodes in what pbsnodes
+# reports. These are the queues of that map, with the cores of their nodes on Gadi (Cascade Lake, Sapphire Rapids,
+# Broadwell and Skylake), since pbsnodes is not there to ask when the logs are read. Payu submits to no queue missing
+# from the map: if it maps more, they have to be added here.
+_PAYU_QUEUE_NODE_SIZES = {
+    "normal": 48,
+    "express": 48,
+    "normalsr": 104,
+    "expresssr": 104,
+    "normalbw": 28,
+    "expressbw": 28,
+    "normalsl": 32,
+}
 
 
 def _study_laboratory(lab_dir: Path, model_type: str, work_dir: Path) -> Path:
@@ -971,30 +987,46 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
     def _requested_ncpus(payu_config: dict) -> int:
         """Returns the number of CPUs Payu requests from the scheduler for a given configuration.
 
-        This mirrors what Payu itself does in payu.subcommands.run_cmd before submitting: it works out the cores
-        the model needs, then rounds the request up to fill whole compute nodes, warning about the ones that go
-        unused. Reproducing the rule rather than reading the summed submodel counts is what makes the answer
-        agree with the job that was actually submitted.
+        This mirrors what Payu itself does in payu.subcommands.run_cmd before submitting. It works out the cores
+        the model needs. Where they fit in one node, it requests exactly those cores. Where they do not, it
+        requests whole nodes: the first node and every node beyond it, warning about the cores that go unused.
+        For example, 60 cores on nodes of 104 are a request of 60, and 120 cores a request of 208. Reproducing the
+        rule rather than reading the summed submodel counts is what makes the answer agree with the job that was
+        actually submitted.
 
-        Two details are Payu's rather than this package's, and are kept deliberately. A job fitting within a
-        single node is not rounded up at all, so small runs report exactly what they asked for. And ncpureq
-        replaces the count the model asks for, but is still rounded up like any other: it overrides the request,
-        not the node arithmetic.
+        ncpureq replaces the count the model asks for, but is still rounded up like any other: it overrides the
+        request, not the node arithmetic. Where `npernode` puts fewer cores than a node holds on each node, the
+        nodes are counted at that many cores each, and each is still requested whole.
 
-        The answer hinges on the size of a compute node, which only `platform.nodesize` states. A
-        configuration that leaves it out is submitted by Payu on nodes of _PAYU_DEFAULT_NODE_SIZE cores, so
-        taking the same default here reproduces the request Payu made rather than guessing at it.
+        The answer hinges on the size of a compute node, which `platform.nodesize` states. A configuration that
+        leaves it out is submitted by Payu on the nodes of its queue, `normal` by default, whose size Payu reads
+        from PBS: 48 cores on `normal`, 104 on `normalsr`. Taking the same size here, from
+        _PAYU_QUEUE_NODE_SIZES, reproduces the request Payu made rather than guessing at it.
+
+        This is Payu's rule under PBS, the scheduler of Gadi, and the only one reproduced here. Under
+        `scheduler: slurm`, Payu sizes the request on nodes of 64 cores, whatever the queue and `platform` say.
 
         Args:
             payu_config (dict): Parsed contents of the experiment's config.yaml.
 
         Returns:
             int: Number of CPUs the request comes to.
+
+        Raises:
+            ValueError: If the configuration states no node size, and a queue whose node size is not known.
         """
-        node_size = payu_config.get("platform", {}).get("nodesize", _PAYU_DEFAULT_NODE_SIZE)
+        node_size = payu_config.get("platform", {}).get("nodesize")
+        if node_size is None:
+            queue = payu_config.get("queue", _PAYU_DEFAULT_QUEUE)
+            if queue not in _PAYU_QUEUE_NODE_SIZES:
+                raise ValueError(
+                    f"The size of a node of the queue '{queue}' is not known, and config.yaml states no "
+                    f"platform.nodesize. The queues whose node size is known are {', '.join(_PAYU_QUEUE_NODE_SIZES)}."
+                )
+            node_size = _PAYU_QUEUE_NODE_SIZES[queue]
 
         if "ncpureq" in payu_config:
-            # A hard override of the count the model asks for; Payu still rounds it up to whole nodes.
+            # A hard override of the count the model asks for; Payu still rounds it up to whole nodes past one.
             n_cpus = payu_config["ncpureq"]
         elif "submodels" in payu_config and "ncpus" not in payu_config:
             n_cpus = sum(submodel.get("ncpus", 0) for submodel in payu_config["submodels"])

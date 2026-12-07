@@ -231,8 +231,23 @@ class TestRequestedNcpus:
         assert PayuManager._requested_ncpus(config) == 416
 
     def test_the_node_size_defaults_to_payus_own(self):
-        # Nothing declares a node size, so 48 applies and 100 cores become three nodes' worth.
+        # Nothing declares a node size or a queue, so Payu's queue, normal, has nodes of 48 cores, and 100 cores
+        # become three nodes' worth.
         assert PayuManager._requested_ncpus({"ncpus": 100}) == 144
+
+    def test_the_node_size_is_that_of_the_queue(self):
+        # Payu reads the node size of the queue from PBS: 208 cores are two whole nodes of normalsr, and 56 two of
+        # normalbw, so neither is rounded up as nodes of 48 cores would round them.
+        assert PayuManager._requested_ncpus({"queue": "normalsr", "ncpus": 208}) == 208
+        assert PayuManager._requested_ncpus({"queue": "normalbw", "ncpus": 56}) == 56
+        assert PayuManager._requested_ncpus({"queue": "expresssr", "ncpureq": 300}) == 312
+
+    def test_a_queue_of_unknown_node_size_is_refused(self):
+        with pytest.raises(ValueError, match="The size of a node of the queue 'hugemem' is not known"):
+            PayuManager._requested_ncpus({"queue": "hugemem", "ncpus": 100})
+
+    def test_a_stated_node_size_needs_no_known_queue(self):
+        assert PayuManager._requested_ncpus({"queue": "hugemem", "ncpus": 100, "platform": {"nodesize": 48}}) == 144
 
 
 class TestWalltimeString:
@@ -975,6 +990,82 @@ def test_generate_scaling_experiments_duplicates_across_node_counts(mock_experim
     assert len(mock_experiment_generator.call_args[0][0]["Perturbation_Experiment"]) == 4
 
 
+class TestTheSizesOfAScalingPlan:
+    """The number of cores each size of a scaling plan comes to, and the layouts two sizes share."""
+
+    def test_a_fraction_of_a_node_is_its_whole_number_of_cores(self, manager):
+        # 60/104 x 104 comes to 59.99999999999999 in floating point, which truncating made 59 cores.
+        plan = manager.plan_scaling_experiments(
+            num_nodes_list=[60 / 104], cores_per_node=104, walltime=2.0, allocations=MOCK_ALLOCATIONS
+        )
+
+        assert plan.table["cores"].tolist() == [60] * 4
+        assert [experiment.layout.n_cores for experiment in plan.experiments] == [60] * 4
+
+    def test_a_fraction_of_a_node_making_no_whole_number_of_cores_is_refused(self, manager, caplog):
+        with (
+            caplog.at_level(logging.INFO),
+            pytest.raises(ValueError, match=r"0\.577 nodes of 104 cores are 60\.00\d* cores, which is not a whole"),
+        ):
+            manager.plan_scaling_experiments(
+                num_nodes_list=[1.0, 0.577], cores_per_node=104, walltime=2.0, allocations=MOCK_ALLOCATIONS
+            )
+        # Refused before any search, that of the first size included.
+        assert "layouts for" not in caplog.text
+        # Less than a core is refused too, with no layout search for zero cores.
+        with pytest.raises(ValueError, match=r"0\.104.* cores, which is not a whole .* such as 1/104"):
+            manager.plan_scaling_experiments(
+                num_nodes_list=[0.001], cores_per_node=104, walltime=2.0, allocations=MOCK_ALLOCATIONS
+            )
+
+    def test_the_layouts_a_size_shares_with_an_earlier_one_are_said(self, manager, caplog):
+        """The four layouts of 4 cores fit 6 too, and are planned once, which the plan alone does not show."""
+        with caplog.at_level(logging.WARNING):
+            plan = manager.plan_scaling_experiments(
+                num_nodes_list=[1.0, 1.5], cores_per_node=4, walltime=2.0, allocations=MOCK_ALLOCATIONS
+            )
+
+        assert plan.table["cores"].tolist() == [4] * 4
+        assert "4 of the 4 layouts found for 1.5 nodes (6 cores) were already planned for 1.0 nodes" in caplog.text
+
+    def test_a_size_sharing_no_layout_with_an_earlier_one_says_nothing(self, manager, caplog):
+        with caplog.at_level(logging.WARNING):
+            manager.plan_scaling_experiments(
+                num_nodes_list=[1.0, 2.0],
+                cores_per_node=4,
+                walltime=2.0,
+                allocations=lambda nodes: RootAllocation(
+                    subcomponents={"atm": FixedAllocation(int(2 * nodes)), "ocn": FixedAllocation(int(2 * nodes))}
+                ),
+            )
+
+        assert "already planned" not in caplog.text
+
+    @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
+    def test_a_layout_the_study_holds_is_not_said_to_be_planned_for_a_size(
+        self, mock_experiment_generator, manager, caplog
+    ):
+        """The four layouts held from a plan of 6 cores are found for 4 cores first, but are 6-core jobs.
+
+        Counting them as planned for 4 cores would say that 6 cores repeats a size which has no experiment.
+        """
+        manager.generate(
+            manager.plan_scaling_experiments(
+                num_nodes_list=[1.5], cores_per_node=4, walltime=2.0, allocations=MOCK_ALLOCATIONS
+            )
+        )
+        assert [experiment.layout.n_cores for experiment in manager.experiments.values()] == [6] * 4
+
+        with caplog.at_level(logging.WARNING):
+            plan = manager.plan_scaling_experiments(
+                num_nodes_list=[1.0, 1.5], cores_per_node=4, walltime=2.0, allocations=MOCK_ALLOCATIONS
+            )
+
+        assert plan.experiments == ()
+        assert plan.held == tuple(manager.experiments)
+        assert "already planned" not in caplog.text
+
+
 @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
 def test_generate_scaling_experiments_registers_nothing_when_generation_fails(
     mock_experiment_generator, manager, caplog
@@ -1096,7 +1187,7 @@ def test_generate_scaling_experiments_no_layouts(mock_experiment_generator, mana
 
 @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
 def test_generate_scaling_experiments_fractional_nodes(mock_experiment_generator, manager):
-    """Test that a fractional node count reaches the layout search as the truncated number of cores."""
+    """Test that a fractional node count reaches the layout search as its whole number of cores."""
 
     # Half of an 8 core node is the same 4 core budget as a whole 4 core one
     manager.generate(

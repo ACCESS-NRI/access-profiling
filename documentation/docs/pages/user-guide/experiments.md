@@ -325,15 +325,20 @@ the plan first:
 The arguments are:
 
 - `num_nodes_list`: the sizes of the study, in nodes: several for a [scaling study](scaling-studies.md), or one
-  for the [best layout of a budget](best-layout.md). Fractions of a node are allowed.
+  for the [best layout of a budget](best-layout.md). Fractions of a node are allowed where they make a whole number
+  of cores, such as `60 / 104` for 60 of the cores of a node. A fraction is meant for a job within one node. Payu
+  requests exactly the cores of such a job, but whole nodes for a larger one. A size of 1.5 nodes therefore gives
+  layouts of 156 cores, run as jobs of two nodes.
 - `cores_per_node`: the size of a node, 104 cores in the examples, which run on the Sapphire Rapids nodes of NCI's
   Gadi.
 - `walltime`: the walltime of each experiment in hours, as a number or as a function of the number of nodes.
 - `allocations`: the allocation strategy, or a function of the number of nodes returning one.
 
-Each row of the plan is an experiment, with its size, the key of its layout and its walltime. The plan also counts
-the experiments that the study already has, which it leaves out. Planning writes nothing and submits nothing, so it
-needs neither the control nor `lab_dir`, and you can plan again as often as you like.
+Each row of the plan is an experiment, with its size, the key of its layout and its walltime. The plan also counts the
+experiments that the study already has, which it leaves out. A layout that is found for two sizes is planned once, for
+the first of them, and a warning names the sizes it was already planned for. The warning leaves out the layouts of
+experiments that the study already has, since each of those keeps the size it was made for. Planning writes nothing
+and submits nothing, so it needs neither the control nor `lab_dir`, and you can plan again as often as you like.
 
 Two more arguments make the study vary a setting as well as the size. `changes` are changes that every experiment of
 the plan makes beyond its layout, in the format of the control options. `labels` are keys and values of your own

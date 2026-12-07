@@ -24,6 +24,7 @@ import errno
 import itertools
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -799,7 +800,7 @@ class ProfilingManager(ABC, Generic[AppT]):
 
         Raises:
             ValueError: If cores_per_node is not a positive integer, or if any of the node counts is not
-                positive.
+                positive or is not a whole number of cores.
         """
         if not isinstance(cores_per_node, int) or cores_per_node <= 0:
             raise ValueError(f"Cores per node must be a positive integer. Got {cores_per_node} instead")
@@ -807,6 +808,57 @@ class ProfilingManager(ABC, Generic[AppT]):
         for num_nodes in num_nodes_list:
             if num_nodes <= 0:
                 raise ValueError(f"Number of nodes must be > 0. Got {num_nodes} instead")
+            ProfilingManager._total_cores(num_nodes, cores_per_node)
+
+    @staticmethod
+    def _total_cores(num_nodes: float, cores_per_node: int) -> int:
+        """Returns the number of cores a given number of nodes holds.
+
+        A fraction of a node is a number of cores only where it makes a whole one. Floating point states most
+        fractions inexactly, so a product within its error of a whole number is that number: 60/104 nodes of 104
+        cores are 60 cores, although the product comes to 59.99999999999999, which truncating would make 59.
+
+        Args:
+            num_nodes (float): Number of nodes.
+            cores_per_node (int): Number of cores available on each node.
+
+        Returns:
+            int: The number of cores.
+
+        Raises:
+            ValueError: If the nodes do not hold a whole number of cores.
+        """
+        cores = num_nodes * cores_per_node
+        whole = int(round(cores))
+        if not math.isclose(cores, whole):
+            raise ValueError(
+                f"{num_nodes} nodes of {cores_per_node} cores are {cores} cores, which is not a whole number of them. "
+                f"Give a number of nodes that makes a whole number of cores, such as {max(whole, 1)}/{cores_per_node}."
+            )
+        return whole
+
+    @staticmethod
+    def _warn_planned_before(keys: list[str], planned: dict[str, float], num_nodes: float, total_cores: int) -> None:
+        """Warns of the layouts found for a size that an earlier size of the same plan has planned already.
+
+        A layout is planned once, for the first size it is found for, and the plan of a later size leaves it out.
+        The plan does not show this, and the later size has no experiment of that layout, so it is said.
+
+        Args:
+            keys (list[str]): The keys of the layouts found for the size.
+            planned (dict[str, float]): The number of nodes each layout this call has already planned was planned
+                for, keyed by the key of the layout. A layout the study already has is not one of them.
+            num_nodes (float): Number of nodes of the size.
+            total_cores (int): Number of cores of the size.
+        """
+        planned_before = [planned[key] for key in keys if key in planned]
+        if planned_before:
+            sizes = ", ".join(str(size) for size in dict.fromkeys(planned_before))
+            logger.warning(
+                f"{len(planned_before)} of the {len(keys)} layouts found for {num_nodes} nodes ({total_cores} cores) "
+                f"were already planned for {sizes} nodes, so they are not planned again: a layout makes one "
+                "experiment, planned for the first size it is found for."
+            )
 
     def _plan_experiments(
         self,
@@ -839,12 +891,14 @@ class ProfilingManager(ABC, Generic[AppT]):
         held_now: list[str] = []
         # The layouts this call has already covered. self.experiments on its own does not say, the
         # registration being deferred until the engine has returned, and the same layout is regularly valid at
-        # two different node counts.
-        planned: set[str] = set()
+        # two different node counts. Those it plans are kept with the number of nodes they were planned for; those
+        # the study already holds keep the size they were made for, which need not be one of this call's.
+        covered: set[str] = set()
+        planned: dict[str, float] = {}
         held = self._held_identities()
         stated = json.dumps(choice.changes, sort_keys=True)
         for num_nodes in num_nodes_list:
-            total_cores = int(num_nodes * cores_per_node)
+            total_cores = self._total_cores(num_nodes, cores_per_node)
             layouts = self.select_layouts(
                 total_cores,
                 allocations=allocations(num_nodes) if callable(allocations) else allocations,
@@ -860,11 +914,13 @@ class ProfilingManager(ABC, Generic[AppT]):
 
             walltime_hrs = walltime(num_nodes) if callable(walltime) else walltime
 
-            for layout in layouts:
-                key = self.application.layout_key(layout)
-                if key in planned:
+            keys = [self.application.layout_key(layout) for layout in layouts]
+            self._warn_planned_before(keys, planned, num_nodes, total_cores)
+
+            for layout, key in zip(layouts, keys, strict=True):
+                if key in covered:
                     continue
-                planned.add(key)
+                covered.add(key)
 
                 # An experiment of a scaling study is its layout and the changes the study stated.
                 name = held.get((key, stated))
@@ -880,6 +936,7 @@ class ProfilingManager(ABC, Generic[AppT]):
                             f"it was found for, {choice.labels}."
                         )
                     continue
+                planned[key] = num_nodes
                 if existing is not None:
                     logger.info(f"Regenerating experiment {name}, whose run failed.")
                     if existing.labels != choice.labels:
@@ -937,7 +994,11 @@ class ProfilingManager(ABC, Generic[AppT]):
         allocation strategy tolerates: a layout spending 508 cores is valid on 520 and on 546, leaving 2.3% and
         7.0% of them idle. It is rarer for a strategy that gives every component a lower bound in fractions of
         the total, since its bounds move with the budget. Strategies stated in cores, strategies without lower
-        bounds, and callables repeat themselves more often.
+        bounds, and callables repeat themselves more often. The experiment is planned for the first size, and its
+        job is of that size where the application asks for the budget, as the Payu models do. A warning says how
+        many of the layouts of a size were already planned, and for which sizes, since the plan does not show it.
+        A layout whose experiment the study already has is not planned, and that experiment keeps the size it was
+        made for, which need not be a size of this call: the plan's `held` names it, and the warning does not count it.
 
         Which experiment already runs a layout is told from the experiments' records, not from their names: by
         the layout and by the changes the study stated beyond it. A study that varies a setting across its sizes
@@ -953,8 +1014,11 @@ class ProfilingManager(ABC, Generic[AppT]):
 
         Args:
             num_nodes_list (list[float]): Numbers of nodes to plan experiments for. Fractional values are
-                allowed; the number of cores the layouts are searched for is the product with cores_per_node,
-                truncated to an integer.
+                allowed where they make a whole number of cores, such as `60 / 104` for 60 cores of a 104-core
+                node: the number of cores the layouts are searched for is the product with cores_per_node. A
+                fraction is meant for a job within one node, which can be charged for exactly its cores. An
+                engine may request whole nodes for a larger job, as Payu does on Gadi. The layouts of 1.5 nodes
+                then use the cores of 1.5 nodes, but their jobs are charged for two.
             cores_per_node (int): Number of cores available on each node. Must be a positive integer.
             walltime (float | Callable[[float], float]): Walltime in hours to request for each experiment,
                 either as a fixed value or as a function of the number of nodes.
@@ -986,9 +1050,9 @@ class ProfilingManager(ABC, Generic[AppT]):
             StudyPlan: The experiments to create, with a table of their sizes, layouts, walltimes and labels.
 
         Raises:
-            ValueError: If cores_per_node is not a positive integer, if any of the node counts is not positive, if the
-                changes or the labels are not JSON values, if a label is named as one of `RESERVED_LABELS`, or if the
-                changes and a layout both give a list for the same key.
+            ValueError: If cores_per_node is not a positive integer, if any of the node counts is not positive or is
+                not a whole number of cores, if the changes or the labels are not JSON values, if a label is named as
+                one of `RESERVED_LABELS`, or if the changes and a layout both give a list for the same key.
         """
         self._validate_sizing(num_nodes_list, cores_per_node)
         # A choice without a layout checks the changes and the labels, and copies them, as for plan_experiments.
