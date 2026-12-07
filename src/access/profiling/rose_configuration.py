@@ -396,7 +396,8 @@ class RoseProcessGrid(RoseComponent):
             runs one thread per rank, and every layout of the component has one.
         io_server_variable (str | None): The variable stating the ranks of the I/O server, which the job runs on
             cores of their own, each running as many threads as a rank of the process grid. None (the default) runs
-            no I/O server.
+            no I/O server, and so does a suite that does not set the variable or ignores it: Rose gives the suite no
+            such variable either way.
         local_constraints (tuple[LocalConstraint, ...]): The requirements every layout of the code meets, such as
             `UM_CONSTRAINTS` in `access.profiling.models.components`.
 
@@ -489,7 +490,10 @@ class RoseProcessGrid(RoseComponent):
 
     def occupied_cpus(self, variables: Mapping[str, str], source: str) -> int:
         nx, ny = self._process_grid(variables, source)
-        io_ranks = 0 if self.io_server_variable is None else _integers(variables, self.io_server_variable, source)[0]
+        if self.io_server_variable is None or self.io_server_variable not in variables:
+            io_ranks = 0
+        else:
+            io_ranks = _integers(variables, self.io_server_variable, source)[0]
         return (nx * ny + io_ranks) * self._threads(variables, source)
 
 
@@ -821,8 +825,8 @@ class RoseSuiteConfiguration(Application):
 
         Raises:
             FileNotFoundError: If the file does not exist.
-            ValueError: If the file has no `[jinja2:suite.rc]` section, or if a variable a component names is not
-                set in it or does not hold whole numbers.
+            ValueError: If the file has no `[jinja2:suite.rc]` section, if a variable a component names, but for that
+                of an I/O server, is not set in it, or if a variable does not hold whole numbers.
         """
         variables = read_section(conf_path, SUITE_VARIABLES)
         counts = [component.occupied_cpus(variables, str(conf_path)) for component in self.components]

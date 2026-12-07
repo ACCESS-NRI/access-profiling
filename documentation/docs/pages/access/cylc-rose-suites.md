@@ -673,7 +673,8 @@ ranks along a process grid, as the UM does. Its fields are:
 - `grid`, the grid that the code divides. Without one, the layout of a suite is still read, but cannot be searched
   for;
 - `threads_variable` and `io_server_variable`, the variables that set the OpenMP threads of each rank and the ranks
-  of the I/O server, if the suite has them. Without a threads variable, every rank runs one thread;
+  of the I/O server, if the suite has them. Without a threads variable, every rank runs one thread. A suite that
+  does not set the variable of the I/O server, or ignores it, runs no I/O server;
 - `local_constraints`, the rules that every layout of the code follows.
   [`UM_CONSTRAINTS`][access.profiling.models.components.UM_CONSTRAINTS] are the UM's: an even number of processes
   along x, and subdomains no more than four times as long as they are wide.

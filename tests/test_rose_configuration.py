@@ -621,6 +621,14 @@ class TestRoseSuiteConfiguration:
         layout = SUITE.parse_layout(tmp_path)
         assert (layout.n_cores, layout.n_ranks) == (16 + 6, 8 + 6), "the I/O server is not part of the layout"
 
+    @pytest.mark.parametrize("io_server", [{"!!IOS": "48"}, {}], ids=["ignored", "not set"])
+    def test_an_io_server_the_suite_does_not_set_runs_on_no_cores(self, tmp_path, io_server):
+        """Rose gives the suite no such variable, so it runs no I/O server. Refusing it would leave a suite whose layout
+        is read with no count of its CPUs, and counting an ignored one would count 48 ranks that never run."""
+        conf = write_suite_conf(tmp_path, {"PROCX": "4", "PROCY": "2", "OMPTHR": "2", **io_server, "OCN_NPROC": "6"})
+
+        assert SUITE.occupied_cpus(conf) == 8 * 2 + 6
+
     def test_components_sharing_the_cores_occupy_as_many_as_the_largest(self, tmp_path):
         """As ACCESS-rAM3's nests do, each a job of its own on the same nodes."""
 
