@@ -28,7 +28,8 @@ from access.profiling.manager import (
     ProfilingManager,
     _frame,
 )
-from access.profiling.metrics import count, tavg
+from access.profiling.metrics import count, pemax, tavg
+from access.profiling.parser import ProfilingParser
 from access.profiling.results import Region
 from access.profiling.versions import _installed_version
 
@@ -891,6 +892,44 @@ class TestParsingReadsWhatTellsTheExperimentsApart:
         assert results.experiments["1cpu"].ncpus_error == "ValueError: No job file says how many CPUs 1cpu occupied."
         with pytest.raises(ValueError, match="The number of CPUs of experiment '2cpu_slow' is not known: ValueError"):
             results.select_best_experiments(Region("component", "Region 1"), metric=tavg)
+
+    @pytest.mark.parametrize("optional", [False, True], ids=["required_log", "optional_log"])
+    def test_each_log_is_checked_against_the_cpus_of_its_experiment(self, optional):
+        """The CPUs are read before the logs, so that a log naming a PE outside its job is refused."""
+        manager = MockProfilingManager([Path("expt")], ncpus=[8])
+        log = make_profiling_log("/fake/log.out", optional=optional)
+
+        with mock.patch.object(manager, "profiling_logs", return_value={"log": {0: log}}):
+            manager.parse_profiling_data()
+
+        log.parse.assert_called_once_with(ncpus=8)
+
+    def test_a_log_is_checked_without_the_cpus_where_they_cannot_be_read(self):
+        manager = MockProfilingManager([Path("expt")], ncpus=None)
+        log = make_profiling_log("/fake/log.out", optional=False)
+
+        with mock.patch.object(manager, "profiling_logs", return_value={"log": {0: log}}):
+            manager.parse_profiling_data()
+
+        log.parse.assert_called_once_with(ncpus=None)
+
+    def test_a_log_naming_a_pe_outside_its_job_stops_the_parsing(self):
+        """A log that is not optional is refused as one its parser cannot read, with the reason."""
+        manager = MockProfilingManager([Path("expt")], ncpus=[8])
+        parser = mock.Mock(spec=ProfilingParser)
+        parser.metrics = [pemax]
+        parser.parse.return_value = {"region": ["Region 1"], pemax: [9]}
+        log = ProfilingLog(Path("/fake/timers.log"), parser)
+
+        with (
+            mock.patch.object(manager, "profiling_logs", return_value={"log": {0: log}}),
+            pytest.raises(ValueError, match=r"read a maximum PE that is not one of the 8 CPUs of its job") as raised,
+        ):
+            manager.parse_profiling_data()
+
+        assert raised.value.__notes__ == ["While parsing the logs of experiment 'expt'."], (
+            "The error does not name the experiment, whose log may be in an archive extracted to a directory now gone."
+        )
 
     def test_the_layout_is_read_back_once_and_kept(self):
         """An experiment this manager did not generate has its layout read off its configuration."""

@@ -30,7 +30,7 @@ from access.profiling.experiment import (
     component_cores,
 )
 from access.profiling.manager import STUDY_FILENAME, ProfilingManager
-from access.profiling.metrics import tmax
+from access.profiling.metrics import pemax, tmax
 from access.profiling.results import Region
 from access.profiling.rose_configuration import RoseProcessGrid, RoseSuiteConfiguration, read_section
 
@@ -309,6 +309,30 @@ class TestRequestedNcpus:
         exp_path, _ = paths
 
         assert manager.parse_ncpus(exp_path) == 6
+
+
+class TestLogsOfTasksInLargerJobs:
+    """The logs of a suite are not checked against its CPUs, since a task can run in a larger job than the layout."""
+
+    def test_a_log_naming_a_pe_beyond_the_job_of_the_layout_is_kept(self, tmp_path):
+        """The layout runs in a job of 48 CPUs, and the log of a task in a job of 96 names PE 60."""
+        manager = mock_manager(tmp_path / "work", tmp_path / "archive")
+        write_suite_conf(manager.work_dir / "u-aa123", {"um_layout": "2,3"})
+        manager.add_rose_experiment("u-aa123")
+        manager.experiments["u-aa123"].status = ProfilingExperimentStatus.DONE
+        parser = mock.Mock(spec=CylcProfilingParser)
+        parser.metrics = [pemax]
+        parser.parse.return_value = {"region": ["glm_um_fcst"], pemax: [60]}
+        log = ProfilingLog(tmp_path / "job.out", parser, optional=True)
+
+        with (
+            mock.patch.object(manager, "parse_ncpus", return_value=48),
+            mock.patch.object(manager, "profiling_logs", return_value={"um": {0: log}}),
+        ):
+            results = manager.parse_profiling_data()
+
+        assert results.experiments["u-aa123"].ncpus == 48
+        assert list(results.experiments["u-aa123"].data["um"][pemax].pint.dequantify().values) == [60]
 
 
 class TestAddRoseExperiment:

@@ -4,6 +4,7 @@
 import dataclasses
 import json
 import logging
+import math
 import os
 import tarfile
 import tempfile
@@ -27,7 +28,7 @@ from access.profiling.experiment import (
     read_record,
     read_versioned,
 )
-from access.profiling.metrics import tavg, tmax
+from access.profiling.metrics import pemax, pemin, tavg, tmax, tmed, tmin
 from access.profiling.parser import ProfilingParser
 
 
@@ -127,6 +128,101 @@ def test_profiling_log_with_pe():
     assert list(dataset.coords["pe"].values) == [0, 1, 2]
     assert list(dataset[tavg].isel(region=0).pint.dequantify().values) == [1.0, 2.0, 3.0]
     assert list(dataset[tavg].isel(region=1).pint.dequantify().values) == [4.0, 5.0, 6.0]
+
+
+def log_of(values, pes=None):
+    """Returns a log whose parser reads the given values of the regions "Region 1" and "Region 2".
+
+    Args:
+        values (dict): The values of each metric, one for each region, or one list for each PE of each region.
+        pes (list[int] | None): The PEs of per-PE values, or None for values of the regions.
+
+    Returns:
+        ProfilingLog: The log, at '/fake/timers.log'.
+    """
+    parser = mock.Mock(spec=ProfilingParser)
+    parser.metrics = list(values)
+    parser.parse.return_value = {"region": ["Region 1", "Region 2"]} | ({} if pes is None else {"pe": pes}) | values
+    return ProfilingLog(filepath=Path("/fake/timers.log"), parser=parser)
+
+
+class TestDataThatContradictsItsMetrics:
+    """ProfilingLog.parse refuses data that no log of timers holds, which only a parser that misread its log returns.
+
+    A minimum, a mean, a median and a maximum across PEs are in that order, and a PE is one of those of the job. The
+    data is refused with a ValueError, as a log its parser cannot read is, so that an optional log is skipped and a
+    log that is not optional stops the parsing, rather than being plotted as if it were right.
+    """
+
+    @pytest.mark.parametrize(
+        ("low", "high"),
+        [(tmin, tavg), (tavg, tmax), (tmin, tmed), (tmed, tmax), (tmin, tmax)],
+        ids=["min-mean", "mean-max", "min-median", "median-max", "min-max"],
+    )
+    def test_a_statistic_above_one_it_cannot_exceed_is_refused_naming_the_region(self, low, high):
+        """Each pair is checked on its own, so a parser reporting only the two of them is checked too."""
+        log = log_of({low: [1.0, 5.0], high: [2.0, 4.0]})
+
+        with pytest.raises(
+            ValueError, match=rf"read the {low} above the {high} in the regions \['Region 2'\] of '/fake/timers.log'"
+        ):
+            log.parse()
+
+    def test_equal_statistics_and_missing_values_contradict_nothing(self):
+        """A region every PE spends the same time in has one value for all of them, and a missing one, NaN, is not
+        compared, as a parser leaves a value it has no column for."""
+        log = log_of({tmin: [3.0, math.nan], tavg: [3.0, 1.0], tmed: [3.0, math.nan], tmax: [3.0, 2.0]})
+
+        dataset = log.parse()
+
+        assert list(dataset[tavg].pint.dequantify().values) == [3.0, 1.0]
+
+    def test_a_value_left_out_as_none_contradicts_nothing(self):
+        """A hierarchical parser gives None for a metric a node has no value of, such as a node grouping its children.
+
+        It is passed over as NaN is, rather than compared, which raises a TypeError.
+        """
+        parser = mock.Mock(spec=ProfilingParser)
+        parser.metrics = [tmin, tavg, tmax, pemax]
+        parser.parse.return_value = {"Root": {"Child": {tmin: 1.0, tavg: 1.5, tmax: 2.0, pemax: 3}}}
+        log = ProfilingLog(filepath=Path("/fake/timers.log"), parser=parser)
+
+        dataset = log.parse(ncpus=8)
+
+        assert list(dataset.region.values) == ["Root", "Child"]
+        assert list(dataset[tmax].pint.dequantify().values) == [None, 2.0]
+
+    def test_per_pe_data_is_checked_pe_by_pe(self):
+        log = log_of({tmin: [[1.0, 1.0], [1.0, 3.0]], tmax: [[2.0, 2.0], [2.0, 2.0]]}, pes=[0, 1])
+
+        with pytest.raises(ValueError, match=r"in the regions \['Region 2'\]"):
+            log.parse()
+
+    @pytest.mark.parametrize("metric", [pemin, pemax])
+    @pytest.mark.parametrize(
+        ("ncpus", "what"), [(None, "a negative {}"), (8, "a {} that is not one of the 8 CPUs of its job")]
+    )
+    def test_a_negative_pe_is_refused_whether_or_not_the_cpus_are_known(self, metric, ncpus, what):
+        with pytest.raises(ValueError, match=rf"read {what.format(metric)} in the regions \['Region 1'\]"):
+            log_of({metric: [-1, 0]}).parse(ncpus=ncpus)
+
+    @pytest.mark.parametrize("metric", [pemin, pemax])
+    def test_a_pe_beyond_the_cpus_of_the_job_is_refused(self, metric):
+        with pytest.raises(
+            ValueError, match=rf"read a {metric} that is not one of the 8 CPUs of its job in the regions \['Region 2'\]"
+        ):
+            log_of({metric: [0, 9]}).parse(ncpus=8)
+
+    def test_the_pes_of_a_job_are_numbered_from_0_or_from_1(self):
+        """A log numbering the PEs of a job of 8 CPUs from 1 names PE 8, which one numbering them from 0 does not."""
+        dataset = log_of({pemin: [0, 1], pemax: [7, 8]}).parse(ncpus=8)
+
+        assert list(dataset[pemax].pint.dequantify().values) == [7, 8]
+
+    def test_a_pe_is_not_bounded_where_the_cpus_are_not_known(self):
+        dataset = log_of({pemax: [0, 4096]}).parse()
+
+        assert list(dataset[pemax].pint.dequantify().values) == [0, 4096]
 
 
 def test_profiling_experiment():

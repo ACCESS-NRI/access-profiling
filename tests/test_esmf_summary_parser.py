@@ -430,6 +430,37 @@ class TestMergingRepeatedFlatRegions:
         assert math.isnan(parsed_log[count][idx]), "A count missing from one occurrence was given to the merge."
         assert parsed_log[tavg][idx] == 12.0
 
+    @pytest.mark.parametrize(
+        ("ncpus", "first", "second"),
+        [
+            (1, "1 1 1 0.1000 0.1000 0 0.1000 0", "1 1 2 0.1000 0.1000 0 0.1000 0"),
+            (64, "64 64 300 0.0007 0.0007 3 0.0009 9", "64 64 100 0.0007 0.0007 5 0.0011 2"),
+        ],
+        ids=["one-pet", "equal-means-and-minimums"],
+    )
+    def test_occurrences_whose_statistics_are_equal_pass_the_checks_of_the_profiling_log(
+        self, tmp_path, ncpus, first, second
+    ):
+        """A merged region's minimum, mean and maximum are each a sum, and a sum rounds the same way for each of them.
+
+        So where an occurrence prints its mean equal to its minimum or its maximum, the merged ones are equal too,
+        and the region is not refused for its mean being past one of them. A mean averaged by the calls would round
+        one way and the extremes another: (0.1 * 1 + 0.1 * 2) / 3 is above 0.1.
+        """
+        esmf_log_file = tmp_path / "esmf.log"
+        esmf_log_file.write_text(
+            "Region PETs PEs Count Mean (s) Min (s) Min PET Max (s) Max PET\n"
+            f"  [ESMF] {first}\n"
+            f"    [esm] RunPhase1 {first}\n"
+            f"      [ATM-TO-MED] RunPhase1 {first}\n"
+            f"    [ATM-TO-MED] RunPhase1 {second}\n"
+        )
+
+        dataset = ProfilingLog(esmf_log_file, ESMFSummaryProfilingParser()).parse(ncpus=ncpus)
+        region = dataset.sel(region="[ATM-TO-MED] RunPhase1").pint.dequantify()
+
+        assert region[tmin] <= region[tavg] <= region[tmax]
+
 
 @pytest.fixture(scope="module")
 def multiple_count_log_text():

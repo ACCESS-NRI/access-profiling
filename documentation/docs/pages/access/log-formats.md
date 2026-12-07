@@ -124,5 +124,6 @@ separately.
   them, the log is simply left out. A Rose suite hands the UM parsers the log of every task, so most of these logs are
   not in their format, and a task log that is missing is skipped with an INFO message. A log that its parser refuses
   with a `ValueError` is skipped with an INFO message too. A parser refuses a log in another format, and a log in its
-  format that it can only partly read. One that its parser fails on in any other way is skipped with a warning that
-  gives the reason.
+  format that it can only partly read. A log whose values contradict their metrics is refused in the same way, as
+  explained in [Logs and metrics](../user-guide/logs-and-metrics.md#things-to-watch-for). One that its parser fails on
+  in any other way is skipped with a warning that gives the reason.

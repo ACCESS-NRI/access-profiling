@@ -49,6 +49,17 @@ A parser can also have metrics of its own, for quantities that the predefined me
   is missing is skipped with an INFO message, and so is an optional log that its parser refuses with a `ValueError`.
   A parser refuses a log in another format, and a log in its format that it can only partly read. One that its parser
   fails on in any other way is skipped with a warning that gives the reason.
+- Once a log is read, its values are checked against what their metrics are. The minimum time, `tmin`, cannot be
+  above the mean, `tavg`, or the median, `tmed`, and neither of them can be above the maximum, `tmax`. The PEs that
+  `pemin` and `pemax` name cannot be negative. Where the number of CPUs of the job is known, they cannot be larger
+  than it either, which allows for PEs numbered from 0 or from 1. A missing value, NaN, is not checked.
+- The number of CPUs is not known for the logs of a Cylc suite. Each task of a suite is a job of its own, and a task
+  can run in a larger job than the one that runs the layout.
+- The PEs are checked in the logs that report `pemin` and `pemax`, which are those of the UM and of ESMF. The FMS
+  timers of MOM report the PE list of each clock instead, as `pelist_min` and `pelist_max`, which are not checked.
+- A log that breaks one of these rules was misread by its parser. It is refused with a `ValueError` that names the
+  regions where it breaks the rule, as a log its parser cannot read is. This means that an optional log is skipped
+  with an INFO message, and any other log stops `parse_profiling_data` with the error.
 
 ## Parsing a log yourself
 
@@ -68,6 +79,17 @@ Here `mom5.out` stands for the log, so adapt the path to where your own log is. 
 [MOM5 sample](../access/log-formats.md#parsers) of the log formats in [Concepts](index.md#profiling-data). If you
 call a parser's own `parse` method instead, it returns the values it read as a plain dictionary, keyed by
 `"region"` and by metric.
+
+The dataset is checked as the manager checks it. The manager also checks the PEs against the number of CPUs of the
+job, and you can give that number too. For example, to read the ESMF summary of a job of 240 CPUs:
+
+```python
+from access.profiling import ESMFSummaryProfilingParser
+
+ds = ProfilingLog(Path("ESMF_Profile.summary"), ESMFSummaryProfilingParser()).parse(ncpus=240)
+```
+
+Here too, adapt the path to where your own summary is.
 
 Some parsers may return the values of every PE separately. Their datasets then have a `pe` dimension. You can
 use [`aggregate_pe_data`][access.profiling.parser.aggregate_pe_data] to compute statistics over the PEs. Each
