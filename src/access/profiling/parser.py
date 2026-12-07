@@ -337,7 +337,8 @@ def _read_text_file(file_path: str | Path | os.PathLike) -> str:
     The file is read as UTF-8, whatever the locale. A log that is not all UTF-8, such as one holding a name written in
     Latin-1, is still read, its bytes that are not UTF-8 being read as U+FFFD, the replacement character, so that one
     such byte does not stop the rest of it being read. A file that is not UTF-8 and holds a NUL byte, as binary files
-    do, is refused.
+    do, is refused. Every line ends in `\\n`, whatever the file ends it in, such as `\\r\\n` in a log copied through
+    Windows, since the parsers' patterns expect it.
 
     Args:
         file_path (str | Path | os.PathLike): the path to check/read
@@ -355,8 +356,10 @@ def _read_text_file(file_path: str | Path | os.PathLike) -> str:
 
     data = path.read_bytes()
     try:
-        return data.decode("utf-8")
+        text = data.decode("utf-8")
     except UnicodeDecodeError as e:
         if b"\0" in data:
             raise ValueError(f"{file_path} is not a text file.") from e
-        return data.decode("utf-8", errors="replace")
+        text = data.decode("utf-8", errors="replace")
+    # The lines end in "\n" alone, as read_text() made them: a pattern ending in "$" does not match before a "\r".
+    return text.replace("\r\n", "\n").replace("\r", "\n")

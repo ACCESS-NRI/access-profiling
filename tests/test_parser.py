@@ -106,6 +106,14 @@ def test_read_text_file_with_a_byte_that_is_not_utf8(tmp_path):
     assert _read_text_file(log) == " NOTE from PE 0: caf\ufffd\nTotal runtime\n"
 
 
+def test_read_text_file_with_windows_line_endings(tmp_path):
+    """A log copied through Windows ends its lines in "\\r\\n", which is read as "\\n", as every parser expects."""
+    log = tmp_path / "fms.log"
+    log.write_bytes(b"first\r\nsecond\rthird\n")
+
+    assert _read_text_file(log) == "first\nsecond\nthird\n"
+
+
 @pytest.fixture(scope="module")
 def per_pe_dataset():
     """Dataset with a 'pe' dimension for testing aggregate_pe_data, with units as ProfilingLog.parse gives it.

@@ -293,6 +293,14 @@ def test_um_metrics(um_parser, um_required_metrics):
     )
 
 
+def test_um7_parsing_with_windows_line_endings(tmp_path, um_parser, um7_raw_profiling_data, um7_parsed_profile_data):
+    """A UM log whose lines end in "\\r\\n", as one copied through Windows does, is read as one ending them in "\\n"."""
+    um7_log_file = tmp_path / "um7.log"
+    um7_log_file.write_bytes(um7_raw_profiling_data.replace("\n", "\r\n").encode())
+
+    assert um_parser.parse(um7_log_file)["region"] == um7_parsed_profile_data["region"]
+
+
 def test_um7_parsing(tmp_path, um_parser, um7_raw_profiling_data, um7_parsed_profile_data):
     """Test that parsed UM7 profiling data *exactly* matches the known-correct profiling data"""
     um7_log_file = tmp_path / "um7.log"
