@@ -195,21 +195,25 @@ class TestESM15ModelYears:
 
         assert esm15.parse_model_years(tmp_path) == 1.0
 
-    def test_days_of_the_calendar_runtime_count_in_the_calendar_of_the_sea_ice(self, esm15, tmp_path):
-        """caltype 0 has no leap years, so 73 days are a fifth of a year."""
+    @pytest.mark.parametrize("caltype", [0, 1])
+    def test_days_of_the_calendar_runtime_are_refused_whatever_the_calendar(self, esm15, tmp_path, caltype):
+        """Payu adds them on the Gregorian calendar and leaves out each 29 February they span where caltype is 0, so
+        365 days from 0104-01-01 run 364 model days.
+        """
         (tmp_path / "config.yaml").write_text(self.CONFIG + "  runtime:\n    years: 0\n    months: 0\n    days: 73\n")
-        self._input_ice(tmp_path, "  caltype = 0\n  runtime = 31536000")
+        self._input_ice(tmp_path, f"  caltype = {caltype}\n  runtime = 31536000")
 
-        assert esm15.parse_model_years(tmp_path) == pytest.approx(0.2)
+        with pytest.raises(ValueError, match=r"config.yaml states 73 days. Payu adds them to the date the run starts"):
+            esm15.parse_model_years(tmp_path)
 
-    def test_seconds_of_the_calendar_runtime_are_added_to_its_days(self, esm15, tmp_path):
-        """364 days and 86400 seconds are a year without leap years."""
+    def test_seconds_of_the_calendar_runtime_count_in_the_calendar_of_the_sea_ice(self, esm15, tmp_path):
+        """Payu adds them after leaving out the 29 Februaries, so caltype 0 makes a year of 365 days of them."""
         (tmp_path / "config.yaml").write_text(
-            self.CONFIG + "  runtime:\n    years: 0\n    months: 0\n    days: 364\n    seconds: 86400\n"
+            self.CONFIG + "  runtime:\n    years: 1\n    months: 0\n    days: 0\n    seconds: 6307200\n"
         )
         self._input_ice(tmp_path, "  caltype = 0\n  runtime = 0")
 
-        assert esm15.parse_model_years(tmp_path) == 1.0
+        assert esm15.parse_model_years(tmp_path) == pytest.approx(1.2)
 
     def test_an_empty_calendar_runtime_falls_back_on_the_sea_ice(self, esm15, tmp_path):
         """Payu's driver tests the runtime for truth, so an empty one is not a run of no time."""

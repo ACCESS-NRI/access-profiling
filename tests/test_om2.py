@@ -236,11 +236,14 @@ class TestOM2ModelYears:
         with pytest.raises(ValueError, match=r"The restart_period of .*accessom2.nml states a run length of 864000"):
             OM2_1DEG.parse_model_years(path)
 
-    def test_a_namelist_stating_no_restart_period_is_refused(self, tmp_path):
-        """Nothing then states how long a run is."""
-        path = self._accessom2_nml(tmp_path, "")
+    @pytest.mark.parametrize(
+        ("line", "stated"), [("", "None"), ("    restart_period = 0, 3\n", r"\[0, 3\]")], ids=["none", "two-numbers"]
+    )
+    def test_a_namelist_stating_no_restart_period_of_three_numbers_is_refused(self, tmp_path, line, stated):
+        """Nothing then states how long a run is, in years, months and seconds."""
+        path = self._accessom2_nml(tmp_path, line)
 
-        with pytest.raises(ValueError, match="states the restart_period of its date_manager_nml group as None"):
+        with pytest.raises(ValueError, match=f"states the restart_period of its date_manager_nml group as {stated}, "):
             OM2_1DEG.parse_model_years(path)
 
 

@@ -596,6 +596,13 @@ class TestOM3ModelYears:
         with pytest.raises(ValueError, match="stop a run after 48 nsteps, which is not a length this package can tell"):
             om3.parse_model_years(path)
 
+    def test_a_stop_n_that_is_not_whole_is_refused(self, om3, tmp_path):
+        """CMEPS stops a run after a whole number of intervals, so a year and a half is not a length it states."""
+        path = self._clock(tmp_path, calendar="NO_LEAP", stop_n=1.5, stop_option="nyears")
+
+        with pytest.raises(ValueError, match="stop a run after 1.5 nyears, which is not a length this package"):
+            om3.parse_model_years(path)
+
     def test_a_clock_stating_no_stop_is_refused(self, om3, tmp_path):
         """Nothing then states how long a run is."""
         path = self._clock(tmp_path, calendar="NO_LEAP")

@@ -218,9 +218,11 @@ Cylc Rose suite, the region is the time of the UM's task, as [Cylc Rose suites](
 The model years of a run are read from the configuration of each experiment when it is parsed.
 [ACCESS models](../access/index.md) says which setting each model states them in. Years and months are counted
 exactly. A run length in days is counted only in a calendar whose years all have the same length, such as one
-without leap years. In a calendar with leap years, how many years a number of days makes depends on the dates. Such
-an experiment is given no cost per model year and no model years per day, with a warning that names it and says why.
-A study can then give its runs a length in months or years instead.
+without leap years. In a calendar with leap years, how many years a number of days makes depends on the dates. For
+ACCESS-ESM1.5 and ACCESS-ESM1.6, it depends on them in any calendar, since Payu adds the days on the Gregorian
+calendar, so a length in days is refused there too. Such an experiment is given no cost per model year and no model
+years per day, with a warning that names it and says why. A study can then give its runs a length in months or years
+instead.
 
 A larger number of model years per day is better, unlike a time or a cost. The selections and the plots that keep
 the best of several experiments therefore keep the largest. For example, this keeps the experiment of each number of

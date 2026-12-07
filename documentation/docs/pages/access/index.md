@@ -32,7 +32,7 @@ shows.
 | Components | `UM7` on the N96 grid, 192 × 144; `MOM5` on the one-degree grid, 360 × 300; `CICE5` on the ocean's grid |
 | Whole model | `ACCESS-ESM1.6 piControl` |
 | Release cores | `UM7` 256, `MOM5` 240 and `CICE5` 12, on 5 nodes of 104 cores ([`ESM16_PI_CONTROL_CORES`][access.profiling.models.esm16.ESM16_PI_CONTROL_CORES]) |
-| Model time | The years, months and days of `calendar: runtime:` in `config.yaml`, and its seconds where there is no sea ice, as in `amip`. Days are counted in CICE5's calendar, and refused where `use_leap_years` is true in `ice/cice_in.nml`. Without sea ice, days and seconds are refused, since the UM's calendar has leap years. A control without a runtime is refused |
+| Model time | The years and months of `calendar: runtime:` in `config.yaml`. Its days are refused in any calendar. Payu adds them on the Gregorian calendar, and leaves out each 29 February they span where CICE5 has no leap years. With sea ice, its seconds are left out. Without sea ice, as in `amip`, they are refused, since the UM's calendar has leap years. A control without a runtime is refused |
 
 The three components run at the same time, each on its own cores, with one thread per rank. Every layout follows
 a few rules. The UM gets an even number of processes along x. The subdomains of the UM and of MOM5 are at most
@@ -105,7 +105,7 @@ The AMIP configuration runs the atmosphere on its own, without an ocean, a sea i
 | Components | `UM7` on the N96 grid, 192 × 144; `MOM5` on the one-degree grid, 360 × 300; `CICE4` on 12 ranks |
 | Whole model | `ACCESS-ESM1.5 preindustrial+concentrations` |
 | Release cores | `UM7` 240, `MOM5` 180 and `CICE4` 12, on 9 nodes of 48 cores ([`ESM15_PREINDUSTRIAL_CORES`][access.profiling.models.esm15.ESM15_PREINDUSTRIAL_CORES]) |
-| Model time | The years, months, days and seconds of `calendar: runtime:` in `config.yaml`. Where that is missing or empty, `runtime` in the `coupling` group of `ice/input_ice.nml`. Days and seconds are counted in the calendar of its `caltype`, and refused where it is 1, the Gregorian calendar |
+| Model time | The years, months and seconds of `calendar: runtime:` in `config.yaml`. Where that is missing or empty, `runtime` in the `coupling` group of `ice/input_ice.nml`, in seconds. Seconds are counted in the calendar of its `caltype`, and refused where it is 1, the Gregorian calendar. Days are refused in any calendar, since Payu adds them on the Gregorian calendar and leaves out each 29 February they span where `caltype` is 0 |
 
 The UM and MOM5 run as in ACCESS-ESM1.6, and their layouts follow the same rules. The difference is CICE4. Its grid,
 its blocks and its number of ranks are compiled into its executable, `cice_access_360x300_12x1_12p.exe`. Every

@@ -147,9 +147,12 @@ class ESM15Configuration(SubmodelsConfiguration):
 
         The driver reads the years, months, days and seconds of `calendar: runtime:` in `config.yaml`. Where that
         states none, or an empty one, it reads `runtime`, in seconds, from the `coupling` group of the sea ice's
-        `ice/input_ice.nml`. A
-        length in days or seconds is counted in the calendar that `caltype` states in the same group: 0 is one
-        without leap years, and 1 the proleptic Gregorian, whose years differ in length, so it is refused there.
+        `ice/input_ice.nml`. The years and months are counted exactly, but days are refused. The driver adds them to
+        the date the run starts on the proleptic Gregorian calendar, and then leaves out each 29 February they span
+        where the calendar has no leap years. How many model years a number of days makes therefore depends on the
+        dates of the run, whichever the calendar. A length in seconds is added after that, and is counted in the
+        calendar that `caltype` states in the `coupling` group: 0 is one without leap years, and 1 the proleptic
+        Gregorian, whose years differ in length, so it is refused there.
 
         Args:
             output_dir (Path): Directory holding the configuration files. Must contain a `config.yaml`.
@@ -159,17 +162,23 @@ class ESM15Configuration(SubmodelsConfiguration):
 
         Raises:
             FileNotFoundError: If the directory has no `config.yaml`, or no `ice/input_ice.nml` where it is read.
-            ValueError: If `ice/input_ice.nml` has no `coupling` group, or it states no `runtime` where it is read
-                or no `caltype` of those above where it is needed, or if the length cannot be turned into model years
-                exactly.
+            ValueError: If the calendar runtime of `config.yaml` states days, if `ice/input_ice.nml` has no
+                `coupling` group, or it states no `runtime` where it is read or no `caltype` of those above where it
+                is needed, or if the length cannot be turned into model years exactly.
         """
         runtime = read_calendar_runtime(output_dir)
         coupling = None
         # Payu's driver tests the runtime for truth, so an empty one falls back on the sea ice as a missing one does.
         if runtime:
-            years, months = runtime.get("years", 0), runtime.get("months", 0)
-            seconds = runtime.get("days", 0) * 86400 + runtime.get("seconds", 0)
             source = f"The calendar runtime of {output_dir / 'config.yaml'}"
+            if runtime.get("days"):
+                raise ValueError(
+                    f"{source} states {runtime['days']} days. Payu adds them to the date the run starts on the "
+                    "Gregorian calendar, leaving out each 29 February they span where caltype is 0, so how many model "
+                    "years they make depends on the dates of the run. State the run length in whole months or years."
+                )
+            years, months = runtime.get("years", 0), runtime.get("months", 0)
+            seconds = runtime.get("seconds", 0)
         else:
             coupling = _coupling(output_dir)
             if coupling.get("runtime") is None:

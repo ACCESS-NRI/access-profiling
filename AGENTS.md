@@ -256,7 +256,7 @@ guide with the change.
   a number equal to it.
 - **`plot_metric` takes numbers along x, and anything hashable as a series.** A boolean is not a number there. Each
   value of the series is one line, shown under whichever of its values comes first, and two values that differ but are
-  shown alike are refused. Where several experiments share a point, it keeps the fastest of them, region by region,
+  shown alike are refused. Where several experiments share a point, it keeps the best of them, region by region,
   passing over NaN, and reports them at INFO, as `plot_component_scaling_data` does. It has linear axes and no ideal
   line, since x need not be a number of cores.
 - **A plot returns the axes it drew on and never calls `plt.show()`**, which would draw it twice as the last line of a

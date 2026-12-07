@@ -17,7 +17,7 @@ CICE5, each the Payu submodel the control declares it as, with OASIS as a slot t
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from access.config import Domain, FortranNMLParser
+from access.config import Domain
 
 from access.profiling.control import GitControlSource
 from access.profiling.models.cice import CICEPartitioning
@@ -122,13 +122,14 @@ class ESM16Configuration(SubmodelsConfiguration):
         """Returns the model years one run simulates, as Payu works out its length.
 
         The length is the `calendar: runtime:` of `config.yaml`. With sea ice, Payu's ACCESS-ESM1.6 driver requires
-        it, and reads its years, months and days, leaving out any seconds. A length in days is counted in the
-        calendar of CICE5, which `use_leap_years` states in the `setup_nml` group of its namelist: false is a calendar
-        without leap years, and true the proleptic Gregorian, whose years differ in length, so that it is refused
-        there. A configuration without sea ice, such as `amip`, is run by Payu's UM driver instead, which adds the
-        seconds too. It runs the UM's calendar, the proleptic Gregorian, so that its days and seconds are refused.
-        Without a runtime, the UM driver keeps the `RUN_TARGET_END` of the UM's namelist, which is not read here, so
-        that a configuration without one is refused.
+        it, and reads its years, months and days, leaving out any seconds. The years and months are counted exactly,
+        but days are refused. The driver adds them to the date the run starts on the proleptic Gregorian calendar,
+        and then leaves out each 29 February they span where CICE5's calendar has no leap years. How many model years
+        a number of days makes therefore depends on the dates of the run, whichever calendar CICE5 runs. A
+        configuration without sea ice, such as `amip`, is run by Payu's UM driver instead, which adds the seconds too.
+        It runs the UM's calendar, the proleptic Gregorian, so that its days and seconds are refused. Without a
+        runtime, the UM driver keeps the `RUN_TARGET_END` of the UM's namelist, which is not read here, so that a
+        configuration without one is refused.
 
         Args:
             output_dir (Path): Directory holding the configuration files. Must contain a `config.yaml`.
@@ -137,10 +138,9 @@ class ESM16Configuration(SubmodelsConfiguration):
             float: The model years.
 
         Raises:
-            FileNotFoundError: If the directory has no `config.yaml`, or no CICE5 namelist where it is read.
-            ValueError: If `config.yaml` states no calendar runtime, if CICE5's namelist states no `use_leap_years`
-                in its `setup_nml` group where it is needed, or if the length cannot be turned into model years
-                exactly.
+            FileNotFoundError: If the directory has no `config.yaml`.
+            ValueError: If `config.yaml` states no calendar runtime, if it states days where there is sea ice, or if
+                the length cannot be turned into model years exactly.
         """
         config_path = output_dir / "config.yaml"
         runtime = read_calendar_runtime(output_dir)
@@ -149,25 +149,19 @@ class ESM16Configuration(SubmodelsConfiguration):
             raise ValueError(
                 f"{config_path} states no calendar runtime, which is where the length of a run is read from."
             )
-        seconds = runtime.get("days", 0) * 86400
+        source = f"The calendar runtime of {config_path}"
         if self.sea_ice is None:
-            seconds += runtime.get("seconds", 0)
-        days_per_year = None
-        if seconds and self.sea_ice is not None:
-            namelist_path = output_dir / self.sea_ice.namelist_path
-            use_leap_years = (FortranNMLParser().load(namelist_path).get("setup_nml") or {}).get("use_leap_years")
-            if use_leap_years is None:
-                raise ValueError(
-                    f"{namelist_path} states no use_leap_years in its setup_nml group, so the calendar a run length "
-                    "in days is counted in cannot be told."
-                )
-            days_per_year = None if use_leap_years else 365
+            seconds = runtime.get("days", 0) * 86400 + runtime.get("seconds", 0)
+        elif runtime.get("days"):
+            raise ValueError(
+                f"{source} states {runtime['days']} days. Payu adds them to the date the run starts on the Gregorian "
+                "calendar, leaving out each 29 February they span where CICE5 has no leap years, so how many model "
+                "years they make depends on the dates of the run. State the run length in whole months or years."
+            )
+        else:
+            seconds = 0
         return run_length_years(
-            runtime.get("years", 0),
-            runtime.get("months", 0),
-            seconds,
-            days_per_year=days_per_year,
-            source=f"The calendar runtime of {config_path}",
+            runtime.get("years", 0), runtime.get("months", 0), seconds, days_per_year=None, source=source
         )
 
     @classmethod
