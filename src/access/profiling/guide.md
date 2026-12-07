@@ -153,8 +153,9 @@ This cell keeps one experiment of each size, so a study of another kind changes 
   the plots draw a line for each value, with `series="dt"`.
 - A comparison of configurations groups the experiments by the label of its choices in the same way.
 - A study whose experiments ran several times reduces their runs first, since the tables and the plots refuse more
-  than one run of an experiment. `select_best_run` keeps the fastest run of each experiment, by one region. The page
-  on run-to-run variability of the user guide shows the other ways, `aggregate_runs` and `split_runs`.
+  than one run of an experiment. `select_best_run` keeps the fastest run of each experiment, by one region of a log
+  that every run wrote. The page on run-to-run variability of the user guide shows the other ways, `aggregate_runs`
+  and `split_runs`.
 
 Each plot is then a cell of its own. The scaling plot draws the speedup and the efficiency of the whole model:
 

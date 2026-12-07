@@ -732,8 +732,10 @@ class ProfilingResults:
         of the runs wrote has no 'run' dimension, so there is no telling which run it is of: it is left out, as
         split_runs() leaves it out. Use aggregate_runs() instead to compute statistics over the runs.
 
-        An experiment whose log has no 'run' dimension is kept as it is, whether or not that log has the region. The
-        results this is called on are left as they were, so they still hold every run.
+        An experiment that has the log, and none of whose logs has a 'run' dimension, is kept as it is, whether or
+        not the log has the region. One whose log has no 'run' dimension while some of its other logs have one is
+        refused: that log belongs to no run, so it cannot tell which of their runs to keep. The results this is
+        called on are left as they were, so they still hold every run.
 
         Args:
             by (Region): The region the runs are ranked by.
@@ -745,8 +747,9 @@ class ProfilingResults:
 
         Raises:
             TypeError: If `by` is not one Region.
-            ValueError: If these results hold no experiments, if one of them has no data for the log, or if one whose
-                log ran several times has no data for the region or the metric.
+            ValueError: If these results hold no experiments, if one of them has no data for the log, if one whose
+                log ran several times has no data for the region or the metric, or if one whose log ran once has
+                other logs that ran several times.
             KeyError: If the chosen run is missing from one of the logs of that experiment.
         """
         _refuse_regions_to_rank_by(by)
@@ -754,6 +757,16 @@ class ProfilingResults:
         # An experiment whose log ran once has no run to choose, so only the others are ranked, and need the region.
         # One without the log is ranked, so that its absence is refused.
         ranked = [name for name in exp_names if by.log not in self.data[name] or "run" in self.data[name][by.log].dims]
+        for exp_name in exp_names:
+            with_runs = [log for log, ds in self.data[exp_name].items() if "run" in ds.dims]
+            # Kept as it is, such an experiment would still have a 'run' dimension, which every reader refuses.
+            if exp_name not in ranked and with_runs:
+                raise ValueError(
+                    f"The log '{by.log}' of experiment '{exp_name}' was written by one of its runs only, so it has no "
+                    f"'run' dimension and cannot tell which of the runs of its logs {with_runs} to keep. Rank the "
+                    "runs by a region of a log that every run wrote, or reduce them with aggregate_runs() or "
+                    "split_runs()."
+                )
         ranking = self._region_data(_region_list(by), ranked, metric)
 
         data = {}
@@ -1340,7 +1353,10 @@ class ProfilingResults:
         `label` names them by a coordinate. A coordinate names them as `"<name> <value>"`, as plot_metric() names
         its series, and so needs a value of its own for every experiment plotted. Values that Python finds equal are
         one value, but for a boolean, which is never equal to a number: 900 and 900.0 are refused as one value, and
-        True and 1 name bars of their own.
+        True and 1 name bars of their own. Two experiments whose bars would be shown under one name, by
+        `experiment_relabel_map` or by `label`, are refused, since the bars of one would replace those of the other.
+        So is a name that starts with `_`, which matplotlib leaves out of the legend: an experiment named so, a name
+        that `experiment_relabel_map` gives, or a coordinate whose name starts so.
 
         Args:
             regions (Region | Sequence[Region]): Regions to plot. Each region becomes one position on the x-axis,
@@ -1362,7 +1378,8 @@ class ProfilingResults:
             ValueError: If both experiment_relabel_map and label are given, if these results hold no experiments, if
                 one has no data for the log, the region or the metric of a region, if two regions have the same
                 label, if the profiling data still has a 'run' dimension, if the metric has more than one value for
-                each region, if two experiments have the same value of label, or if label cannot be read for an
+                each region, if the bars of two experiments would be shown under one name, if the bars of an
+                experiment would be shown under a name that starts with `_`, or if label cannot be read for an
                 experiment.
         """
         if label is not None and experiment_relabel_map is not None:
@@ -1370,33 +1387,53 @@ class ProfilingResults:
         listed = _region_list(regions)
         exp_names = self._names()
 
+        bars: dict[str, str] = {}
         if label is not None:
             name = _coordinate_name(label)
-            named: dict[str, list[str]] = {}
             seen: dict[Hashable, Hashable] = {}
             for exp_name in exp_names:
                 value = self._coordinate_value(exp_name, label)
                 value = seen.setdefault(_value_key(value), value)
-                named.setdefault(f"{name} {value}", []).append(exp_name)
-            shared = {bars: names for bars, names in named.items() if len(names) > 1}
-            if shared:
-                clashes = "; ".join(f"{names} would all be '{bars}'" for bars, names in shared.items())
-                raise ValueError(
-                    f"The bars of each experiment need a name of their own, but the experiments {clashes}. Select "
-                    f"experiments that differ in '{name}'."
-                )
-            experiment_relabel_map = {exp_name: bars for bars, names in named.items() for exp_name in names}
+                bars[exp_name] = f"{name} {value}"
+            remedy = f"Select experiments that differ in '{name}'."
+            hidden_remedy = (
+                "Name them by a coordinate whose name does not start with '_', or by experiment_relabel_map."
+            )
+        else:
+            relabel = experiment_relabel_map or {}
+            # As strings, as the chart shows them, so that two names shown alike are refused too.
+            bars = {exp_name: str(relabel.get(exp_name, exp_name)) for exp_name in exp_names}
+            remedy = "Give each of them a name of its own in experiment_relabel_map."
+            hidden_remedy = "Give each of them a name in experiment_relabel_map that does not start with '_'."
+        named: dict[str, list[str]] = {}
+        for exp_name, bar in bars.items():
+            named.setdefault(bar, []).append(exp_name)
+        problems = []
+        shared = {bar: names for bar, names in named.items() if len(names) > 1}
+        if shared:
+            # The chart is handed the bars keyed by their names, so one of them would replace the other.
+            clashes = "; ".join(f"{names} would all be '{bar}'" for bar, names in shared.items())
+            problems.append(
+                f"The bars of each experiment need a name of their own, but the experiments {clashes}. {remedy}"
+            )
+        hidden = {bar: names for bar, names in named.items() if bar.startswith("_")}
+        if hidden:
+            # matplotlib leaves such a label out of the legend, so the bars would be there with nothing to name them.
+            unnamed = "; ".join(f"{names} would be '{bar}'" for bar, names in hidden.items())
+            problems.append(
+                "The bars of each experiment need a name that the legend shows, but matplotlib leaves out of the "
+                f"legend a name that starts with '_', and the bars of the experiments {unnamed}. {hidden_remedy}"
+            )
+        if problems:
+            raise ValueError(" ".join(problems))
 
         bar_data: dict[str, list[float]] = {}
         for exp_name, ds in self._region_data(listed, exp_names, metric).items():
             _refuse_values_besides_regions(metric, ds[metric].dims, "a chart has bars")
             # By position rather than by label: the selection is already in the order the regions were given.
-            bar_data[exp_name] = [float(value) for value in ds[metric].pint.dequantify().values]
+            bar_data[bars[exp_name]] = [float(value) for value in ds[metric].pint.dequantify().values]
 
-        exp_relabel = experiment_relabel_map or {}
-        relabelled_bar_data = {exp_relabel.get(k, k): v for k, v in bar_data.items()}
-
-        return plot_bar_metrics(relabelled_bar_data, [region.label for region in listed], metric, ax=ax)
+        return plot_bar_metrics(bar_data, [region.label for region in listed], metric, ax=ax)
 
     def _series(self, exp_names: list[str], series: ExperimentCoordinate | str | None) -> dict[str | None, list[str]]:
         """Returns the experiments of each series, the lines a plot divides the experiments into.

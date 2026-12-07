@@ -91,9 +91,13 @@ ax = two.plot_bar_chart(regions, experiment_relabel_map={"modified": "Modified b
 
 The regions appear along the x axis in the order you give them, and the experiments in the order of the results. By
 default, all the experiments of the results are included, so here we select the two we compare. The bars are labelled
-with the names of the experiments, and you can use `experiment_relabel_map` to give them other labels. Experiments with
-labels can also be named by one of them, with `label`, as [Configuration
-choices](configuration-choices.md#running-and-comparing) shows. The title of the chart is the description of the metric.
+with the names of the experiments, and you can use `experiment_relabel_map` to give them other labels. Each experiment
+needs a name of its own, since the bars of one would otherwise replace those of the other. Two experiments given one
+name therefore make the method raise a `ValueError` that names them. A name that starts with `_` raises one too, since
+matplotlib leaves such a name out of the legend. This includes an experiment added under such a name, which you then
+give another name in `experiment_relabel_map`. Experiments with labels can also be named by one of them, with `label`,
+as [Configuration choices](configuration-choices.md#running-and-comparing) shows. The title of the chart is the
+description of the metric.
 Note that the number of cores does not appear anywhere in the chart, so you can also compare experiments of different
 sizes. [Best layout for a budget](best-layout.md#comparing-the-fastest-layouts) shows an example.
 
