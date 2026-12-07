@@ -349,6 +349,14 @@ directory of the experiment. The branch of the experiment stays in the clone of 
 number of a deleted experiment is not given to another one: a new experiment would be created on top of that
 branch.
 
+The directory of an experiment is `<work_dir>/<experiment>/<directory>`, where `<directory>` is the name that the
+clone of the control has in the working directory. A manager created without a control reads this name from the
+records of the experiments. An experiment that is not in such a directory, such as one added from another directory,
+is refused with a `ValueError`, and nothing is deleted. Delete its directory by hand instead, and forget the
+experiment with [`forget_experiment`][access.profiling.manager.ProfilingManager.forget_experiment]. The same
+happens to an experiment created from a control that was cloned under another name. Delete such experiments in a call
+of their own, with a manager created without a control.
+
 With `remove_repo_dir=True`, the clone of the control in the working directory is also deleted, but only when it
 is safe to do so. This clone has the branches of all the experiments of the study, and the experiments are cloned
 from it. For this reason it is kept as long as there are experiments that may still be run, which are the ones
@@ -371,3 +379,4 @@ These are the messages of Payu and of experiment-runner you may see, and what th
 | `The changes of an experiment set ['laboratory'] in config.yaml, which the manager sets itself: ...` | A configuration choice names the `laboratory` or the `experiment` of `config.yaml`. Remove it from the changes of the choice. |
 | `The changes of a scaling study set the walltime in config.yaml, ...` | The `changes` of `plan_scaling_experiments` set the walltime, which its `walltime` argument gives. Remove it from the changes. |
 | `The size of a node of the queue '<queue>' is not known, and config.yaml states no platform.nodesize. ...` | Payu's job files do not record the number of CPUs of the experiment, so the manager works it out from its `config.yaml`, as Payu does under PBS. It knows the size of the nodes of the queues that Payu knows on Gadi, and the queue named is not one of them. Add `platform.nodesize` to that `config.yaml`. |
+| `Experiments [...] are not where experiment-runner deletes the experiments of this call from, ...` | `delete_experiments` was given an experiment that is not in `<work_dir>/<experiment>/<directory>`. This is the case for one added from another directory, or one created from a control cloned under another name. Nothing was deleted. See [Deleting experiments](#deleting-experiments). |

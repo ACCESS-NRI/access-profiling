@@ -270,13 +270,44 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         """Returns the name the control clone takes under the working directory.
 
         The experiment generator and the runner both need it, and both are given it by the control, which is
-        what decides the name. A manager with no control has nothing to clone, but still deletes and archives
-        what it already holds, so the name Payu studies use is answered in that case.
+        what decides the name. A manager with no control has nothing to clone, so the name Payu studies use is
+        answered in that case. Deleting does not rely on it, reading the name from the records instead
+        (`_clone_directory`).
 
         Returns:
             str: The directory name, relative to the working directory.
         """
         return self.control.directory if self.control is not None else "config"
+
+    def _clone_directory(self, names: list[str]) -> str:
+        """Returns the name of the directory the runner is to delete each experiment from, under `<work_dir>/<name>`.
+
+        The runner is given one name for the whole call, and deletes `<work_dir>/<name>/<directory>` for each
+        experiment. It passes over one that is not there, which would then be forgotten with nothing deleted. The name
+        is the control's, where the manager has one. Without a control it is read from where the records put the
+        experiments, since a study can clone its control under any name.
+
+        Args:
+            names (list[str]): Names of the experiments to delete, at least one.
+
+        Returns:
+            str: The name of the directory.
+
+        Raises:
+            ValueError: If an experiment is not at `<work_dir>/<name>/<directory>`, as one added from another
+                directory is not, nor one generated from a control cloned under another name.
+        """
+        directory = self._repository_directory if self.control is not None else self.experiments[names[0]].path.name
+        misplaced = [name for name in names if self.experiments[name].path != self.work_dir / name / directory]
+        if misplaced:
+            raise ValueError(
+                f"Experiments {misplaced} are not where experiment-runner deletes the experiments of this call from, "
+                f"'{self.work_dir / '<name>' / directory}', so nothing was deleted: the runner would pass them over, "
+                "and they would be forgotten all the same. Delete an experiment added from another directory by hand, "
+                "and forget it with forget_experiment. Delete experiments generated from a control cloned under "
+                "another name in a call of their own, with a manager created without a control."
+            )
+        return directory
 
     def _perturbation_block(self, plan: ExperimentPlan) -> dict:
         """Returns what the experiment generator is to make of one planned experiment.
@@ -643,8 +674,11 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
 
         Raises:
             RuntimeError: If `PAYU_LAB_PATH` is set in the environment. Nothing is deleted when it is.
+            ValueError: If an experiment is not where the runner deletes it from, as `_clone_directory` says. Nothing
+                is deleted when it is.
         """
         _refuse_payu_lab_path()
+        directory = self._clone_directory(names)
         if remove_repo_dir:
             self.update_statuses()
             still_to_run = {
@@ -659,14 +693,14 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
             ]
             if needing:
                 logger.info(
-                    f"Keeping the clone of the control in '{self.work_dir / self._repository_directory}', which "
+                    f"Keeping the clone of the control in '{self.work_dir / directory}', which "
                     f"experiments that may still be run need: {', '.join(needing)}."
                 )
                 remove_repo_dir = False
 
         runner_config = {
             "test_path": self.work_dir,
-            "repository_directory": self._repository_directory,
+            "repository_directory": directory,
         }
 
         runner = ExperimentRunner(runner_config)

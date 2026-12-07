@@ -1695,9 +1695,15 @@ def test_delete_experiments_rejects_unmanaged_experiments(mock_experiment_runner
 def test_delete_experiments_valid_experiments(mock_experiment_runner, manager):
     """delete_experiments deletes the selected branches, in the order given, in a single call to ExperimentRunner."""
     manager.experiments.clear()
-    manager.experiments["branch1"] = mock.MagicMock(status=ProfilingExperimentStatus.NEW, path=Path("branch1"))
-    manager.experiments["branch2"] = mock.MagicMock(status=ProfilingExperimentStatus.NEW, path=Path("branch2"))
-    manager.experiments["branch3"] = mock.MagicMock(status=ProfilingExperimentStatus.NEW, path=Path("branch3"))
+    manager.experiments["branch1"] = mock.MagicMock(
+        status=ProfilingExperimentStatus.NEW, path=manager.work_dir / "branch1" / "config"
+    )
+    manager.experiments["branch2"] = mock.MagicMock(
+        status=ProfilingExperimentStatus.NEW, path=manager.work_dir / "branch2" / "config"
+    )
+    manager.experiments["branch3"] = mock.MagicMock(
+        status=ProfilingExperimentStatus.NEW, path=manager.work_dir / "branch3" / "config"
+    )
 
     runner = mock_experiment_runner.return_value
 
@@ -1714,8 +1720,12 @@ def test_delete_experiments_valid_experiments(mock_experiment_runner, manager):
 def test_delete_experiments_dry_run_does_not_modify_state(mock_experiment_runner, manager):
     """delete_experiments with dry_run=True does not modify the manager state."""
     manager.experiments.clear()
-    manager.experiments["branch1"] = mock.MagicMock(status=ProfilingExperimentStatus.NEW, path=Path("branch1"))
-    manager.experiments["branch2"] = mock.MagicMock(status=ProfilingExperimentStatus.NEW, path=Path("branch2"))
+    manager.experiments["branch1"] = mock.MagicMock(
+        status=ProfilingExperimentStatus.NEW, path=manager.work_dir / "branch1" / "config"
+    )
+    manager.experiments["branch2"] = mock.MagicMock(
+        status=ProfilingExperimentStatus.NEW, path=manager.work_dir / "branch2" / "config"
+    )
 
     manager.delete_experiments(experiments=["branch1"], dry_run=True)
 
@@ -1728,8 +1738,12 @@ def test_delete_experiments_dry_run_does_not_modify_state(mock_experiment_runner
 def test_delete_experiments_non_dry_run_removes_from_state(mock_experiment_runner, manager):
     """delete_experiments with dry_run=False removes deleted branches from the manager state."""
     manager.experiments.clear()
-    manager.experiments["branch1"] = mock.MagicMock(status=ProfilingExperimentStatus.NEW, path=Path("branch1"))
-    manager.experiments["branch2"] = mock.MagicMock(status=ProfilingExperimentStatus.NEW, path=Path("branch2"))
+    manager.experiments["branch1"] = mock.MagicMock(
+        status=ProfilingExperimentStatus.NEW, path=manager.work_dir / "branch1" / "config"
+    )
+    manager.experiments["branch2"] = mock.MagicMock(
+        status=ProfilingExperimentStatus.NEW, path=manager.work_dir / "branch2" / "config"
+    )
 
     manager.delete_experiments(experiments=["branch1"], dry_run=False)
 
@@ -1825,6 +1839,75 @@ class TestDeletingTheControlClone:
         manager.delete_experiments(experiments=["new"], remove_repo_dir=True)
         assert not clone.exists()
         assert manager.experiments == {}
+
+
+class TestDeletingWhereTheRecordsSay:
+    """The runner deletes `<work_dir>/<name>/<directory>`, the directory being the name the clone of the control has.
+
+    A manager built without a control reads that name from the records, since a study can clone its control under
+    any name. An experiment the runner would pass over is refused, rather than forgotten with nothing deleted.
+    """
+
+    CONTROL = GitControlSource("https://example.com/repo", "commit", directory="my-control")
+
+    def generated(self, tmp_path):
+        """Returns the working directory of a study whose control is cloned as `my-control`, holding one experiment,
+        with the clone and the experiment's directory made as the generator and the runner make them."""
+        manager = PayuManager(
+            tmp_path / "work", tmp_path / "archive", MockPayuConfiguration(), self.CONTROL, lab_dir=tmp_path / "lab"
+        )
+        with mock.patch("access.profiling.payu_manager.ExperimentGenerator"):
+            manager.generate(
+                manager.plan_scaling_experiments(
+                    num_nodes_list=[1.0], cores_per_node=4, walltime=1.0, allocations=MOCK_ALLOCATIONS, max_layouts=1
+                )
+            )
+        (manager.work_dir / "my-control").mkdir()
+        (manager.work_dir / "exp-0001" / "my-control").mkdir()
+        return manager.work_dir
+
+    @mock.patch("experiment_runner.experiment_runner.subprocess.run")
+    def test_a_manager_without_a_control_deletes_where_the_records_say(self, mock_sweep, tmp_path):
+        work_dir = self.generated(tmp_path)
+        manager = PayuManager(work_dir, tmp_path / "archive", MockPayuConfiguration())
+
+        manager.delete_experiments(all_experiments=True, remove_repo_dir=True)
+
+        mock_sweep.assert_called_once_with(
+            ["payu", "sweep", "--hard"], cwd=work_dir / "exp-0001" / "my-control", check=True, text=True
+        )
+        assert not (work_dir / "exp-0001").exists()
+        assert not (work_dir / "my-control").exists(), "the clone, which no experiment left needs"
+        assert PayuManager(work_dir, tmp_path / "archive", MockPayuConfiguration()).experiments == {}
+
+    @mock.patch("access.profiling.payu_manager.ExperimentRunner")
+    def test_an_experiment_added_from_a_directory_of_its_own_is_refused(self, mock_runner, tmp_path):
+        """The runner looks for it in `<work_dir>/release/my-control`. Nothing is deleted, the experiment generated
+        with it included."""
+        work_dir = self.generated(tmp_path)
+        (work_dir / "release").mkdir()
+        manager = PayuManager(work_dir, tmp_path / "archive", MockPayuConfiguration())
+        manager.add_experiment_from_directory("release", "release")
+
+        with pytest.raises(ValueError, match=r"Experiments \['release'\] are not where experiment-runner deletes"):
+            manager.delete_experiments(all_experiments=True)
+
+        mock_runner.assert_not_called()
+        assert list(manager.experiments) == ["exp-0001", "release"]
+        assert (work_dir / "release" / RECORD_FILENAME).exists()
+
+    @mock.patch("access.profiling.payu_manager.ExperimentRunner")
+    def test_an_experiment_of_a_control_cloned_under_another_name_is_refused(self, mock_runner, tmp_path):
+        """The control the manager is given names the clone `config`, where the runner would find nothing."""
+        work_dir = self.generated(tmp_path)
+        manager = PayuManager(work_dir, tmp_path / "archive", MockPayuConfiguration(), MOCK_CONTROL)
+
+        with pytest.raises(ValueError, match=r"Experiments \['exp-0001'\] are not where experiment-runner deletes"):
+            manager.delete_experiments(experiments=["exp-0001"])
+
+        mock_runner.assert_not_called()
+        assert (work_dir / "exp-0001" / "my-control").is_dir()
+        assert list(manager.experiments) == ["exp-0001"]
 
 
 class TestOnlyPayusEntriesAreRuns:
