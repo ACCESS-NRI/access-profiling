@@ -1909,6 +1909,78 @@ class TestDeletingWhereTheRecordsSay:
         assert (work_dir / "exp-0001" / "my-control").is_dir()
         assert list(manager.experiments) == ["exp-0001"]
 
+    @mock.patch("experiment_runner.experiment_runner.subprocess.run")
+    def test_an_experiment_with_anything_beside_it_is_refused(self, mock_sweep, tmp_path):
+        """The runner deletes the whole of `<work_dir>/release` once Payu has swept `release/1deg`, so what else that
+        holds would go with it. Nothing is deleted."""
+        work_dir = self.generated(tmp_path)
+        (work_dir / "release" / "1deg").mkdir(parents=True)
+        (work_dir / "release" / "1deg-perturbed").mkdir()
+        (work_dir / "release" / "analysis.ipynb").write_text("{}")
+        manager = PayuManager(work_dir, tmp_path / "archive", MockPayuConfiguration())
+        manager.add_experiment_from_directory("release", "release/1deg")
+
+        with pytest.raises(ValueError, match=r"Experiments \['release'\] are not where experiment-runner deletes"):
+            manager.delete_experiments(experiments=["release"])
+
+        mock_sweep.assert_not_called()
+        assert sorted(path.name for path in (work_dir / "release").iterdir()) == [
+            "1deg",
+            "1deg-perturbed",
+            RECORD_FILENAME,
+            "analysis.ipynb",
+        ]
+        assert list(manager.experiments) == ["exp-0001", "release"]
+
+    @mock.patch("access.profiling.payu_manager.ExperimentRunner")
+    def test_without_a_control_the_directory_is_that_of_a_generated_experiment(self, mock_runner, tmp_path):
+        """Only the added experiment is refused, whichever is named first, and a manager that has no control is not
+        told to use one without a control."""
+        work_dir = self.generated(tmp_path)
+        (work_dir / "release").mkdir()
+        manager = PayuManager(work_dir, tmp_path / "archive", MockPayuConfiguration())
+        manager.add_experiment_from_directory("release", "release")
+
+        with pytest.raises(ValueError, match=r"Experiments \['release'\] are not where .*/<name>/my-control'") as error:
+            manager.delete_experiments(experiments=["release", "exp-0001"])
+
+        assert "created without a control" not in str(error.value)
+        mock_runner.assert_not_called()
+
+    @mock.patch("experiment_runner.experiment_runner.subprocess.run")
+    def test_without_a_control_only_a_generated_experiment_names_the_clone(self, mock_sweep, tmp_path, caplog):
+        """The directory named by an added experiment's path need not be a clone of the control: here it is a
+        directory of the user's, which remove_repo_dir would otherwise have the runner remove."""
+        work_dir = self.generated(tmp_path)
+        (work_dir / "release" / "analysis").mkdir(parents=True)
+        (work_dir / "analysis").mkdir()
+        manager = PayuManager(work_dir, tmp_path / "archive", MockPayuConfiguration())
+        manager.add_experiment_from_directory("release", "release/analysis")
+
+        with caplog.at_level(logging.INFO, logger="access.profiling.payu_manager"):
+            manager.delete_experiments(experiments=["release"], remove_repo_dir=True)
+
+        mock_sweep.assert_called_once()
+        assert not (work_dir / "release").exists()
+        assert (work_dir / "analysis").is_dir()
+        assert f"Keeping '{work_dir / 'analysis'}'" in caplog.text
+
+    @mock.patch("access.profiling.payu_manager.ExperimentRunner")
+    def test_an_experiment_inside_the_clone_keeps_it(self, mock_runner, tmp_path, caplog):
+        """An experiment added from the clone itself has finished, but removing the clone would delete it."""
+        manager = PayuManager(tmp_path, tmp_path / "archive", MockPayuConfiguration(), MOCK_CONTROL)
+        (tmp_path / "config").mkdir()
+        manager.experiments["deleted"] = ProfilingExperiment(path=tmp_path / "deleted" / "config", complete=True)
+        manager.add_experiment_from_directory("control", "config")
+
+        with caplog.at_level(logging.INFO, logger="access.profiling.payu_manager"):
+            manager.delete_experiments(experiments=["deleted"], remove_repo_dir=True)
+
+        mock_runner.return_value.delete_experiments.assert_called_once_with(
+            branches=["deleted"], hard=True, dry_run=False, remove_repo_dir=False
+        )
+        assert "'control' (DONE)" in caplog.text
+
 
 class TestOnlyPayusEntriesAreRuns:
     """Payu names the output directory of a run outputNNN, and the directory of its job files after its number, so

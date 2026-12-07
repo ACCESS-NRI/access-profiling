@@ -23,7 +23,7 @@ from experiment_generator.experiment_generator import ExperimentGenerator
 from experiment_runner.experiment_runner import ExperimentRunner
 
 from access.profiling.control import ControlSource
-from access.profiling.experiment import ExperimentPlan, ProfilingLog
+from access.profiling.experiment import RECORD_FILENAME, ExperimentPlan, ProfilingLog
 from access.profiling.manager import ProfilingExperiment, ProfilingExperimentStatus, ProfilingManager
 from access.profiling.payu_configuration import PayuConfiguration
 from access.profiling.payujson_parser import PayuJSONProfilingParser
@@ -282,10 +282,12 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
     def _clone_directory(self, names: list[str]) -> str:
         """Returns the name of the directory the runner is to delete each experiment from, under `<work_dir>/<name>`.
 
-        The runner is given one name for the whole call, and deletes `<work_dir>/<name>/<directory>` for each
-        experiment. It passes over one that is not there, which would then be forgotten with nothing deleted. The name
-        is the control's, where the manager has one. Without a control it is read from where the records put the
-        experiments, since a study can clone its control under any name.
+        The runner is given one name for the whole call. For each experiment, it has Payu sweep
+        `<work_dir>/<name>/<directory>`, and then deletes the whole of `<work_dir>/<name>`. It passes over an experiment
+        that is not there, which would then be forgotten with nothing deleted. The name is the control's, where the
+        manager has one. Without a control it is read from where the records put the experiments, since a study can
+        clone its control under any name: from a generated experiment of the call where there is one, since an added
+        one can be anywhere.
 
         Args:
             names (list[str]): Names of the experiments to delete, at least one.
@@ -295,19 +297,46 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
 
         Raises:
             ValueError: If an experiment is not at `<work_dir>/<name>/<directory>`, as one added from another
-                directory is not, nor one generated from a control cloned under another name.
+                directory is not, nor one generated from a control cloned under another name, or if `<work_dir>/<name>`
+                holds anything but that directory and the experiment's record, which the runner would delete with it.
         """
-        directory = self._repository_directory if self.control is not None else self.experiments[names[0]].path.name
-        misplaced = [name for name in names if self.experiments[name].path != self.work_dir / name / directory]
+        if self.control is not None:
+            directory = self._repository_directory
+        else:
+            generated = [name for name in names if self.experiments[name].changes is not None]
+            directory = self.experiments[(generated or names)[0]].path.name
+        misplaced = [name for name in names if not self._alone_in_its_directory(name, directory)]
         if misplaced:
+            advice = (
+                " Delete experiments generated from a control cloned under another name in a call of their own, with "
+                "a manager created without a control."
+                if self.control is not None
+                else ""
+            )
             raise ValueError(
                 f"Experiments {misplaced} are not where experiment-runner deletes the experiments of this call from, "
-                f"'{self.work_dir / '<name>' / directory}', so nothing was deleted: the runner would pass them over, "
-                "and they would be forgotten all the same. Delete an experiment added from another directory by hand, "
-                "and forget it with forget_experiment. Delete experiments generated from a control cloned under "
-                "another name in a call of their own, with a manager created without a control."
+                f"'{self.work_dir / '<name>' / directory}', alone with their records, so nothing was deleted. The "
+                "runner passes over an experiment that is not there, which would be forgotten all the same, and "
+                f"deletes the whole of '{self.work_dir / '<name>'}' once Payu has swept one that is. Move anything "
+                "else out of that directory. Delete an experiment added from another directory by hand, and forget it "
+                f"with forget_experiment.{advice}"
             )
         return directory
+
+    def _alone_in_its_directory(self, name: str, directory: str) -> bool:
+        """Returns whether an experiment is at `<work_dir>/<name>/<directory>`, with nothing but its record beside it.
+
+        Args:
+            name (str): Name of the experiment.
+            directory (str): The name of the directory the runner deletes the experiment from.
+
+        Returns:
+            bool: True if deleting `<work_dir>/<name>` whole deletes the experiment and nothing else.
+        """
+        parent = self.work_dir / name
+        if self.experiments[name].path != parent / directory:
+            return False
+        return not parent.is_dir() or all(entry.name in (directory, RECORD_FILENAME) for entry in parent.iterdir())
 
     def _perturbation_block(self, plan: ExperimentPlan) -> dict:
         """Returns what the experiment generator is to make of one planned experiment.
@@ -636,7 +665,17 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
             dry_run (bool): If True, performs a dry run without deleting files. Defaults to False.
             remove_repo_dir (bool): If True, also removes the clone of the control under the working directory,
                 which holds the branch of every experiment. It is kept anyway while an experiment left after the
-                deletion is NEW, RUNNING or FAILED, and so may still be run from it.
+                deletion is NEW, RUNNING or FAILED, and so may still be run from it, or is inside it. A manager created
+                without a control keeps it too unless one of the experiments deleted was generated.
+
+        Raises:
+            RuntimeError: If `PAYU_LAB_PATH` is set in the environment. Nothing is deleted when it is.
+            ValueError: If both experiments and all_experiments are given, or neither is, if any of the experiments is
+                archived, or if any is not alone in `<work_dir>/<name>/<directory>` beside its record, `<directory>`
+                being the name of the clone of the control. experiment-runner passes over an experiment that is not
+                there, and deletes the whole of `<work_dir>/<name>` once Payu has swept one that is. Nothing is deleted
+                when it is raised.
+            KeyError: If any experiment name is not managed by this instance. Nothing is deleted when it is.
         """
         # remove_repo_dir would already be forwarded to _delete_experiments via the base class **kwargs, but this
         # override declares it explicitly so it stays a documented, discoverable and typo-checked argument of the
@@ -659,7 +698,8 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         nowhere else, and a RUNNING or FAILED one, which may have to be run again. So remove_repo_dir is only
         passed on to the runner when no experiment left after the deletion is one of those, and the statuses
         are brought up to date first, since a run may have finished since they were last looked at. Finished
-        experiments do not need the clone, their directories being clones of their own.
+        experiments do not need the clone, their directories being clones of their own. When it is passed on is
+        `_may_remove_clone`'s to say.
 
         The experiments left are not given to the runner as its running_branches: it would take each of them
         to need the clone for as long as its directory exists, finished or not.
@@ -667,8 +707,8 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         Args:
             names (list[str]): Names of the experiments (branches) to delete.
             dry_run (bool): If True, performs a dry run without deleting files.
-            remove_repo_dir (bool): If True, also removes the clone of the control, unless an experiment left
-                after the deletion may still be run from it. Which ones keep it are logged at INFO.
+            remove_repo_dir (bool): If True, also removes the clone of the control, unless `_may_remove_clone` keeps
+                it. Why it is kept is logged at INFO.
             **kwargs: Ignored. Accepted so that this stays substitutable for the base method, whose callers
                 may pass options other runners take.
 
@@ -680,23 +720,7 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         _refuse_payu_lab_path()
         directory = self._clone_directory(names)
         if remove_repo_dir:
-            self.update_statuses()
-            still_to_run = {
-                ProfilingExperimentStatus.NEW,
-                ProfilingExperimentStatus.RUNNING,
-                ProfilingExperimentStatus.FAILED,
-            }
-            needing = [
-                f"'{name}' ({exp.status.name})"
-                for name, exp in self.experiments.items()
-                if name not in names and exp.status in still_to_run
-            ]
-            if needing:
-                logger.info(
-                    f"Keeping the clone of the control in '{self.work_dir / directory}', which "
-                    f"experiments that may still be run need: {', '.join(needing)}."
-                )
-                remove_repo_dir = False
+            remove_repo_dir = self._may_remove_clone(names, directory)
 
         runner_config = {
             "test_path": self.work_dir,
@@ -711,6 +735,48 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
             dry_run=dry_run,
             remove_repo_dir=remove_repo_dir,
         )
+
+    def _may_remove_clone(self, names: list[str], directory: str) -> bool:
+        """Returns whether the runner may remove `<work_dir>/<directory>`, the clone of the control, in a call.
+
+        The clone is kept while an experiment left after the call may still be run from it, as `_delete_experiments`
+        says, or is itself inside it. Without a control, the directory is known to be the clone only where an
+        experiment of the call was generated: otherwise its name is read from the path of an added experiment, which
+        can name any directory under the working directory, another experiment's included. Why it is kept is logged
+        at INFO.
+
+        Args:
+            names (list[str]): Names of the experiments the call deletes.
+            directory (str): The name of the clone, as `_clone_directory` returned it.
+
+        Returns:
+            bool: True if the runner may remove the clone.
+        """
+        clone = self.work_dir / directory
+        if self.control is None and all(self.experiments[name].changes is None for name in names):
+            logger.info(
+                f"Keeping '{clone}', which this manager, created without a control, cannot tell is the clone of one: "
+                "no experiment of this call was generated from it."
+            )
+            return False
+        self.update_statuses()
+        still_to_run = {
+            ProfilingExperimentStatus.NEW,
+            ProfilingExperimentStatus.RUNNING,
+            ProfilingExperimentStatus.FAILED,
+        }
+        needing = [
+            f"'{name}' ({exp.status.name})"
+            for name, exp in self.experiments.items()
+            if name not in names and (exp.status in still_to_run or exp.path.resolve().is_relative_to(clone.resolve()))
+        ]
+        if needing:
+            logger.info(
+                f"Keeping the clone of the control in '{clone}', which experiments left may still be run from, or "
+                f"are in: {', '.join(needing)}."
+            )
+            return False
+        return True
 
     def archive_experiments(
         self,
