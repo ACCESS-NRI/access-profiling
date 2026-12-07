@@ -264,10 +264,11 @@ def _edit_conf(text: str, layers: list[dict], file: str) -> str:
 
     A layer gives the settings of each section, `{section: {setting: value}}`, with the settings of no section under
     `""`. A value is a string, written as given: a Jinja2 string carries its quotes. A setting the section lacks is
-    added at its end. A setting the file ignores is enabled where it stands, and so is given its value there, as is a
-    setting with nothing after its `=`. A setting written more than once, as under several headers of its section, is
-    set where it is written last, which is where Rose reads it, and its other lines are deleted. The rest of the file
-    is kept as it is, comments included.
+    added at its end, where the file writes the header of the section in use once: `RoseConfig` adds none to a
+    section written under several. A setting the file ignores is enabled where it stands, and so is given its value
+    there, as is a setting with nothing after its `=`. A setting written more than once, as under several headers of
+    its section, is set where it is written last, which is where Rose reads it, and its other lines are deleted. The
+    rest of the file is kept as it is, comments included.
 
     Args:
         text (str): The file.
@@ -279,8 +280,9 @@ def _edit_conf(text: str, layers: list[dict], file: str) -> str:
 
     Raises:
         ValueError: If a layer is not of that shape, if the file has no section a layer names, or ignores it where it
-            writes its header last, if a setting is named with its ignore marks, or if a value is not one line of
-            text with nothing to trim.
+            writes its header last, if a setting is named with its ignore marks, if a setting the section lacks is
+            added to a section the file writes under several headers in use, or if a value is not one line of text
+            with nothing to trim.
     """
     conf = RoseConfParser().parse(text)
     for layer in layers:
@@ -297,7 +299,23 @@ def _edit_conf(text: str, layers: list[dict], file: str) -> str:
                     "file has, without the brackets, such as 'jinja2:suite.rc'."
                 )
             where = f"[{section}] of {file}" if section else file
+            # A header in use is the name in brackets at the start of a line, since a setting cannot start with '['
+            # and the lines that continue a value are indented.
+            headers = len(re.findall(rf"^\[{re.escape(section)}\]", text, re.MULTILINE)) if section else 0
+            written = {
+                key.lstrip("!")
+                for name, block in conf.items()
+                if isinstance(block, dict) and name.lstrip("!") == section
+                for key in block
+            }
             for key, value in settings.items():
+                if headers > 1 and isinstance(key, str) and not key.startswith("!") and key not in written:
+                    raise ValueError(
+                        f"Cannot add {key} to {where}, which writes the section under {headers} headers: a setting the "
+                        "section does not have is added only to a section written under one. Write the setting in the "
+                        "control under one of its headers, with any value, and it is set where it stands, or write "
+                        "the section under one header."
+                    )
                 _set_setting(target, key, value, where)
     return str(conf)
 
@@ -637,9 +655,10 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
 
         - a Rose configuration, whose name ends in `.conf`, takes the settings of each section, `{section: {setting:
           value}}`, with those of no section under `""`. A value is a string, written as the file is to state it,
-          so a Jinja2 string carries its quotes. A setting the section lacks is added, and one the file ignores is
-          enabled. A section the file lacks is refused, and so is a change that the optional configurations named
-          by the file's `opts=` would undo, as `_refuse_undone` says, since Rose applies them over the file.
+          so a Jinja2 string carries its quotes. A setting the section lacks is added, but for a section the file
+          writes under several headers in use, and one the file ignores is enabled. A section the file lacks is
+          refused, and so is a change that the optional configurations named by the file's `opts=` would undo, as
+          `_refuse_undone` says, since Rose applies them over the file.
         - any other file takes texts to replace, `{old text: new text}`. Every occurrence is replaced, and a text
           that does not occur is refused.
 
@@ -661,9 +680,10 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
                 the suite, name one file in two ways or give a file anything but a mapping, if a plan states a
                 walltime and the application no `walltime_variable` or the plan's changes set it, or if a change
                 cannot be made: a file it names is not a file of the suite,
-                or is reached through a symbolic link to a directory, a section it names is not in the file, a value
-                is not one line of text, a text to replace does not occur, or the optional configurations named by
-                the `opts=` of the file would undo it, or one of them cannot be read, as `_refuse_undone` says.
+                or is reached through a symbolic link to a directory, a section it names is not in the file, a
+                setting it adds is to a section written under several headers in use, a value is not one line of
+                text, a text to replace does not occur, or the optional configurations named by the `opts=` of the
+                file would undo it, or one of them cannot be read, as `_refuse_undone` says.
             FileNotFoundError: If the optional configuration of a key that the `opts=` of a Rose configuration names,
                 not in brackets, does not exist, which Rose refuses too.
             OSError: If a copy cannot be made, as where its directory exists already.

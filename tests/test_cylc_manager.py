@@ -1009,6 +1009,20 @@ class TestGeneratingSuites:
         conf = manager.experiments["exp-0001"].path / "rose-suite.conf"
         assert read_section(conf, "jinja2:suite.rc") == {"PROCX": "6", "IOS": "16", "PROCY": "4"}
 
+    def test_a_setting_is_added_to_a_section_written_under_one_header_in_use(self, tmp_path, home):
+        """The header the file ignores does not count: the setting goes at the end of the section, under the other."""
+        manager = generating_manager(tmp_path)
+        (manager.work_dir / "config/rose-suite.conf").write_text(
+            "[!jinja2:suite.rc]\nPROCX=6\n[env]\nZ=1\n[jinja2:suite.rc]\nPROCY=4\n"
+        )
+
+        manager.generate(
+            manager.plan_experiments([ConfigurationChoice({"rose-suite.conf": {"jinja2:suite.rc": {"IOS": "16"}}})])
+        )
+
+        conf = manager.experiments["exp-0001"].path / "rose-suite.conf"
+        assert conf.read_text().endswith("[jinja2:suite.rc]\nPROCY=4\nIOS=16\n")
+
     def test_a_control_on_disk_is_copied_from_where_it_is(self, tmp_path, home):
         control = write_control(tmp_path / "roses" / "u-by395")
         manager = CylcRoseManager(
@@ -1231,6 +1245,23 @@ class TestRefusedBeforeANumberIsTaken:
         with pytest.raises(ValueError, match="replace 'walltime = 7200', which does not occur"):
             manager.control_options = {"site/gadi.rc": {"walltime = 7200": "x"}}
             manager.generate(manager.plan_experiments([ConfigurationChoice({})]))
+
+        self.assert_nothing_was_written(manager)
+
+    def test_a_setting_added_to_a_section_written_under_several_headers(self, tmp_path, home):
+        """`RoseConfig` adds a setting to none, so the refusal says why, and how to set it all the same."""
+        manager = generating_manager(tmp_path)
+        (manager.work_dir / "config/rose-suite.conf").write_text(
+            "[jinja2:suite.rc]\nPROCX=6\n[env]\nZ=1\n[jinja2:suite.rc]\nPROCY=4\n"
+        )
+        changes = {"rose-suite.conf": {"jinja2:suite.rc": {"IOS": "16"}}}
+
+        with pytest.raises(
+            ValueError,
+            match=r"Cannot add IOS to \[jinja2:suite.rc\] of rose-suite.conf, which writes the section under 2 "
+            r"headers: .* Write the setting in the control under one of its headers",
+        ):
+            manager.generate(manager.plan_experiments([ConfigurationChoice(changes)]))
 
         self.assert_nothing_was_written(manager)
 
