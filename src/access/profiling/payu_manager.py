@@ -987,15 +987,16 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
     def _requested_ncpus(payu_config: dict) -> int:
         """Returns the number of CPUs Payu requests from the scheduler for a given configuration.
 
-        This mirrors what Payu itself does in payu.subcommands.run_cmd before submitting: it works out the cores
-        the model needs, then rounds the request up to fill whole compute nodes, warning about the ones that go
-        unused. Reproducing the rule rather than reading the summed submodel counts is what makes the answer
-        agree with the job that was actually submitted.
+        This mirrors what Payu itself does in payu.subcommands.run_cmd before submitting. It works out the cores
+        the model needs. Where they fit in one node, it requests exactly those cores. Where they do not, it
+        requests whole nodes: the first node and every node beyond it, warning about the cores that go unused.
+        For example, 60 cores on nodes of 104 are a request of 60, and 120 cores a request of 208. Reproducing the
+        rule rather than reading the summed submodel counts is what makes the answer agree with the job that was
+        actually submitted.
 
-        Two details are Payu's rather than this package's, and are kept deliberately. A job fitting within a
-        single node is not rounded up at all, so small runs report exactly what they asked for. And ncpureq
-        replaces the count the model asks for, but is still rounded up like any other: it overrides the request,
-        not the node arithmetic.
+        ncpureq replaces the count the model asks for, but is still rounded up like any other: it overrides the
+        request, not the node arithmetic. Where `npernode` puts fewer cores than a node holds on each node, the
+        nodes are counted at that many cores each, and each is still requested whole.
 
         The answer hinges on the size of a compute node, which `platform.nodesize` states. A configuration that
         leaves it out is submitted by Payu on the nodes of its queue, `normal` by default, whose size Payu reads
@@ -1025,7 +1026,7 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
             node_size = _PAYU_QUEUE_NODE_SIZES[queue]
 
         if "ncpureq" in payu_config:
-            # A hard override of the count the model asks for; Payu still rounds it up to whole nodes.
+            # A hard override of the count the model asks for; Payu still rounds it up to whole nodes past one.
             n_cpus = payu_config["ncpureq"]
         elif "submodels" in payu_config and "ncpus" not in payu_config:
             n_cpus = sum(submodel.get("ncpus", 0) for submodel in payu_config["submodels"])

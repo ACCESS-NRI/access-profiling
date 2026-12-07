@@ -1015,7 +1015,10 @@ class ProfilingManager(ABC, Generic[AppT]):
         Args:
             num_nodes_list (list[float]): Numbers of nodes to plan experiments for. Fractional values are
                 allowed where they make a whole number of cores, such as `60 / 104` for 60 cores of a 104-core
-                node: the number of cores the layouts are searched for is the product with cores_per_node.
+                node: the number of cores the layouts are searched for is the product with cores_per_node. A
+                fraction is meant for a job within one node, which can be charged for exactly its cores. An
+                engine may request whole nodes for a larger job, as Payu does on Gadi. The layouts of 1.5 nodes
+                then use the cores of 1.5 nodes, but their jobs are charged for two.
             cores_per_node (int): Number of cores available on each node. Must be a positive integer.
             walltime (float | Callable[[float], float]): Walltime in hours to request for each experiment,
                 either as a fixed value or as a function of the number of nodes.

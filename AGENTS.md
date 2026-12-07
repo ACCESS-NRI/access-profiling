@@ -431,12 +431,14 @@ guide with the change.
 
 ### Core counts
 
-- **`ncpus` is the number of cores the job was charged for, in whole nodes**, not the number the layout puts to
-  work (`ProfilingManager.parse_ncpus`). Selection and the scaling plots group experiments by it.
+- **`ncpus` is the number of cores the job was charged for**, not the number the layout puts to work
+  (`ProfilingManager.parse_ncpus`): exactly its cores for a job within one node, whole nodes for a larger one.
+  Selection and the scaling plots group experiments by it.
 - **The Payu models ask for the whole budget, idle cores included**: the submodel models write `ncpureq`
   (`SubmodelsConfiguration.config_changes`), OM3 `ncpus`. Layouts of one size are therefore jobs of one size.
 - `PayuManager` reads the request PBS recorded in Payu's job files, and otherwise works it out from `config.yaml` the
-  way Payu does under PBS, with Payu's defaults copied into `_PAYU_DEFAULT_QUEUE` and `_PAYU_DEFAULT_NCPUS` because
+  way Payu does under PBS: the cores the model needs where they fit in one node, and otherwise whole nodes, the first
+  and every one beyond it. Payu's defaults are copied into `_PAYU_DEFAULT_QUEUE` and `_PAYU_DEFAULT_NCPUS` because
   Payu exposes them nowhere. Without `platform.nodesize`, Payu takes the node size of the queue from `pbsnodes`, so
   `_PAYU_QUEUE_NODE_SIZES` copies the cores of the nodes of each queue of Payu's `PBS.QUEUE_MAPS` on Gadi, and a
   queue missing from it is refused. They have to follow Payu if it changes them. Payu's rule under Slurm, 64-core

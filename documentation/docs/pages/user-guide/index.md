@@ -82,8 +82,9 @@ shows.
 
 When the results are plotted, there are two numbers of cores to keep in mind. The first is the number of cores the
 job occupied. This is what the scheduler charged for, and it can be larger than the number of cores the layout
-uses. Payu, for example, requests whole nodes of NCI's Gadi, so a layout of 508 cores on its 104-core nodes
-occupies 520. The second is the number of cores each component was given, which is its own share of those. The
+uses. Payu, for example, requests exactly the cores of a job that fits in one node of NCI's Gadi, and whole nodes
+for a larger job. A layout of 60 cores on its 104-core nodes therefore occupies 60, but a layout of 508 occupies
+520. The second is the number of cores each component was given, which is its own share of those. The
 scaling plot uses the first number, and the component scaling plot uses the second.
 
 ## Experiments and their statuses
