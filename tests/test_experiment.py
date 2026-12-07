@@ -86,6 +86,18 @@ def test_profiling_log_duplicate_regions():
     assert mock_parser.parse.return_value["region"] == ["Region 1", "Region 1", "Region 2", "Region 1"]
 
 
+def test_profiling_log_duplicate_regions_pass_over_a_name_the_log_has():
+    """A suffix that would give a region the name of another one, in the log or given earlier, is passed over."""
+
+    mock_parser = mock.Mock(spec=ProfilingParser)
+    mock_parser.metrics = [tavg]
+    mock_parser.parse.return_value = {"region": ["A", "A", "A_2", "A", "A_3"], tavg: [1.0, 2.0, 3.0, 4.0, 5.0]}
+
+    dataset = ProfilingLog(filepath=mock.MagicMock(), parser=mock_parser).parse()
+
+    assert list(dataset["region"].values) == ["A", "A_4", "A_2", "A_5", "A_3"]
+
+
 def test_profiling_log_hierarchical():
     """Test ProfilingLog.parse() with hierarchical (nested dict) parser output."""
     mock_parser = mock.Mock(spec=ProfilingParser)
