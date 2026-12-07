@@ -1364,7 +1364,8 @@ class TestBarChartNamedByACoordinate:
         with pytest.raises(
             ValueError,
             match="the experiments \\['exp-0001', 'exp-0003'\\] would all be 'component cores 120'; "
-            "\\['exp-0002', 'exp-0004'\\] would all be 'component cores 60'",
+            "\\['exp-0002', 'exp-0004'\\] would all be 'component cores 60'. "
+            "Select experiments that differ in 'component cores'\\.",
         ):
             block_study.plot_bar_chart(BLOCK_STUDY_GROUP, metric=tavg, label=component_cores("component"))
 
@@ -1425,6 +1426,51 @@ class TestBarChartNamedByARelabelMap:
         with pytest.raises(ValueError, match="the experiments \\['exp-0001', 'exp-0002'\\] would all be '1'"):
             block_study.plot_bar_chart(
                 BLOCK_STUDY_GROUP, metric=tavg, experiment_relabel_map={"exp-0001": 1, "exp-0002": "1"}
+            )
+
+
+class TestBarChartNamesTheLegendShows:
+    """A bar's name that starts with '_' is refused, since matplotlib leaves it out of the legend."""
+
+    def test_an_experiment_named_so(self):
+        """An added experiment may be named '_control', but its bars would have no entry in the legend."""
+        study = ParsedStudy([Path("_control"), Path("exp-0001")], datasets=[make_component_dataset([1.0, 2.0])] * 2)
+
+        with pytest.raises(
+            ValueError,
+            match="leaves out of the legend a name that starts with '_', and the bars of the experiments "
+            "\\['_control'\\] would be '_control'. Give each of them a name in experiment_relabel_map that does "
+            "not start with '_'\\.",
+        ):
+            study.plot_bar_chart(BLOCK_STUDY_GROUP, metric=tavg)
+
+    def test_a_name_the_relabel_map_gives(self, block_study):
+        with pytest.raises(
+            ValueError,
+            match="the bars of the experiments \\['exp-0002'\\] would be '_x'; \\['exp-0004'\\] would be '_y'",
+        ):
+            block_study.plot_bar_chart(
+                BLOCK_STUDY_GROUP, metric=tavg, experiment_relabel_map={"exp-0002": "_x", "exp-0004": "_y"}
+            )
+
+    def test_a_coordinate_named_so(self, block_study):
+        """Its bars are named '<name> <value>', which start with '_' too."""
+        hidden = ExperimentCoordinate("_cores", lambda layout: layout.n_cores)
+
+        with pytest.raises(
+            ValueError,
+            match="the bars of the experiments \\['exp-0001'\\] would be '_cores 180'; \\['exp-0002'\\] would be "
+            "'_cores 90'. Name them by a coordinate whose name does not start with '_', or by "
+            "experiment_relabel_map\\.",
+        ):
+            block_study.select_experiments("blocks", 4).plot_bar_chart(BLOCK_STUDY_GROUP, metric=tavg, label=hidden)
+
+    def test_one_name_given_twice(self, block_study):
+        """Both are said at once, so that fixing one does not lead to the other."""
+
+        with pytest.raises(ValueError, match="would all be '_x'. .* would be '_x'"):
+            block_study.plot_bar_chart(
+                BLOCK_STUDY_GROUP, metric=tavg, experiment_relabel_map={"exp-0001": "_x", "exp-0002": "_x"}
             )
 
 
