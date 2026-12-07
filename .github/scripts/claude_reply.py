@@ -182,7 +182,10 @@ def answer(message: anthropic.types.beta.BetaMessage) -> str:
 def post(repo: str, event_name: str, event: dict[str, Any], number: int, body: str) -> None:
     """Posts the reply: in the thread of a review comment, and as a comment on the issue or pull request otherwise."""
     if event_name == "pull_request_review_comment":
-        github(f"repos/{repo}/pulls/{number}/comments/{event['comment']['id']}/replies", body={"body": body})
+        # GitHub takes replies only to the first comment of a thread, not to a reply in it.
+        comment = event["comment"]
+        thread_id = comment.get("in_reply_to_id") or comment["id"]
+        github(f"repos/{repo}/pulls/{number}/comments/{thread_id}/replies", body={"body": body})
     else:
         github(f"repos/{repo}/issues/{number}/comments", body={"body": body})
 
