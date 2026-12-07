@@ -745,7 +745,7 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         Raises:
             FileNotFoundError: If neither configuration file exists.
             ValueError: If the file that was found has no `[jinja2:suite.rc]` section, or if a variable the
-                configuration names is not set in it.
+                configuration names, but for that of an I/O server, is not set in it.
         """
         layout_cpus = self._layout_ncpus(path, run_path)
         if run_path is None:
@@ -793,7 +793,7 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         Raises:
             FileNotFoundError: If neither configuration file exists.
             ValueError: If the file that was found has no `[jinja2:suite.rc]` section, or if a variable the
-                configuration names is not set in it.
+                configuration names, but for that of an I/O server, is not set in it.
         """
         return self.application.occupied_cpus(self._suite_conf(path, run_path))
 
