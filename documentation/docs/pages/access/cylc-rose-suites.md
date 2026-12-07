@@ -373,8 +373,9 @@ The manager then checks how each suite is going by reading the database in its r
 one of its tasks fails and Cylc does not run it again. Some suites retry a task that failed, as those of ACCESS-AM3
 retry the UM once: the suite is RUNNING until the retry ends. A suite is DONE only once each of its tasks has
 succeeded or expired, which is what Cylc does with a task that is too late to run. This means that a suite between
-two tasks, or one stopped before its last task, is RUNNING. Its database still lists the tasks that are to run, as
-`waiting`, `queued` or `held`. You can also run a suite by hand, with `rose suite-run` in its directory, and the
+two tasks, or one stopped before its last task, is RUNNING. Its task pool, in the suite database, still holds the
+tasks that are to run, as `waiting`, `queued` or `held`. A task that Cylc removed from the pool, as a suicide trigger
+does, keeps no suite running. You can also run a suite by hand, with `rose suite-run` in its directory, and the
 manager follows it in the same way.
 
 ## Running failed suites again
