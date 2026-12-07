@@ -97,6 +97,15 @@ def test_read_text_file(tmp_path):
         _read_text_file(tmp_path / "nonexistent.log")
 
 
+def test_read_text_file_with_a_byte_that_is_not_utf8(tmp_path):
+    """One byte of another encoding, such as a name written in Latin-1, does not make the whole log unreadable: it
+    is read as the replacement character."""
+    log = tmp_path / "fms.log"
+    log.write_bytes(b" NOTE from PE 0: caf\xe9\nTotal runtime\n")
+
+    assert _read_text_file(log) == " NOTE from PE 0: caf\ufffd\nTotal runtime\n"
+
+
 @pytest.fixture(scope="module")
 def per_pe_dataset():
     """Dataset with a 'pe' dimension for testing aggregate_pe_data, with units as ProfilingLog.parse gives it.

@@ -334,6 +334,11 @@ def _test_file(file_path: str | Path | os.PathLike) -> Path:
 def _read_text_file(file_path: str | Path | os.PathLike) -> str:
     """Checks whether file_path is a valid path to a text file and tries to read it.
 
+    The file is read as UTF-8, whatever the locale. A log that is not all UTF-8, such as one holding a name written in
+    Latin-1, is still read, its bytes that are not UTF-8 being read as U+FFFD, the replacement character, so that one
+    such byte does not stop the rest of it being read. A file that is not UTF-8 and holds a NUL byte, as binary files
+    do, is refused.
+
     Args:
         file_path (str | Path | os.PathLike): the path to check/read
 
@@ -348,7 +353,10 @@ def _read_text_file(file_path: str | Path | os.PathLike) -> str:
 
     path = _test_file(file_path)
 
+    data = path.read_bytes()
     try:
-        return path.read_text()
+        return data.decode("utf-8")
     except UnicodeDecodeError as e:
-        raise ValueError(f"{file_path} is not a text file.") from e
+        if b"\0" in data:
+            raise ValueError(f"{file_path} is not a text file.") from e
+        return data.decode("utf-8", errors="replace")
