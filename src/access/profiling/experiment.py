@@ -501,19 +501,27 @@ def _excluded(file: Path, name: Path, exclude_dirs: list[str], exclude_files: li
     return any(name.match(pattern) for pattern in exclude_files)
 
 
-def experiment_directory_walker(path: Path, arcname: Path, root: Path, follow_symlinks: bool = False):
+def experiment_directory_walker(
+    path: Path, arcname: Path, root: Path, follow_symlinks: bool = False, followed: tuple[Path, ...] = ()
+):
     """Walks through the experiment directory, yielding files and corresponding names in the archive.
 
-    Symlinks are treated in a special manner.
+    Only what the data filter that ProfilingExperiment directory extracts archives with accepts is yielded: regular
+    files, and symlinks inside the experiment. What the walk leaves out is logged at INFO. Symlinks are treated
+    in a special manner.
 
     - if the target is inside the experiment directory, the symlink itself is always returned, whether the target
       is a file or a directory, so that what it points to is archived once, where it is
     - if follow_symlinks is True and the target is a directory, then all the contents of the target directory are
-      recursively iterated
-    - if follow_symlinks is True and the target is a file, then the target file name is returned, not the symlink
-    - if follow_symlinks is False and the target is outside the experiment directory, then the symlink is left out,
-      and logged at INFO: kept as a link, it could not be extracted, since the data filter ProfilingExperiment
-      directory extracts archives with refuses links that point outside the archive
+      recursively iterated, unless it holds the symlink, or one followed on the way to it, which would be followed
+      for ever: the symlink is then left out
+    - if follow_symlinks is True and the target is a file, then the target file name is returned, not the symlink.
+      A target that does not exist, or that is not a regular file, is left out
+    - if follow_symlinks is False and the target is outside the experiment directory, then the symlink is left out:
+      kept as a link, it could not be extracted, since the data filter refuses links that point outside the archive
+
+    A directory is walked through rather than returned, and anything else, such as a named pipe, is left out, since
+    the data filter refuses to extract it.
 
     Args:
         path (Path): Path to walk through.
@@ -521,6 +529,8 @@ def experiment_directory_walker(path: Path, arcname: Path, root: Path, follow_sy
         root (Path): The directory being archived, which the walk started from. A symlink whose target is inside it
             counts as being inside the experiment directory.
         follow_symlinks (bool): Whether to follow symlinks. Defaults to False.
+        followed (tuple[Path, ...]): The directories holding the symlinks followed on the way to path. Empty by
+            default, as the walk starts.
 
     Yields:
         Tuple[Path, Path]: A tuple containing the file path and its archive name.
@@ -536,25 +546,55 @@ def experiment_directory_walker(path: Path, arcname: Path, root: Path, follow_sy
                 "symlinks are not followed."
             )
         else:
-            target = path.resolve()
-            if target.is_dir():
-                # Recursively add target contents
-                for child in target.iterdir():
-                    yield from experiment_directory_walker(
-                        child, Path(arcname) / child.name, root, follow_symlinks=follow_symlinks
-                    )
-            else:
-                # Target is outside the experiment directory, add the target file instead
-                yield target, arcname
+            yield from _follow(path, arcname, root, followed)
 
     elif path.is_dir():
         # Recursively add directory contents
         for child in path.iterdir():
             yield from experiment_directory_walker(
-                child, Path(arcname) / child.name, root, follow_symlinks=follow_symlinks
+                child, Path(arcname) / child.name, root, follow_symlinks=follow_symlinks, followed=followed
             )
-    else:
+    elif path.is_file():
         yield path, arcname
+    else:
+        logger.info(
+            f"Leaving {path} out of the archive: it is not a regular file, which the archive could not extract."
+        )
+
+
+def _follow(link: Path, arcname: Path, root: Path, followed: tuple[Path, ...]):
+    """Walks through what a symlink outside the experiment points to, as `experiment_directory_walker` sets out.
+
+    Args:
+        link (Path): The symlink, whose target is outside the experiment directory.
+        arcname (Path): Archive name of the symlink, which its target is archived under.
+        root (Path): The directory being archived.
+        followed (tuple[Path, ...]): The directories holding the symlinks followed on the way to the link.
+
+    Yields:
+        Tuple[Path, Path]: A tuple containing the file path and its archive name.
+    """
+    target = link.resolve()
+    if target.is_dir():
+        # The walk goes through real directories, so the link is followed for ever where its target holds the
+        # directory the link is in, or that of a link followed on the way to it.
+        if any(directory.is_relative_to(target) for directory in (*followed, link.parent)):
+            logger.info(
+                f"Leaving {link} out of the archive: it links to {target}, which holds it, or a symlink followed on "
+                "the way to it, so following it would never end."
+            )
+            return
+        # Recursively add target contents
+        for child in target.iterdir():
+            yield from experiment_directory_walker(
+                child, Path(arcname) / child.name, root, follow_symlinks=True, followed=(*followed, link.parent)
+            )
+    elif target.is_file():
+        # Target is outside the experiment directory, add the target file instead
+        yield target, arcname
+    else:
+        reason = "is not a regular file, which the archive could not extract" if target.exists() else "does not exist"
+        logger.info(f"Leaving {link} out of the archive: it links to {target}, which {reason}.")
 
 
 def read_versioned(text: str | bytes, source: Path, what: str, version: int, keys: Iterable[str]) -> dict:
@@ -876,8 +916,11 @@ class ProfilingExperiment:
         Symlinks to files and directories inside the experiment directory will be included as symlinks, pointing
         to their targets relative to where they are in the archive, so that they still point at them once the archive
         is extracted. Symlinks to files and directories outside the experiment directory will be followed if
-        follow_symlinks is True, otherwise they will be included as symlinks. path contents are stored under
-        experiment/ in the archive. If run_path is set, its contents are stored under runs/ in the archive.
+        follow_symlinks is True, otherwise they are left out. Only what the archive can be extracted with is kept:
+        a symlink to nothing, a symlink that would be followed for ever and anything that is not a regular file, such
+        as a named pipe, are left out too, each logged at INFO (`experiment_directory_walker`). path contents are
+        stored under experiment/ in the archive, which holds that directory even where every file in it is left out.
+        If run_path is set, its contents are stored under runs/ in the archive.
 
         Args:
             archive_path (Path): Path to the archive destination. This should include the file name, but without
@@ -923,6 +966,8 @@ class ProfilingExperiment:
                     # A directory reached through a symlink, as a Cylc run directory often is, is archived as what it
                     # points to, rather than as the one link.
                     root = path.resolve()
+                    # The directory itself, so that it is extracted even where every file in it is left out.
+                    tar.add(root, arcname=prefix, recursive=False)
                     for file, arcname in experiment_directory_walker(
                         root, prefix, root, follow_symlinks=follow_symlinks
                     ):

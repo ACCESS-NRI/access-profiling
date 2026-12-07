@@ -1479,8 +1479,18 @@ class ProfilingManager(ABC, Generic[AppT]):
                 `skipped: already archived`.
 
         Raises:
-            ValueError: If an experiment has a status that is neither archived nor skipped.
+            ValueError: If the archive directory is the working directory, or if an experiment has a status that is
+                neither archived nor skipped.
         """
+        # The study file is copied beside the archives, which it cannot be where they are its own directory. Refused
+        # before anything is archived, rather than once every experiment is.
+        if self.archive_dir.resolve() == self.work_dir.resolve():
+            raise ValueError(
+                f"The archive directory '{self.archive_dir}' is the working directory '{self.work_dir}'. Archiving "
+                "copies the study file of the working directory into the archive directory, so that the study is "
+                "still there once the working directory is gone, and the two must be different directories. Create "
+                "the manager with an archive directory of its own."
+            )
         # Only DONE experiments are archived, so a run that finished since the last look should be counted
         # among them rather than skipped as still running.
         self.update_statuses()

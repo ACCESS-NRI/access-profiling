@@ -640,6 +640,21 @@ def test_archive_experiments_says_what_became_of_every_experiment(tmp_path):
     assert list(empty.archive_experiments().columns) == ["outcome", "status", "ncpus", "layout"]
 
 
+def test_an_archive_directory_that_is_the_working_directory_is_refused_before_anything_is_archived(tmp_path):
+    """The study file is copied into the archive directory, which cannot be done onto itself, so archiving would
+    otherwise stop with every experiment archived and a shutil.SameFileError. A link to it is the same directory."""
+    manager = added(tmp_path)
+    (tmp_path / "link").symlink_to(manager.work_dir)
+    manager = MockProfilingManager([], work_dir=manager.work_dir, archive_dir=tmp_path / "link")
+    manager._mock_ncpus = {"release": 4}
+
+    with pytest.raises(ValueError, match="The archive directory .* is the working directory .* must be different"):
+        manager.archive_experiments()
+
+    assert manager.experiments["release"].status == ProfilingExperimentStatus.DONE
+    assert not list(manager.work_dir.glob("*.tar.gz"))
+
+
 @pytest.mark.parametrize("call", ["run", "archive"])
 def test_a_status_neither_submitted_nor_skipped_is_refused(tmp_path, call):
     """Every member of the enum is accounted for, so this guards one added later without deciding what becomes of it.
