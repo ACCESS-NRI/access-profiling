@@ -151,7 +151,7 @@ name of a directory, so it cannot contain a `/`. It can be anything else except 
 which is how the manager names the experiments it creates. The
 `labels` are optional. They must be JSON values, such as strings, numbers and lists, since they are kept in the
 record. The manager writes a record for the experiment, in `<work_dir>/<name>`, so you only add it once. Adding
-an experiment under a name that the study already has raises a `ValueError`. It also
+an experiment under a name that the study already has raises a `ValueError`. The manager also
 writes into the history of the study which versions the runs of the experiment used, as Payu recorded them. You can
 find what these are in [Experiments with Payu](../access/payu.md#experiments-added-from-existing-runs). On a
 working directory that you cannot write to, such as a colleague's, the manager adds the experiment in this session
@@ -254,6 +254,15 @@ and deletes nothing. A manager created later would otherwise find the experiment
 archived experiment, remove its archive, `<experiment>.tar.gz`, from the archive directory by hand. Then create the
 manager again. If the experiment is still in the working directory, the manager finds it there, and you can delete
 it with `delete_experiments`.
+
+You can also free the space that an archived experiment takes in the working directory, and keep its archive. The
+manager reads an archived experiment from its archive, so it needs none of the other files. Delete them by hand. With
+Payu, first run `payu sweep --hard` in the directory of the experiment, `<work_dir>/<experiment>/<directory>`, as
+described in [Experiments with Payu](../access/payu.md#deleting-experiments). This removes what Payu keeps for the
+experiment in its laboratory. Then delete `<work_dir>/<experiment>`. For a Rose suite, delete
+`<work_dir>/<experiment>` and the run directory of the suite, usually `~/cylc-run/<suite name>`. Where the run
+directory is a link, delete the directory that it leads to as well. The manager still holds the experiment as
+ARCHIVED, and a manager created later finds it again from its archive.
 
 See [Experiments with Payu](../access/payu.md#deleting-experiments) for what exactly is deleted with Payu, and
 [Cylc Rose suites](../access/cylc-rose-suites.md#deleting-experiments) for a Rose suite.
