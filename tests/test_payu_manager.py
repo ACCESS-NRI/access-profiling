@@ -231,8 +231,23 @@ class TestRequestedNcpus:
         assert PayuManager._requested_ncpus(config) == 416
 
     def test_the_node_size_defaults_to_payus_own(self):
-        # Nothing declares a node size, so 48 applies and 100 cores become three nodes' worth.
+        # Nothing declares a node size or a queue, so Payu's queue, normal, has nodes of 48 cores, and 100 cores
+        # become three nodes' worth.
         assert PayuManager._requested_ncpus({"ncpus": 100}) == 144
+
+    def test_the_node_size_is_that_of_the_queue(self):
+        # Payu reads the node size of the queue from PBS: 208 cores are two whole nodes of normalsr, and 56 two of
+        # normalbw, so neither is rounded up as nodes of 48 cores would round them.
+        assert PayuManager._requested_ncpus({"queue": "normalsr", "ncpus": 208}) == 208
+        assert PayuManager._requested_ncpus({"queue": "normalbw", "ncpus": 56}) == 56
+        assert PayuManager._requested_ncpus({"queue": "expresssr", "ncpureq": 300}) == 312
+
+    def test_a_queue_of_unknown_node_size_is_refused(self):
+        with pytest.raises(ValueError, match="The size of a node of the queue 'hugemem' is not known"):
+            PayuManager._requested_ncpus({"queue": "hugemem", "ncpus": 100})
+
+    def test_a_stated_node_size_needs_no_known_queue(self):
+        assert PayuManager._requested_ncpus({"queue": "hugemem", "ncpus": 100, "platform": {"nodesize": 48}}) == 144
 
 
 class TestWalltimeString:

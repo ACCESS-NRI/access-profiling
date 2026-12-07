@@ -436,8 +436,10 @@ guide with the change.
 - **The Payu models ask for the whole budget, idle cores included**: the submodel models write `ncpureq`
   (`SubmodelsConfiguration.config_changes`), OM3 `ncpus`. Layouts of one size are therefore jobs of one size.
 - `PayuManager` reads the request PBS recorded in Payu's job files, and otherwise works it out from `config.yaml` the
-  way Payu does, with Payu's defaults copied into `_PAYU_DEFAULT_NODE_SIZE` and `_PAYU_DEFAULT_NCPUS` because Payu
-  exposes them nowhere. They have to follow Payu if it changes them.
+  way Payu does, with Payu's defaults copied into `_PAYU_DEFAULT_QUEUE` and `_PAYU_DEFAULT_NCPUS` because Payu
+  exposes them nowhere. Without `platform.nodesize`, Payu takes the node size of the queue from `pbsnodes`, so
+  `_PAYU_QUEUE_NODE_SIZES` copies the cores of the nodes of each queue of Payu's `PBS.QUEUE_MAPS` on Gadi, and a
+  queue missing from it is refused. They have to follow Payu if it changes them.
 - `CylcRoseManager` reads the `#PBS -l ncpus=` requests in the job scripts Cylc submitted, and takes the smallest
   that covers the layout; when no job asked for that many, it reports the layout's own count. Its layout is read from
   the same file (`_suite_conf`, through `_parse_layout`): the run's `log/rose-suite-run.conf`, else the suite's
