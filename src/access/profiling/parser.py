@@ -235,8 +235,9 @@ def aggregate_pe_data(ds: xr.Dataset) -> xr.Dataset:
     | `argmax` | PE on which the maximum was recorded, as the 'pe' coordinate labels it |
     | `imbalance` | (max - min) / mean; 0 = perfectly balanced, and 0 where the mean is 0 |
 
-    Values in other units than those of their metric are converted to them first, and values without units are
-    taken to be in them. PEs without a value, NaN, are left out of every statistic.
+    Values in other units than those of their metric are converted to them first, whether quantified or dequantified
+    with their units in `attrs["units"]`, and values without units are taken to be in them. PEs without a value, NaN,
+    are left out of every statistic.
 
     Args:
         ds (xr.Dataset): Dataset with a 'pe' dimension, as returned by
@@ -260,9 +261,11 @@ def aggregate_pe_data(ds: xr.Dataset) -> xr.Dataset:
             raise TypeError(f"Variable {metric!r} is not keyed by a ProfilingMetric, so it has no statistics to name.")
         # The statistics are computed on the bare values in the units of the metric, and each is given the units of
         # its own metric afterwards, which is what makes the PEs of the minimum and the maximum dimensionless.
-        da = ds[metric]
+        # Quantifying first reads the units a dequantified variable keeps in attrs["units"]. The quantity itself is
+        # converted, since pint-xarray's conversion wraps pint's DimensionalityError in an exception group.
+        da = ds[metric].pint.quantify()
         if da.pint.units is not None:
-            da = da.pint.to(metric.units)
+            da = da.copy(data=da.data.to(metric.units))
         da = da.pint.dequantify()
         vmin = da.min("pe")
         vmax = da.max("pe")
