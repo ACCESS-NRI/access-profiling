@@ -384,7 +384,8 @@ guide with the change.
   `delete_experiments` refuses an ARCHIVED experiment: the tarball is the user's to delete, and a manager built later
   would find the experiment again from it.
 - **`parse_status` never raises.** When it cannot tell, it logs why at DEBUG and returns `None`, which keeps the
-  status the experiment has.
+  status the experiment has. A Payu job file that is not UTF-8, not JSON or not an object is unreadable
+  (`PayuManager._read_job_file`): `parse_status` returns `None` for it, and `parse_ncpus` reads `config.yaml` instead.
 - **Planning writes nothing; generating registers nothing unless all of it succeeds.** `plan_scaling_experiments` and
   `plan_experiments` return a `StudyPlan` without touching the disk, and need neither a control nor a `lab_dir`. Its
   experiments are unnamed, but for one being regenerated. `generate` numbers them against what the study holds by then,

@@ -952,12 +952,31 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
             logger.debug(f"No Payu job file found under {path / 'archive/payu_jobs'}.")
             return None
 
-        job_file = job_files[max(job_files)]
+        return PayuManager._read_job_file(job_files[max(job_files)])
+
+    @staticmethod
+    def _read_job_file(job_file: Path) -> dict | None:
+        """Returns what one Payu job file records, if it can be read.
+
+        Payu writes each job file as a JSON object. One that cannot be read, is not UTF-8, is not JSON or holds
+        anything but an object is not Payu's record of a run, and says nothing: the reason is logged at DEBUG.
+
+        Args:
+            job_file (Path): Path to a Payu job file.
+
+        Returns:
+            dict | None: The parsed job file, or None if it cannot be read as one.
+        """
         try:
-            return json.loads(job_file.read_text())
-        except (OSError, json.JSONDecodeError) as error:
+            # A decoding error, UnicodeDecodeError or json.JSONDecodeError, is a ValueError.
+            job_info = json.loads(job_file.read_text())
+        except (OSError, ValueError) as error:
             logger.debug(f"Could not read the Payu job file {job_file}: {error}.")
             return None
+        if not isinstance(job_info, dict):
+            logger.debug(f"The Payu job file {job_file} holds {type(job_info).__name__}, not a JSON object.")
+            return None
+        return job_info
 
     def _added_versions(self, experiment: ProfilingExperiment) -> dict:
         """Returns the versions the runs of an added experiment used, as Payu recorded them in its job files.
@@ -982,10 +1001,8 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         """
         runs = []
         for run, job_file in sorted(self._run_job_files(experiment.path).items()):
-            try:
-                job_info = json.loads(job_file.read_text())
-            except (OSError, json.JSONDecodeError) as error:
-                logger.debug(f"Could not read the Payu job file {job_file}: {error}.")
+            job_info = self._read_job_file(job_file)
+            if job_info is None:
                 continue
             runs.append(
                 {

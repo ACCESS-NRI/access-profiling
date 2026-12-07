@@ -324,6 +324,20 @@ class TestParseStatus:
         job_file.write_text("{ this is not json")
         assert manager.parse_status(tmp_path) is None
 
+    @pytest.mark.parametrize("content", [b"[]", b'"queued"', b"\xff\xfe\x00{"], ids=["a list", "a string", "not UTF-8"])
+    def test_a_job_file_that_is_not_a_json_object_says_nothing(self, manager, tmp_path, caplog, content):
+        """parse_status never raises: a job file Payu did not write as an object is not Payu's record of a run."""
+
+        job_file = write_job_file(tmp_path, 0, {"stage": "archive", "payu_run_status": 0})
+        job_file.write_bytes(content)
+        (tmp_path / "config.yaml").write_text("ncpus: 4\n")
+
+        with caplog.at_level(logging.DEBUG, logger="access.profiling.payu_manager"):
+            assert manager.parse_status(tmp_path) is None
+        assert str(job_file) in caplog.text
+        # The core count falls back to the configuration, as it does for a job file that is not JSON.
+        assert manager.parse_ncpus(tmp_path) == 4
+
     def test_payus_lock_and_temporary_files_are_ignored(self, manager, tmp_path):
         """Payu leaves a lock beside each job file, and a timestamped copy when a lock times out."""
 
@@ -572,6 +586,18 @@ class TestAddedVersions:
 
         assert [run["run"] for run in engine["runs"]] == [0]
         assert f"Could not read the Payu job file {unreadable}" in caplog.text
+
+    def test_a_job_file_that_is_not_a_json_object_is_left_out(self, manager, caplog):
+        release = manager.work_dir / "release"
+        write_job_file(release, 0, self.job_info("1f0c3a9"))
+        listed = write_job_file(release, 1, {})
+        listed.write_text("[]")
+
+        with caplog.at_level(logging.DEBUG, logger="access.profiling.payu_manager"):
+            engine = self.engine_of_added(manager)
+
+        assert [run["run"] for run in engine["runs"]] == [0]
+        assert f"The Payu job file {listed} holds list, not a JSON object" in caplog.text
 
 
 class TestRecordedNcpus:
