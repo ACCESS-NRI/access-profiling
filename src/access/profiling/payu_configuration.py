@@ -298,6 +298,12 @@ def read_submodels(directory: Path) -> tuple[ControlSubmodel, ...]:
 def control_name(directory: Path, name: str | None = None) -> str:
     """Returns the name a configuration read from a control takes: the one given, else `config.yaml`'s jobname.
 
+    A jobname that is the name of the control directory is not taken. experiment-generator writes the name of the
+    clone's directory, `config` by default, into the jobname of every `config.yaml` it updates, and generating a study
+    updates every branch of the clone. Read from the clone in a later session, the jobname would name the
+    configuration otherwise than in the session that generated the study, whose manager then refuses it as another
+    application. A control that names its jobname after its directory cannot be told from such a clone.
+
     Args:
         directory (Path): The control directory.
         name (str | None): The name the caller chose, if any.
@@ -306,7 +312,8 @@ def control_name(directory: Path, name: str | None = None) -> str:
         str: The name.
 
     Raises:
-        ValueError: If no name is given and the control states no jobname either.
+        ValueError: If no name is given and the control states no jobname either, or states the name of its
+            directory as its jobname.
     """
     if name is not None:
         return name
@@ -315,6 +322,13 @@ def control_name(directory: Path, name: str | None = None) -> str:
         raise ValueError(
             f"The config.yaml of the control at {directory} states no jobname, so the configuration has to be "
             "given a name."
+        )
+    if str(jobname) == directory.resolve().name:
+        raise ValueError(
+            f"The config.yaml of the control at {directory} states its jobname as {jobname!r}, the name of its "
+            "directory, as experiment-generator leaves it in the clone of a generated study, so it cannot be told "
+            "from the control's own. Give the configuration a name: the one the study was made with, if it has been "
+            "generated."
         )
     return str(jobname)
 
@@ -597,6 +611,33 @@ class SubmodelsConfiguration(PayuConfiguration):
             slots.append(slot)
             changes.update(submodel.component.config_changes(sub_layout))
         return {"config.yaml": {"ncpureq": layout.n_cores, "submodels": [slots]}, **changes}
+
+    def _refuse_other_submodels(self, directory: Path, declared: tuple[ControlSubmodel, ...]) -> None:
+        """Refuses a control that does not declare the submodels this configuration writes, in their order.
+
+        A reader of a control builds the configuration from the types of the submodels it declares, but
+        `config_changes` writes a slot for each submodel of `submodels`, which the experiment generator merges with
+        the control's by position, and `parse_layout` reads a run's cores back by the submodels' names. A control
+        declaring them in another order, or with others among them, would give a component the cores of another
+        submodel. One declaring them under other names, in the same order, would give each component its own cores,
+        but the layout of its runs would not be read back.
+
+        Args:
+            directory (Path): The control directory.
+            declared (tuple[ControlSubmodel, ...]): The submodels it declares, as `read_submodels` returns them.
+
+        Raises:
+            ValueError: If their names and types, in order, are not those of `submodels`.
+        """
+        found = [(submodel.name, submodel.model) for submodel in declared]
+        written = [(submodel.name, submodel.model) for submodel in self.submodels]
+        if found != written:
+            raise ValueError(
+                f"The control at {directory} declares the submodels {found}, as (name, model), but "
+                f"{self.model_name} configuration {self.name!r} writes {written}: the experiment generator merges "
+                "them by position and a run's layout is read back by their names, so a component would be given the "
+                "cores of another submodel, or the layout of a run would not be read back."
+            )
 
     def parse_layout(self, output_dir: Path) -> ComponentLayout | None:
         """Returns the layout an experiment ran, from the Payu submodels its `config.yaml` declares.

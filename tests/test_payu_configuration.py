@@ -349,6 +349,20 @@ class TestReadingAControl:
         assert control_name(tmp_path, "historical") == "historical"
         assert control_name(tmp_path) == "piControl"
 
+    def test_a_jobname_that_is_the_name_of_its_directory_needs_a_name(self, tmp_path):
+        """experiment-generator writes the clone's directory name there once a study is generated, so a later session
+        would read another name than the first, and its manager would refuse the study as another application's."""
+        control = tmp_path / "config"
+        control.mkdir()
+        (control / "config.yaml").write_text(self.CONFIG.replace("jobname: piControl", "jobname: config"))
+
+        with pytest.raises(ValueError, match="states its jobname as 'config', the name of its directory"):
+            control_name(control)
+        (tmp_path / "link").symlink_to(control)
+        with pytest.raises(ValueError, match="states its jobname as 'config', the name of its directory"):
+            control_name(tmp_path / "link")
+        assert control_name(control, "piControl") == "piControl"
+
     def test_a_control_without_a_jobname_needs_a_name(self, tmp_path):
         (tmp_path / "config.yaml").write_text("model: access-om3\n")
 

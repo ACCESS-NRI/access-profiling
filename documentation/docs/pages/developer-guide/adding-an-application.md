@@ -254,8 +254,9 @@ The package ships the configuration classes of the ACCESS models. Each model has
 1. Write the components for the codes that are new to the package, the configuration class, and a preset for each
    released configuration worth shipping. Write a `GitControlSource` for the release that each preset describes.
    Give the class a `from_control`, as the ACCESS models have. It reads a configuration from the files of a
-   control, and finds the submodels by their Payu model types. Give every public constant a docstring, so that it
-   appears in the API reference.
+   control, and finds the submodels by their Payu model types. For a `SubmodelsConfiguration`, call its
+   `_refuse_other_submodels` with the submodels read, so that a control declaring them in another order is refused.
+   Give every public constant a docstring, so that it appears in the API reference.
 2. Export the class and the new components from `src/access/profiling/__init__.py`, and add them to `__all__`. The
    presets and their control sources are not exported: a study imports them from the module of the model.
 3. Write the tests, in `tests/test_<model>.py`, and those of a new component in `tests/test_components.py`. The

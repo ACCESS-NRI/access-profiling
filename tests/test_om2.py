@@ -342,6 +342,18 @@ class TestOM2FromControl:
         with pytest.raises(ValueError, match="has no ice/cice_in.nml"):
             OM2Configuration.from_control(control)
 
+    def test_a_control_declaring_its_submodels_in_another_order_is_refused(self, tmp_path):
+        """The cores are written by position, so the sea ice's would go to the atmosphere, which YATM pins to one."""
+        control = _om2_control(tmp_path, RUNTIME_CICE_IN)
+        lines = (control / "config.yaml").read_text().splitlines()
+        (control / "config.yaml").write_text("\n".join(lines[:3] + lines[9:12] + lines[6:9] + lines[3:6]) + "\n")
+
+        with pytest.raises(
+            ValueError,
+            match=r"declares the submodels \[\('ice', 'cice5'\), \('ocean', 'mom'\), \('atmosphere', 'yatm'\)\]",
+        ):
+            OM2Configuration.from_control(control)
+
     def test_a_control_of_another_model_is_refused(self, tmp_path):
         control = _om2_control(tmp_path, RUNTIME_CICE_IN, types=("um", "mom", "cice5"))
 

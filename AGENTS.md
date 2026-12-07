@@ -479,8 +479,9 @@ guide with the change.
   A section written so holds the settings under every header of its name, in the order of the file.
 - **Presets are module-level values with a docstring on the line after**, which is what puts them in the API
   reference. A model ships a preset per distinct layout, and a control source per configuration, beside the presets
-  rather than on them: at the configuration's latest release tag, or at its `dev-*` branch while it has no release,
-  named `<MODEL>_<CONFIGURATION>_SOURCE`, with the preset it goes with in its docstring.
+  rather than on them: at the configuration's latest release tag, at its `dev-*` branch while it has no release, or at
+  its `archive-*` tag once it is archived and the branch is gone, named `<MODEL>_<CONFIGURATION>_SOURCE`, with the
+  preset it goes with in its docstring.
 - **A model's component tree holds requirements only**, what is true of every layout of it; a study's preferences
   belong in its allocation strategy (the docstring of `SubmodelsConfiguration.parallel_component`). How many cores a
   layout may leave idle is one of them, so no tree limits it (the docstring of `PayuConfiguration._root`).
@@ -522,7 +523,11 @@ guide with the change.
   of the executable's name or the paths of the inputs, so `OM2Configuration.from_control` reads it as a configuration
   stating no grid, read but neither searched for nor written, rather than refusing it: the logs and the layouts of its
   runs need none. Only a namelist stating neither extent reads so: one extent without the other is refused, as are the
-  block extents, and so is a namelist `CICEPartitioning.from_control` would refuse for any other reason.
+  block extents, and so is a namelist `CICEPartitioning.from_control` would refuse for any other reason. The readers
+  of the submodel models also refuse a control whose submodels, by name and type and in order, are not those
+  `config_changes` writes (`_refuse_other_submodels`): the generator merges them by position and `parse_layout` reads
+  them back by name, so a control declaring them otherwise would read as the preset and either give a component the
+  cores of another submodel or have the layout of its runs not read back.
 - **Logging** is `logging.getLogger(__name__)` in each module that logs, with no handlers and no `warnings.warn`: a
   warning to the user is a `logger.warning`. Tests assert on `caplog.text`, so rewording a message can fail one.
   `show_versions` and `__main__.main` are the only functions that print, since printing is all they do.

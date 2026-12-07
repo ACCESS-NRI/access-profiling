@@ -213,14 +213,18 @@ class ESM15Configuration(SubmodelsConfiguration):
         Args:
             directory (Path): The control directory, as `clone_control` returns it or as an
                 `ExistingDirectoryControlSource` names it.
-            name (str | None): The configuration's name. Defaults to the `jobname` of `config.yaml`.
+            name (str | None): The configuration's name. Defaults to the `jobname` of `config.yaml`, unless that
+                is the name of the directory, as experiment-generator leaves it in the clone of a generated
+                study: such a control has to be given a name.
 
         Returns:
             ESM15Configuration: The configuration.
 
         Raises:
             ValueError: If the control is not an ACCESS-ESM1.5 one: no `config.yaml`, a submodel of a type the
-                model does not run, a `cice5` sea ice, which is ACCESS-ESM1.6's, or a sea ice given no cores.
+                model does not run, a `cice5` sea ice, which is ACCESS-ESM1.6's, or a sea ice given no cores. Also if
+                it does not declare the submodels the configuration writes, in their order: those of `atmosphere`
+                (`um`), `ocean` (`mom`) and `ice` (`cice`) it runs, and then `coupler` (`oasis`) where there are two.
         """
         submodels = read_submodels(directory)
         types = {submodel.model for submodel in submodels}
@@ -244,12 +248,14 @@ class ESM15Configuration(SubmodelsConfiguration):
                     "CICE4's executable fixes."
                 )
             sea_ice = ice.ncpus
-        return cls(
+        configuration = cls(
             name=control_name(directory, name),
             atmosphere=ESM15_N96_ATMOSPHERE if "um" in types else None,
             ocean=ESM15_1DEG_OCEAN if "mom" in types else None,
             sea_ice=sea_ice,
         )
+        configuration._refuse_other_submodels(directory, submodels)
+        return configuration
 
 
 ESM15_PREINDUSTRIAL: ESM15Configuration = ESM15Configuration(

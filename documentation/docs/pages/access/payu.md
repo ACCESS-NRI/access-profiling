@@ -157,6 +157,19 @@ files in which its model states the layout. For the models with submodels, these
 namelist. For ACCESS-OM3, they are `nuopc.runconfig`, `ice_in` and `MOM_input`. The configuration is named after
 the `jobname` of `config.yaml`, unless you give it a name. A control of another model is refused.
 
+For the models with submodels, a control whose submodels are not those of the releases, in their order and under
+their names, is refused too. These are `atmosphere`, `ocean` and `ice`, of those the control runs. ACCESS-ESM1.5 and
+ACCESS-ESM1.6 then add `coupler` when there is more than one. experiment-generator merges the submodels of a change
+with those of `config.yaml` by position, so a component would otherwise be given the cores of another submodel. The
+layout of a run is read back by the names of its submodels, so under other names it would not be read back.
+
+The name of the configuration is part of the study, so it has to be the same in every session. This is why a
+`jobname` that is the name of the control directory is refused, and the configuration then needs a name. Once a
+study has generated experiments, experiment-generator has replaced the `jobname` of the clone with the name of the
+clone's directory, `config` by default. Read in a later session, it would give the configuration another name, and
+the manager would refuse the study as made with another application. Give the configuration the name that the study
+was made with, as the example below does.
+
 The files have to be on disk, but the manager that would clone them cannot be created before the configuration.
 This is what [`clone_control`][access.profiling.payu_manager.clone_control] is for. It clones the control first, in
 the same way as generating the study does: into the working directory, under the directory of the control, at its

@@ -354,3 +354,12 @@ class TestESM15FromControl:
 
         with pytest.raises(ValueError, match=r"types \['mom6'\], which ACCESS-ESM1.5 does not run"):
             ESM15Configuration.from_control(control)
+
+    def test_a_control_declaring_its_submodels_in_another_order_is_refused(self, tmp_path):
+        """The cores are written by position, so the ocean's would go to the atmosphere."""
+        control = _esm15_control(tmp_path, [RELEASE_SUBMODELS[1], RELEASE_SUBMODELS[0], *RELEASE_SUBMODELS[2:]])
+
+        with pytest.raises(
+            ValueError, match=r"declares the submodels \[\('ocean', 'mom'\), .* writes \[\('atmosphere', 'um'\)"
+        ):
+            ESM15Configuration.from_control(control)
