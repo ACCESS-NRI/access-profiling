@@ -256,15 +256,22 @@ def test_fms_any_clock_name(tmp_path, fms_hits_parser, name):
     "row",
     [
         fms_row("Ocean").rsplit(maxsplit=1)[0] + "\n",
+        fms_row("MOM6 step 2").rsplit(maxsplit=1)[0] + "\n",
         fms_row("Ocean").replace("1.000000", "one"),
         "WARNING from PE     3: something else entirely\n",
     ],
-    ids=["missing column", "not a number", "not a row"],
+    ids=["missing column", "missing column after a name ending in a number", "not a number", "not a row"],
 )
 def test_fms_unexpected_line(tmp_path, fms_hits_parser, row):
     """A line of the table that is not a row is an error, rather than a clock silently left out."""
     with pytest.raises(ValueError, match="Unexpected line in the FMS timings"):
         fms_hits_parser.parse(write_log(tmp_path, HEADER + row + FOOTER))
+
+
+def test_fms_table_without_a_row(tmp_path, fms_hits_parser):
+    """A table with no clock is not read as a profile without regions."""
+    with pytest.raises(ValueError, match="have no clock"):
+        fms_hits_parser.parse(write_log(tmp_path, HEADER + FOOTER))
 
 
 def test_fms_unfinished_table(tmp_path, fms_hits_parser, fms_hits_log_text):

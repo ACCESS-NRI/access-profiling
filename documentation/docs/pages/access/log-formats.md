@@ -106,7 +106,7 @@ separately.
 - FMS truncates clock names to 32 characters, so a region may have to be named as it is truncated, such as
   `Ocean grid generation and remapp`.
 - `FMSProfilingParser` expects every line of the table to be a clock. If it cannot read a line, it raises an
-  error instead of silently leaving the clock out.
+  error instead of silently leaving the clock out. It raises an error for a table without any clock too.
 - In an ESMF summary, the same region can appear in several places of the call tree. By default,
   `ESMFSummaryProfilingParser` merges them into one region. ESMF's mean time is the mean over the persistent
   execution threads (PETs) of the total time each PET spent in the region. This means that the mean times of the
