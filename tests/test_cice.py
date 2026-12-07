@@ -390,6 +390,20 @@ class TestBlocksChosenForTheRankCount:
             block_shape=(10, 8), block_counts=(5, 6), blocks_per_rank=6, process_grid=(5, 1)
         )
 
+    def test_two_counts_of_blocks_as_far_from_the_middle_of_the_range(self):
+        """So the widest of them is chosen, as the order says, and not the one whose distance rounds lower.
+
+        4 x 4 and 13 x 13 blocks tile the 52 x 52 grid exactly, and give the 5 ranks 33.8 and 3.2 blocks each on
+        average, both 15.3 from the middle of the range. In floating point the first is a little nearer, which chose
+        the 4 x 4 blocks.
+        """
+
+        partitioning = CICEPartitioning(grid=(52, 52), distribution_type="roundrobin", blocks_per_rank_range=(3, 34))
+
+        assert partitioning.blocks(5) == CICEBlocks(
+            block_shape=(13, 13), block_counts=(4, 4), blocks_per_rank=4, process_grid=None
+        )
+
     def test_blocks_are_never_thinner_than_their_ghost_cells(self):
         partitioning = CICEPartitioning(
             grid=(12, 12), distribution_type="roundrobin", blocks_per_rank_range=(1, 144), nghost=4
