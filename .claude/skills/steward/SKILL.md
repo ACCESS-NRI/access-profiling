@@ -24,10 +24,16 @@ The first five are jobs of `ci.yml`:
 | `check-semi-linear` | a merge commit (`semi_linear_history.yml`) | `git rev-list --merges origin/main..` |
 | `codecov/patch`, `codecov/project` | a line the tests do not run | the coverage command of AGENTS.md |
 
-`ci.yml` and `semi_linear_history.yml` run only for pull requests into `main`, so a stacked pull request shows
-`check-links` alone until it is retargeted. `pr_preview_message.yml` adds a link to the Read the Docs preview to the
-pull request's description when it is opened. `claude.yml` answers `@claude` mentions; its skipped `reply` jobs are
-normal. `cd.yml` runs only on `v*` tags.
+`ci.yml` and `semi_linear_history.yml` run for pull requests into `main`, and for a pull request in a GitHub stack,
+whatever its base: `gh api repos/{owner}/{repo}/pulls/{n}` gives such a pull request a `stack` field whose base is
+`main`. A pull request based on another's branch with no `stack` field shows `check-links` alone until it is
+retargeted. `pr_preview_message.yml` fails at startup on every run since 2 December, so the preview link is in the
+comment of `read-the-docs-community[bot]`, not in the description. `cd.yml` runs only on `v*` tags.
+
+`claude.yml` answers a mention of Claude by someone with write access, which includes the login this session posts
+under. It makes a paid Messages API request and posts the answer as `github-actions[bot]`, in the review thread where
+the mention is a reply inside one. Never write the mention in a comment or a reply, quoted or in backticks: the
+workflow matches the text alone. Its skipped `reply` jobs are normal.
 
 ### `check-links`: a failure outside this repository
 
@@ -46,9 +52,10 @@ invalid type: string "full", expected a boolean
 ```
 
 Confirm that this is the error in the job's log. If it is, post one comment saying so on a pull request that has none
-yet. Never re-run the job or change `check_links.yml`, which AGENTS.md keeps as copied from the template. Once the job
-passes on some pull request, this section no longer applies. Any other `check-links` error is a real broken link: fix
-it.
+yet. Never re-run the job or change `check_links.yml` for it: the fault is in documentation-infra, whose default config
+the repository chose to follow again in 2d44688. Once the job passes on some pull request, this section no longer
+applies. Any other `check-links` error is a broken link or a false positive, as every error was before 42d89ab: open the
+link before changing it, and report a false positive in a comment.
 
 ### `Conda Build`
 
@@ -67,8 +74,9 @@ into `main` whose branch holds a merge commit. On a branch this session pushed a
 rebasing onto `main`, never by merging `main` into it, and push with `--force-with-lease`. On anyone else's branch,
 never rewrite history: ask the author.
 
-A stacked pull request, based on another pull request's branch, is checked by neither workflow until its base merges
-and GitHub retargets it to `main`. It then needs rebasing onto `main`, dropping any merge commit it carries.
+A pull request based on another pull request's branch, with no `stack` field, is checked by neither workflow until its
+base merges and GitHub retargets it to `main`. It then needs rebasing onto `main`, dropping any merge commit it
+carries. One in a GitHub stack runs both workflows from the start, as a pull request into `main` does.
 
 ## Before pushing
 
@@ -95,7 +103,8 @@ documentation follows the code" in AGENTS.md). A fix to a finding comes with a t
 ## Bots
 
 Codecov and Read the Docs (`read-the-docs-community[bot]`) edit their own comments in place at every push. Those
-edits need no action, unless Codecov reports coverage under 100%.
+edits need no action, unless Codecov reports coverage under 100%. A `github-actions[bot]` reply whose footer reads
+"Answered by `<model>` for" a maintainer's login is `claude.yml` answering that maintainer: weigh it as theirs.
 
 ## Commits
 
