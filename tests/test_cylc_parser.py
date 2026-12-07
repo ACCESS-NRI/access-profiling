@@ -75,7 +75,7 @@ def test_cylc_invalid_logs(tmp_path, cylc_parser, cylc_log_text):
 class TestFailedTasksAreSkipped:
     """The Cylc database keeps a row for every task attempt, successful or not. Timings taken from a task that
     died part way through describe nothing useful, so the reader drops those rows and carries on through the
-    rest of the table.
+    rest of the table. A table that has no row left is refused, rather than read as a profile without regions.
     """
 
     @staticmethod
