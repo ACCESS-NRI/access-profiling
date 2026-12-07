@@ -13,6 +13,7 @@ import hashlib
 import json
 import logging
 import os
+import posixpath
 import re
 import subprocess
 from pathlib import Path
@@ -110,6 +111,28 @@ def _refuse_no_start_point(control: ControlSource) -> None:
             "clones the control and branches every experiment from a particular state of it, so it has "
             "to be told which: give the control a tag, a branch, a commit or a revision."
         )
+
+
+def _refuse_config_yaml_spelling(changes: dict, whose: str) -> None:
+    """Refuses changes that name `config.yaml` by another spelling of its path, such as `./config.yaml`.
+
+    The generator writes changes to the file their key names, whatever its spelling, but the manager reads the
+    laboratory, the experiment and the walltime under `config.yaml` alone. Changes keyed otherwise would escape
+    those refusals, and would be applied beside those keyed `config.yaml` rather than merged with them.
+
+    Args:
+        changes (dict): Changes keyed by file, in the generator's format.
+        whose (str): What the changes are, as the error names them.
+
+    Raises:
+        ValueError: If a key names `config.yaml` but is not spelled so.
+    """
+    for key in changes:
+        if key != "config.yaml" and posixpath.normpath(key) == "config.yaml":
+            raise ValueError(
+                f"{whose} name config.yaml as {key!r}. The manager reads what Payu is told of the laboratory, the "
+                "experiment and the walltime under 'config.yaml' alone, so write the key as 'config.yaml'."
+            )
 
 
 def _generator_config(
@@ -382,9 +405,10 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         Raises:
             ValueError: If this manager has no `lab_dir`, if the control states no start point, which the generator
                 needs to branch from, if the application and the control options both give a list for one key, if
-                the control options name a laboratory, if the changes made to the control name an experiment, if
-                the changes of a plan name a laboratory or an experiment, or if they name a walltime and the plan
-                has one of its own.
+                the changes made to the control or those of a plan name `config.yaml` by another spelling of its
+                path, such as `./config.yaml`, if the control options name a laboratory, if the changes made to the
+                control name an experiment, if the changes of a plan name a laboratory or an experiment, or if they
+                name a walltime and the plan has one of its own.
             RuntimeError: If `PAYU_LAB_PATH` is set in the environment.
         """
         if self.laboratory is None:
@@ -395,6 +419,9 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         _refuse_payu_lab_path()
         assert self.control is not None, "the base class refuses a manager with no control before generating"
         _refuse_no_start_point(self.control)
+        _refuse_config_yaml_spelling(self._control_options(), "The changes made to the control")
+        for plan in plans:
+            _refuse_config_yaml_spelling(plan.changes, "The changes of an experiment")
         # Merged here, before a number is taken, rather than first in _create_experiments.
         if "experiment" in self._control_options().get("config.yaml", {}):
             raise ValueError(
@@ -456,7 +483,8 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
 
         Raises:
             ValueError: If this manager has no control or no `lab_dir`, if the control states no start point,
-                which the generator needs to branch from, if the control options name a laboratory, if the
+                which the generator needs to branch from, if the changes made to the control or those of a plan name
+                `config.yaml` by another spelling of its path, if the control options name a laboratory, if the
                 changes made to the control name an experiment, if the changes of a plan name a laboratory or an
                 experiment, or if they name a walltime and the plan has one.
             RuntimeError: If `PAYU_LAB_PATH` is set in the environment.
