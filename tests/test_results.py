@@ -8,6 +8,8 @@ import re
 from pathlib import Path
 from unittest import mock
 
+import matplotlib.pyplot as plt
+import numpy as np
 import pytest
 import xarray as xr
 from conftest import (
@@ -287,6 +289,24 @@ def test_select_best_experiments_keeps_the_first_where_every_value_is_a_nan():
     assert list(best.experiments) == ["4cpu_a"]
 
 
+def test_select_best_experiments_warns_where_no_experiment_of_a_group_has_a_value(caplog):
+    """Two NaNs are never equal, so they never made a tie, though they cannot be ranked any more than a tie can."""
+    paths = [Path("4cpu_a"), Path("4cpu_b"), Path("8cpu_nan"), Path("8cpu")]
+    datasets = [make_component_dataset([value, 4.0]) for value in (math.nan, math.nan, math.nan, 1.0)]
+
+    with caplog.at_level(logging.WARNING):
+        best = ParsedStudy(paths, ncpus=[4, 4, 8, 8], datasets=datasets).select_best_experiments(
+            Region("component", "Region 1"), metric=tavg
+        )
+
+    assert list(best.experiments) == ["4cpu_a", "8cpu"]
+    assert len(caplog.records) == 1, "a group in which one experiment has a value ranks it first, without a word"
+    assert (
+        "None of the experiments ['4cpu_a', '4cpu_b'] has a value of average time for region 'Region 1' of log "
+        "'component' at 'ncpus' 4, so they cannot be ranked. Keeping '4cpu_a'."
+    ) in caplog.text
+
+
 @mock.patch("access.profiling.results.plot_scaling_metrics")
 def test_scaling_data_with_best_experiments(mock_plot, layout_scaling_data):
     """Test that feeding select_best_experiments into plot_scaling_data drops the slower layouts."""
@@ -459,6 +479,43 @@ class TestSelectBestRun:
         with pytest.raises(ValueError, match="These results hold no experiments"):
             ParsedStudy([]).select_best_run(Region("component", "Region 1"), metric=tavg)
 
+    def test_a_metric_with_a_value_for_each_pe(self):
+        """Each run has several values of it in the region, so none of them is the best."""
+        per_pe = xr.DataArray([[[1.0, 2.0]], [[3.0, 4.0]]], dims=["run", "region", "pe"]).pint.quantify(tavg.units)
+        data = xr.Dataset({tavg: per_pe}, coords={"run": [0, 3], "region": ["Region 1"], "pe": [0, 1]})
+        study = ParsedStudy([Path("exp1")], ncpus=[4], datasets=[{"per_pe": data}])
+
+        with pytest.raises(ValueError, match="has the dimensions \\['pe'\\] .* more values than a ranking has places"):
+            study.select_best_run(Region("per_pe", "Region 1"), metric=tavg)
+
+    def test_a_region_no_run_has_a_value_for(self):
+        """Such as a region every run left out, which the runs put together give NaN."""
+        study = ParsedStudy(
+            [Path("exp1")], ncpus=[4], datasets=[{"component": runs_of([[math.nan, 1.0], [math.nan, 2.0]])}]
+        )
+
+        with pytest.raises(
+            ValueError,
+            match="The region 'Region 1' of log 'component' has no value of average time in any run of experiment "
+            "'exp1', so its runs cannot be ranked by it",
+        ):
+            study.select_best_run(Region("component", "Region 1"), metric=tavg)
+
+    def test_the_run_chosen_did_not_write_another_log(self):
+        """No run that took place could then be kept in every log."""
+        study = ParsedStudy([Path("exp1")], ncpus=[4])
+        study.data["exp1"] = {
+            "component": runs_of([[4.0, 1.0], [2.0, 1.0], [1.0, 1.0]]),
+            "other": runs_of([[4.0, 1.0], [2.0, 1.0]]),
+        }
+
+        with pytest.raises(
+            ValueError,
+            match="Run 7 of experiment 'exp1' is its best by the region 'Region 1' of log 'component', but it did "
+            "not write its logs \\['other'\\], which other runs wrote",
+        ):
+            study.select_best_run(Region("component", "Region 1"), metric=tavg)
+
 
 class TestAggregateRuns:
     """Each region and metric of every experiment reduced over the runs on its own."""
@@ -627,6 +684,17 @@ class TestPlotComponentScalingData:
         study.plot_component_scaling_data([Region("component", "Region 1")], metric=tavg)
 
         assert self._plotted(mock_plot) == [sorted(cores)]
+
+    def test_a_metric_with_more_than_one_value_for_each_region(self, component_scaling_data):
+        """Refused before a figure is made, which a notebook would show empty."""
+        study, _ = component_scaling_data
+        add_per_pe_log(study)
+        before = plt.get_fignums()
+
+        with pytest.raises(ValueError, match="has the dimensions \\['pe'\\] .* more values than a line has points"):
+            study.plot_component_scaling_data([Region("per_pe", "Region 1", component="component")], metric=tavg)
+
+        assert plt.get_fignums() == before
 
     @mock.patch("access.profiling.results.plot_component_scaling")
     def test_every_region_asked_for_is_plotted(self, mock_plot, component_scaling_data):
@@ -1008,6 +1076,19 @@ class TestGather:
 
         assert [type(value) for value in gathered["blocks"].values.tolist()] == [bool, int, int, int]
 
+    def test_a_boolean_of_numpy_beside_numbers_stays_a_boolean(self, block_study):
+        block_study.experiments["exp-0001"].labels = {"blocks": np.True_}
+        gathered = block_study.gather(BLOCK_STUDY_GROUP, ["blocks"])
+
+        assert [type(value) for value in gathered["blocks"].values.tolist()] == [bool, int, int, int]
+
+    def test_one_coordinate_is_given_as_it_is(self, block_study):
+        """As table() and select_best_experiments() take one: a string is not a sequence of keys of labels."""
+
+        assert set(block_study.gather(BLOCK_STUDY_GROUP, "blocks").coords) == {"experiment", "region", "blocks"}
+        gathered = block_study.gather(BLOCK_STUDY_GROUP, component_cores("component"))
+        assert gathered["component cores"].values.tolist() == [120, 60, 120, 60]
+
     def test_the_component_of_the_group_is_ignored(self, block_study):
         group = Region("component", "Region 1", component="no such component")
 
@@ -1346,6 +1427,22 @@ class TestSelectExperiments:
 
         assert list(block_study.select_experiments("blocks", 1).experiments) == ["exp-0002"]
 
+    def test_a_boolean_of_numpy_is_not_a_number(self, block_study):
+        """As a value read out of an array is: it is a boolean all the same."""
+        block_study.experiments["exp-0001"].labels = {"blocks": np.True_}
+        block_study.experiments["exp-0002"].labels = {"blocks": 1}
+
+        assert list(block_study.select_experiments("blocks", 1).experiments) == ["exp-0002"]
+        assert list(block_study.select_experiments("blocks", True).experiments) == ["exp-0001"]
+
+    def test_a_boolean_inside_a_tuple_is_not_a_number(self, block_study):
+        """A tuple, such as a process grid, is compared item by item."""
+        block_study.experiments["exp-0001"].labels = {"blocks": (True, 2)}
+        block_study.experiments["exp-0002"].labels = {"blocks": (1, 2)}
+
+        assert list(block_study.select_experiments("blocks", (1, 2)).experiments) == ["exp-0002"]
+        assert list(block_study.select_experiments("blocks", (1.0, 2)).experiments) == ["exp-0002"]
+
 
 class TestBarChartNamedByACoordinate:
     """The bars of each experiment named by a coordinate, as plot_metric names its series."""
@@ -1419,6 +1516,12 @@ class TestBarChartNamedByARelabelMap:
 
         with pytest.raises(ValueError, match="the experiments \\['exp-0001', 'exp-0002'\\] would all be 'exp-0002'"):
             block_study.plot_bar_chart(BLOCK_STUDY_GROUP, metric=tavg, experiment_relabel_map={"exp-0001": "exp-0002"})
+
+    def test_a_name_the_results_do_not_hold(self, block_study):
+        """It would rename nothing without a word, as a misspelt name would."""
+
+        with pytest.raises(ValueError, match="These results hold no experiment named \\['exp-0009'\\]\\. They hold"):
+            block_study.plot_bar_chart(BLOCK_STUDY_GROUP, metric=tavg, experiment_relabel_map={"exp-0009": "nine"})
 
     def test_names_shown_alike(self, block_study):
         """1 and "1" differ, but a chart shows both as 1."""
@@ -2418,3 +2521,45 @@ class TestAttrs:
         assert experiment.attrs == {"steps": [10, 20]}
         with pytest.raises(TypeError, match="does not support item assignment"):
             experiment.attrs["steps"] = []  # type: ignore[index]
+
+
+def in_minutes(seconds):
+    """Returns the data of a log holding the tavg of "Region 1" and "Region 2", made in minutes.
+
+    Args:
+        seconds (list[float]): The tavg of each region, in seconds.
+
+    Returns:
+        dict[str, xr.Dataset]: The data, of a log named "component".
+    """
+    data = make_component_dataset(seconds)
+    data["component"][tavg] = data["component"][tavg].pint.to("minute")
+    return data
+
+
+class TestDataInOtherUnits:
+    """A reader reads a metric in the metric's own units, whatever units the data was made in."""
+
+    def test_a_ranking_compares_the_times_themselves(self):
+        """A minute is not faster than 30 seconds, though its magnitude is smaller."""
+        study = ParsedStudy(
+            [Path("minute"), Path("seconds")],
+            ncpus=[4, 4],
+            datasets=[in_minutes([60.0, 1.0]), make_component_dataset([30.0, 1.0])],
+        )
+
+        best = study.select_best_experiments(Region("component", "Region 1"), metric=tavg)
+
+        assert list(best.experiments) == ["seconds"]
+
+    def test_a_table_is_in_the_units_it_names(self):
+        study = ParsedStudy(
+            [Path("minute"), Path("seconds")],
+            ncpus=[4, 8],
+            datasets=[in_minutes([60.0, 1.0]), make_component_dataset([30.0, 1.0])],
+        )
+
+        table = study.table(Region("component", "Region 1"), "experiment", metric=tavg)
+
+        assert table["Region 1"].tolist() == [60.0, 30.0]
+        assert table.attrs["units"] == "second"

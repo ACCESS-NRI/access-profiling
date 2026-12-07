@@ -371,6 +371,60 @@ class TestCheckedBeforeTheFigure:
 
         assert plt.get_fignums() == before
 
+    @pytest.mark.parametrize("time", [np.nan, 0.0], ids=["missing", "zero"])
+    def test_a_region_without_a_timing_at_its_smallest_size(self, time):
+        """Every point of its curves is relative to that timing, so every one of them would be NaN, or zero."""
+        first = TestSeriesOfDifferentSizes.dataset([1, 2, 4], [time, 50.0, 25.0], "first")
+        before = plt.get_fignums()
+
+        with pytest.raises(
+            ValueError,
+            match="The region 'first' has no timing, or a timing of zero, at the smallest value of 'ncpus', 1, which",
+        ):
+            plot_scaling_metrics(stats=[first], metric=tavg)
+
+        assert plt.get_fignums() == before
+
+    @pytest.mark.parametrize("time", [np.nan, 0.0], ids=["missing", "zero"])
+    def test_a_region_without_a_time_at_its_fewest_cores_in_the_component_plot(self, time):
+        """Its ideal starts there, so it would be NaN, or zero."""
+        ice = TestSeriesOfDifferentSizes.dataset([30, 60, 120], [time, 50.0, 25.0], "CICE6: Total")
+        before = plt.get_fignums()
+
+        with pytest.raises(
+            ValueError, match="The region 'CICE6: Total' has no time, or a time of zero, at the fewest cores it was"
+        ):
+            plot_component_scaling([ice], tavg)
+
+        assert plt.get_fignums() == before
+
+
+class TestATimingOfZero:
+    """A region that took no measurable time at one size, which the curves leave out and the table shows."""
+
+    def test_the_speedup_and_the_efficiency_leave_it_out(self):
+        """Its speedup is infinite, which no axis can hold."""
+        first = TestSeriesOfDifferentSizes.dataset([1, 2, 4], [100.0, 0.0, 25.0], "first")
+
+        speedup, efficiency = plot_scaling_metrics(stats=[first], metric=tavg)
+
+        for ax in (speedup, efficiency):
+            (curve,) = [line for line in ax.get_lines() if line.get_label() == "first"]
+            assert np.isnan(curve.get_ydata()[1])
+        assert efficiency.get_ylim() == pytest.approx((0, 110))
+        cells = speedup.figure.axes[2].tables[0].get_celld()
+        assert [cells[(1, column)].get_text().get_text() for column in range(4)] == ["first", "100.00", "0.00", "25.00"]
+
+    def test_the_component_plot_leaves_it_out(self):
+        """A logarithmic axis would otherwise draw it at its foot."""
+        ice = TestSeriesOfDifferentSizes.dataset([30, 60, 120], [100.0, 0.0, 25.0], "CICE6: Total")
+
+        ax = plot_component_scaling([ice], tavg)
+
+        (curve,) = [line for line in ax.lines if line.get_color() != "k"]
+        assert np.isnan(curve.get_ydata()[1])
+        assert curve.get_ydata()[[0, 2]].tolist() == [100.0, 25.0]
+
 
 @pytest.fixture()
 def component_scaling_data():

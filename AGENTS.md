@@ -217,7 +217,9 @@ guide with the change.
 - **Nothing changes a `ProfilingResults`.** Its mappings are read-only and its experiments' labels are copied whole; a
   selection returns new results holding some of its experiments (`_only`), a reduction new results with deep copies of
   their datasets (`_with_data`), and `parse_profiling_data` new ones at every call. A notebook's cells then give the
-  same answer whichever ran first, so don't add a method that changes the results it is called on.
+  same answer whichever ran first, so don't add a method that changes the results it is called on. What a caller
+  can still edit in place, a dataset or a label that is a list or a mapping, is the results' own, and the module
+  docstring of `results.py` says to copy it first.
 - **The model years of a run are read exactly, or not at all.** `PayuConfiguration.parse_model_years` and
   `RoseSuiteConfiguration.read_model_years` read the length of one run (or one cycle of a Rose suite) from the
   application's own files, and return None only where the application states no run length. That is the default of
@@ -234,8 +236,8 @@ guide with the change.
   that needs it, so one unreadable count stops no other analysis.
 - **`select_best_run` keeps a run that took place; `aggregate_runs` does not.** The first picks one run by one metric
   and keeps it in every log, leaving out a log only one run wrote, which may be of another run, and refusing to rank
-  the runs of the other logs by such a log; the second reduces each region and metric on its own, so its minimum can
-  mix runs.
+  the runs of the other logs by such a log, or to keep a run that did not write every log that ran several times; the
+  second reduces each region and metric on its own, so its minimum can mix runs.
   They answer different questions, so don't substitute one for the other. `split_runs` answers a third, by making
   each run an experiment of its own, labelled `"run"`, so that runs are compared by a coordinate like any other. A
   log only one run produced has no `run` dimension and belongs to no run, so it is left out.
@@ -253,9 +255,9 @@ guide with the change.
   array made from the list would spread the first and turn the second into strings. A boolean beside a number is kept as
   an object, since numpy would make it a number, and a table would show `True` as `1`.
 - **The values of a coordinate are compared by `_value_key`, everywhere**: as Python compares them, so that `900` and
-  `900.0` are one value, but for a boolean, which is never equal to a number. A selection, a ranking, a line and a bar
-  compare them so. A table is made by pandas, which would put `True` and `1` in one row, so it refuses a boolean beside
-  a number equal to it.
+  `900.0` are one value, but for a boolean, which is never equal to a number. A boolean of numpy is a boolean, and a
+  tuple is compared item by item. A selection, a ranking, a line and a bar compare them so. A table is made by pandas,
+  which would put `True` and `1` in one row, so it refuses a boolean beside a number equal to it.
 - **`plot_metric` takes numbers along x, and anything hashable as a series.** A boolean is not a number there. Each
   value of the series is one line, shown under whichever of its values comes first, and two values that differ but are
   shown alike are refused. Where several experiments share a point, it keeps the best of them, region by region,
@@ -265,6 +267,9 @@ guide with the change.
   notebook cell (the module docstring of `plotting_utils`). Given `ax`, it draws there and leaves the layout alone.
   `plot_scaling_data` draws two plots and a table on a figure of its own and returns the two axes. Each of its
   series is a dataset of its own, relative to its own smallest size, and its table spans every size of any of them.
+  A region without a time there, or with a time of zero, is refused, before the figure is made, and so is one without
+  a time at the fewest cores of `plot_component_scaling_data`, where its ideal starts. A time of zero elsewhere is left
+  out of the curves.
 - **`table` pivots what `gather` collects, and never picks between experiments.** Its rows are sorted, as `plot_metric`
   sorts x, and its columns keep the order of the regions and of the experiments, as `plot_metric` orders its series. Two
   experiments in one cell raise, naming them, rather than one being kept, and so do two regions with one label. The
@@ -273,15 +278,17 @@ guide with the change.
 - **A reader is given `Region`s, one or several, never names.** A region is one region of one log, under a label
   that is its name unless it is given one, and the regions of one reader must have labels of their own
   (`_region_list`). Regions of several logs are read together, keeping the metrics every one of their logs has
-  (`_region_data`), and a reader of one metric names the log that lacks it. The metric is `tmax` unless one is given.
+  (`_region_data`), and a reader of one metric names the log that lacks it, and reads it in the metric's own units.
+  The metric is `tmax` unless one is given.
 - **Experiments are picked out and named by coordinates too.** `select_experiments` returns results holding, of the
   experiments of the results, those with one of some values of a coordinate, in the order of the results, and
   `select_best_experiments` the best of each value of `per`, ranked by one `Region`. No reader takes a list of names,
-  and a name the results do not hold is refused, saying why where it was not parsed. An experiment without the label is
-  not one of them, but a label that none of them has is refused. `plot_bar_chart(label=...)` names each experiment's
-  bars `<name> <value>`, as `plot_metric` names its series, and refuses two experiments with the same value, whose bars
-  would otherwise replace one another, as `experiment_relabel_map` refuses two experiments it shows under one name. The
-  same check refuses a bar name that starts with `_`, however it is named, since matplotlib leaves it out of the legend.
+  and a name the results do not hold is refused, saying why where it was not parsed, in `experiment_relabel_map` too.
+  An experiment without the label is not one of them, but a label that none of them has is refused.
+  `plot_bar_chart(label=...)` names each experiment's bars `<name> <value>`, as `plot_metric` names its series, and
+  refuses two experiments with the same value, whose bars would otherwise replace one another, as
+  `experiment_relabel_map` refuses two experiments it shows under one name. The same check refuses a bar name that
+  starts with `_`, however it is named, since matplotlib leaves it out of the legend.
 
 ### Experiments
 

@@ -7,8 +7,11 @@ The plots return the axes they drew on and show nothing themselves, as the modul
 `access.profiling.plotting_utils` explains.
 """
 
+import math
+
 import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
+import numpy as np
 import xarray as xr
 from matplotlib.axes import Axes
 from matplotlib.transforms import Bbox
@@ -63,6 +66,41 @@ def parallel_efficiency(stats: xr.Dataset, metric: ProfilingMetric, xcoordinate:
     return eff
 
 
+def _curves(stat: xr.Dataset, metric: ProfilingMetric, xcoordinate: str) -> tuple[xr.DataArray, xr.DataArray]:
+    """Returns the speedup and the efficiency of one dataset, as plot_scaling_metrics draws them.
+
+    Every point is relative to the timing at the smallest value of xcoordinate, so a region without one there, or
+    with a timing of zero, is refused. A timing of zero elsewhere gives an infinite speedup, which is left out of the
+    curves, as a missing timing is.
+
+    Args:
+        stat (xr.Dataset): The timings of one series.
+        metric (ProfilingMetric): The metric to compute them from.
+        xcoordinate (str): The coordinate the data scales along.
+
+    Returns:
+        tuple[xr.DataArray, xr.DataArray]: The speedup and the efficiency, NaN wherever they are not finite.
+
+    Raises:
+        ValueError: If the metric is not a time, or if a region has no timing, or a timing of zero, at the smallest
+            value of xcoordinate.
+    """
+    speedup = parallel_speedup(stat, metric, xcoordinate)
+    x = stat[xcoordinate]
+    (dim,) = x.dims
+    starts = stat[metric].isel({dim: int(x.argmin(dim))}).pint.dequantify()
+    for region in stat.region.values:
+        start = float(starts.sel(region=region))
+        if math.isnan(start) or start == 0:
+            raise ValueError(
+                f"The region '{region}' has no timing, or a timing of zero, at the smallest value of "
+                f"'{xcoordinate}', {x.min().item()}, which its speedup and its efficiency are relative to. Plot it "
+                "without that value, or leave the region out."
+            )
+    efficiency = parallel_efficiency(stat, metric, xcoordinate)
+    return speedup.where(np.isfinite(speedup)), efficiency.where(np.isfinite(efficiency))
+
+
 def plot_scaling_metrics(
     stats: list[xr.Dataset],
     metric: ProfilingMetric,
@@ -76,6 +114,10 @@ def plot_scaling_metrics(
     speedup and its efficiency are relative to its own smallest value of xcoordinate, and its ideal speedup starts
     there and runs over its own values. The table has a column for every value of xcoordinate that any of the
     datasets has, and leaves a cell empty where a dataset has no value there.
+
+    A timing of zero has no finite speedup, and a missing one (NaN) has none at all, so such a point is left out of
+    the curves, while the table still shows it. A region with either at the smallest value of xcoordinate of its
+    dataset is refused, since every point of its curves is relative to that one.
 
     The figure is made with pyplot and shown by nothing here, as the other plots of this package are not.
 
@@ -92,7 +134,8 @@ def plot_scaling_metrics(
             the same figure.
 
     Raises:
-        ValueError: If the metric is not a time, if a dataset has one value of xcoordinate more than once, or if
+        ValueError: If the metric is not a time, if a dataset has one value of xcoordinate more than once, if a
+            region has no timing, or a timing of zero, at the smallest value of xcoordinate of its dataset, or if
             first_col_fraction is not between 0.0 (inclusive) and 1.0 (exclusive).
         IndexError: If stats is empty.
     """
@@ -116,7 +159,7 @@ def plot_scaling_metrics(
                 f"A dataset has the values {repeated} of '{xcoordinate}' more than once, so each of its timings could "
                 "not have a column of the table. Give each dataset one value of each."
             )
-        curves.append((parallel_speedup(stat, metric, xcoordinate), parallel_efficiency(stat, metric, xcoordinate)))
+        curves.append(_curves(stat, metric, xcoordinate))
         ends[min(xs)] = max(ends.get(min(xs), max(xs)), max(xs))
         for region in stat.region.values:
             # By value rather than by position, so that a dataset without some of the values leaves their cells
@@ -219,7 +262,8 @@ def plot_component_scaling(
     one component commonly do.
 
     A metric of zero cannot be shown on a logarithmic axis and is dropped from the curve it belongs to. A
-    region that took no measurable time is not one a scaling plot has anything to say about.
+    region that took no measurable time is not one a scaling plot has anything to say about. A region with no time
+    (NaN), or a time of zero, at the fewest cores it was given is refused, since that is where its ideal starts.
 
     The figure carries no title. What it is saying belongs in the caption of whatever it goes into, and
     the y axis already names the metric.
@@ -242,7 +286,8 @@ def plot_component_scaling(
         Axes: The axes the lines are drawn on.
 
     Raises:
-        ValueError: If the metric is not a time.
+        ValueError: If the metric is not a time, or if a region has no time, or a time of zero, at the fewest cores
+            it was given.
     """
     if metric.units.dimensionality != "[time]":
         raise ValueError(
@@ -250,21 +295,33 @@ def plot_component_scaling(
             "halves as the cores double, which only a time does. Plot another metric against a component's cores "
             "with ProfilingResults.plot_metric and component_cores, which draws no ideal."
         )
-    own_figure = ax is None
-    if ax is None:
-        _, ax = plt.subplots(figsize=(10, 6))
-
+    # Every curve and its ideal are worked out before the figure is made, so that an error leaves no figure open.
+    curves = []
     ideals = []
     for stat in stats:
         for region in stat.region.values:
             values = stat[metric].sel(region=region)
-            values.plot.line(x=xcoordinate, ax=ax, marker="o", label=region)
 
             # What this curve would be if every core it was given were bought in full, anchored where it
             # starts. Taken from the magnitudes, as the measured curve is plotted from them.
             cores = values[xcoordinate].values
             times = values.pint.dequantify().values
-            ideals.append((cores, times[cores.argmin()] * cores.min() / cores))
+            start = times[cores.argmin()]
+            if math.isnan(start) or start == 0:
+                raise ValueError(
+                    f"The region '{region}' has no time, or a time of zero, at the fewest cores it was given, "
+                    f"{cores.min()}, where its ideal starts. Plot it without those cores, or leave the region out."
+                )
+            # A logarithmic axis would draw a zero at its foot rather than leave it out.
+            curves.append((region, values.where(values.pint.dequantify() != 0)))
+            ideals.append((cores, start * cores.min() / cores))
+
+    own_figure = ax is None
+    if ax is None:
+        _, ax = plt.subplots(figsize=(10, 6))
+
+    for region, values in curves:
+        values.plot.line(x=xcoordinate, ax=ax, marker="o", label=region)
 
     # After the measured curves rather than beside each of them, which puts the references on top of what
     # they are references for and leaves them at the end of the legend. One colour and one label for all of

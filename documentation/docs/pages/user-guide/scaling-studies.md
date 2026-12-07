@@ -76,6 +76,11 @@ $E(n) = S(n)\,n_0 / n$, in percent, so the ideal is 100%. The table underneath g
 example, the sea ice keeps 70% efficiency at 16 times the cores, and the ocean, which the whole model waits for,
 almost 90%.
 
+A region may have no value at some size, or a time of zero, if it took no measurable time. Such a point has no
+speedup, so it is left out of the curves, and the table still shows it. Every point is relative to the smallest
+size, so a region with no value or a time of zero there is refused, with a `ValueError`. Leave that size or that
+region out.
+
 Keep in mind that every region is plotted against the cores of the whole job. The curve of a component therefore
 does not show how well the component itself scales, but how its time changes as the whole job grows. Note also
 that the speedup only makes sense with one experiment for each number of cores. If two experiments have the same
@@ -119,6 +124,9 @@ for the components that have not.
 The number of cores of each component comes from the layout of each experiment. Unlike the previous plot, this
 one can use all the experiments of a study. If several experiments give a component the same number of cores, the
 fastest value is kept.
+
+A time of zero cannot be shown on a logarithmic axis, so it is left out of its curve. A region with no value, or a
+time of zero, at the fewest cores of its component is refused, with a `ValueError`, since its black line starts there.
 
 The metric must be a time, such as `tmax` or `tavg`, since the black lines are those of a time. Any other metric is
 refused. A rate, such as the model years per day, would double as the cores double, and a cost would stay flat. To
