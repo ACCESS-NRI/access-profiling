@@ -12,10 +12,10 @@ The experiments a manager generates are numbered, `exp-0001` onwards, and a name
 an experiment can also be added under any other name, so nothing is ever read out of one. What an experiment is, is
 written in its record, a file in its directory (see `access.profiling.experiment`). What is true of the whole study
 is written in the study file, `STUDY_FILENAME` in the working directory: the highest number given so far, and one
-entry for each call that created, added or deleted experiments. A manager stores nothing else, and never a status.
-Each of the two files states the version of its own format, and a file of another version is refused when it is read.
-Both are written whole, to a temporary file that then replaces them, so that a session stopped part way through a
-write leaves the file as it was.
+entry for each call that created, added, deleted or forgot experiments. A manager stores nothing else, and never a
+status. Each of the two files states the version of its own format, and a file of another version is refused when it
+is read. Both are written whole, to a temporary file that then replaces them, so that a session stopped part way
+through a write leaves the file as it was.
 """
 
 import copy
@@ -347,12 +347,13 @@ class ProfilingManager(ABC, Generic[AppT]):
                     try:
                         record = read_archived_record(branch_path)
                     except (tarfile.TarError, EOFError, OSError) as error:
-                        # An archive_experiments stopped part way leaves such a file. Skipping it keeps the
-                        # experiment of the working directory, which can then be archived again over it.
+                        # A damaged archive, or one an earlier version of the package left when its archiving was
+                        # stopped part way: archives are now written whole. Skipping it keeps the experiment of the
+                        # working directory, which can then be archived again over it.
                         logger.warning(
-                            f"Skipping the archive '{branch_path}', which cannot be read: {error}. An archiving that "
-                            "was stopped part way leaves such a file. Archive the experiment again with "
-                            "overwrite=True, or remove the file."
+                            f"Skipping the archive '{branch_path}', which cannot be read: {error}. The file is "
+                            "damaged, or an archiving with an earlier version of access-profiling was stopped part "
+                            "way. Archive the experiment again with overwrite=True, or remove the file."
                         )
                         continue
                     logger.info(f"Found archived experiment: {branch_name}")
@@ -523,12 +524,12 @@ class ProfilingManager(ABC, Generic[AppT]):
         What is true of every experiment of a call is written once here rather than in each experiment's
         record: when it was and what made it. A call that generated experiments also records the control they were
         made from and what the engine adds, which together are what the experiments perturb. A call that added an
-        experiment records the versions the engine recorded of its runs instead, and one that deleted experiments
-        records neither.
+        experiment records the versions the engine recorded of its runs instead, and one that deleted or forgot
+        experiments records neither.
 
         Args:
             call (str): The method called.
-            experiments (list[str]): The experiments it created, added or deleted.
+            experiments (list[str]): The experiments it created, added, deleted or forgot.
             control (dict | None): The provenance of the control the experiments were generated from. None (the
                 default) records none.
             engine (dict | None): What the workflow engine adds. None (the default) records nothing of it.
@@ -1487,6 +1488,7 @@ class ProfilingManager(ABC, Generic[AppT]):
         Raises:
             ValueError: If the archive directory is the working directory, or if an experiment has a status that is
                 neither archived nor skipped.
+            FileExistsError: If an experiment to archive already has an archive and overwrite is False.
         """
         # The study file is copied beside the archives, which it cannot be where they are its own directory. Refused
         # before anything is archived, rather than once every experiment is.

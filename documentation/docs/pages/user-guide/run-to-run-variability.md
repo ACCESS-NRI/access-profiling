@@ -110,17 +110,17 @@ Each region is reduced on its own, as `aggregate_runs` always does.
 `gather` collects.
 
 [`table`][access.profiling.results.ProfilingResults.table] gives the spread of every experiment as a table instead,
-arranged by what tells the experiments apart. For example, by the cores of the sea ice of ACCESS-OM3:
+arranged by what tells the experiments apart. In the ACCESS-OM3 study, for example, several layouts give the sea ice
+the same number of cores. A table raises a `ValueError` for two experiments in one row, so here we arrange it by the
+names of the experiments, the coordinate `"experiment"`:
 
 ```python
-from access.profiling import component_cores
-
-fastest = results.aggregate_runs("min").table(runtime, component_cores("ice"))
-slowest = results.aggregate_runs("max").table(runtime, component_cores("ice"))
+fastest = results.aggregate_runs("min").table(runtime, "experiment")
+slowest = results.aggregate_runs("max").table(runtime, "experiment")
 print(100 * (slowest - fastest) / fastest)
 ```
 
-This prints the spread in percent, with a row for each number of cores of the sea ice.
+This prints the spread in percent, with a row for each experiment.
 
 ## Comparing the runs
 

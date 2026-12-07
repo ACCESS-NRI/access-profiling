@@ -428,11 +428,11 @@ class TestATimingOfZero:
 
 @pytest.fixture()
 def component_scaling_data():
-    """Two components, each with its own core counts, as the manager hands them over.
+    """Two components, each with its own core counts, as the results hand them over.
 
     The ocean is given 60, 120 and 240 cores and the sea ice 30, 60 and 120, so the two sit at different
     points of one axis - which is the whole difference between this plot and plot_scaling_metrics. The
-    region coordinate carries the label each curve is to be plotted under, the manager having settled it.
+    region coordinate carries the label each curve is to be plotted under, the results having settled it.
 
     The ocean's regions halve as its cores double, so they scale perfectly and sit on their ideal. The sea
     ice's scales too, but only as the square root of its cores, so it falls away from its ideal - and does
@@ -479,7 +479,7 @@ class TestPlotComponentScaling:
         assert len(_measured(fig)) == 3
 
     def test_the_lines_carry_the_labels_they_were_given(self, component_scaling_data):
-        """The manager settles those, so that a relabelled region can stand on its own name."""
+        """The results settle those, so that a relabelled region can stand on its own name."""
 
         fig = plot_component_scaling(component_scaling_data, tavg).figure
         assert list(_measured(fig)) == ["MOM6: Ocean dynamics", "MOM6: Ocean", "CICE6: Total"]

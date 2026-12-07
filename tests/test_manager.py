@@ -426,7 +426,7 @@ class TestUnreadableArchives:
 
     @staticmethod
     def truncated(archive):
-        """Cuts a tarball short, as an archive_experiments that was stopped part way leaves it."""
+        """Cuts a tarball short, as an earlier version of the package left one whose archiving was stopped part way."""
         archive.write_bytes(archive.read_bytes()[:40])
 
     @pytest.mark.parametrize("damage", ["empty", "truncated", "not gzip"])

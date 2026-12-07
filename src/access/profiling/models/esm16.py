@@ -3,12 +3,13 @@
 
 """ACCESS-ESM1.6 configurations.
 
-`access-esm1.6-configs` releases eighteen of these - piControl, historical, amip, esm-piControl, esm-historical,
-the idealised CO2 runs and the scenario runs - and they are not interchangeable for profiling purposes. Most share
-the N96 atmosphere and the one-degree ocean, but `amip` runs the atmosphere alone, and the coupled ones are
-indistinguishable by their layout: piControl-2.1 and esm-historical-1.3 have the same grids, the same components
-*and* the same core counts, so a name derived from a layout is one string for two different experiments. Which
-configuration is being profiled therefore has to be part of what identifies an experiment, and it is.
+`access-esm1.6-configs` releases many of these - piControl, historical, amip, esm-piControl, esm-historical,
+the idealised CO2 runs, the scenario runs and the piClim runs - and they are not interchangeable for profiling
+purposes. Most share the N96 atmosphere and the one-degree ocean, but `amip` and `piClim-control` run the atmosphere
+alone, and the coupled ones are indistinguishable by their layout: piControl-2.1 and esm-historical-1.3 have the same
+grids, the same components *and* the same core counts, so a name derived from a layout is one string for two
+different experiments. Which configuration is being profiled therefore has to be part of what identifies an
+experiment, and it is.
 
 A configuration is put together from the components of `access.profiling.models.components`, the UM, MOM5 and
 CICE5, each the Payu submodel the control declares it as, with OASIS as a slot this package sets nothing in.
@@ -233,8 +234,9 @@ components and the same core counts, and are reached by replacing the name alone
 replace(ESM16_PI_CONTROL, name="historical")
 ```
 
-paired with their own control, such as `ESM16_HISTORICAL_SOURCE`: the package ships one per released
-configuration, at its latest release. `ESM16_AMIP` is the one released configuration with other components.
+paired with their own control, such as `ESM16_HISTORICAL_SOURCE`: the package ships one for each of eighteen
+released configurations, at its latest release. `ESM16_AMIP` describes a released configuration with other
+components.
 """
 
 ESM16_AMIP: ESM16Configuration = ESM16Configuration(name="amip", atmosphere=ESM16_N96_ATMOSPHERE)

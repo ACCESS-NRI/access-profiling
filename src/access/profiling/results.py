@@ -22,10 +22,11 @@ shallow copy shares its values with the results, and an edit in place, such as `
 attribute of an experiment that is a list or a mapping is the results' own in the same way, and is copied first with
 `copy.deepcopy`.
 
-A `run` dimension appears only where more than one run produced a log, and the selections, tables and plots refuse
-it until `select_best_run` or `aggregate_runs` has removed it. The two answer different questions: the first keeps,
-in every log, one run that took place, while the second reduces each region and metric on its own, so that its
-minimum can mix runs.
+A `run` dimension appears only where more than one run produced a log, and the tables, the plots and
+`select_best_experiments` refuse it until `select_best_run`, `aggregate_runs` or `split_runs` has returned results
+without it. `select_experiments` keeps it, so that the runs of some experiments can be reduced or split. The first two
+answer different questions: the first keeps, in every log, one run that took place, while the second reduces each
+region and metric on its own, so that its minimum can mix runs. `split_runs` makes each run an experiment of its own.
 """
 
 import copy
@@ -835,7 +836,7 @@ class ProfilingResults:
         Note that each region and each metric is reduced independently, so unlike select_best_run() the result does
         not correspond to any run that actually took place: with how="min", different regions can come from
         different runs. Use "min" to estimate the best achievable timings, "max" the worst, and "mean" or "median"
-        to describe the typical ones. Integer metrics, such as call counts, become floats.
+        to describe the typical ones. With "mean" and "median", integer metrics, such as call counts, become floats.
 
         Datasets without a 'run' dimension are kept as they are, as deep copies of their own. The results this is
         called on are left as they were, so the minimum and the maximum of the same results measure the spread of the

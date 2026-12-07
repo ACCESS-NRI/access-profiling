@@ -111,7 +111,7 @@ records that the workflow engine keeps. This happens whenever
 [`status`][access.profiling.manager.ProfilingManager.status] of the study, running, archiving and parsing experiments
 all call it first. Note that the statuses are only kept in memory. A manager created in a
 new session finds the experiments of its working directory and of its archive directory again. The archived ones
-are ARCHIVED, and the others are NEW until their status is updated.
+are ARCHIVED, those that you added as finished runs are DONE, and the others are NEW until their status is updated.
 [Managing experiments](managing-experiments.md) explains what the manager keeps on disk to find them.
 
 ## Profiling data

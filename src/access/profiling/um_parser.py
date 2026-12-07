@@ -92,11 +92,11 @@ class UMProfilingParser(ProfilingParser):
                 `region`, and then extract that index from *each* of the 'metric'
                 lists.
 
-                Any number of column headers can be present at the beginning, i.e., before
-                `ROUTINE` (including `N` for UM v13+) and will be ignored when the
-                header is being parsed. Such columns must contain integer values for the
-                profiling information parsing to work, otherwise (e.g., new columns with float
-                data), a `ValueError` is raised.
+                At most one column header can be present at the beginning, i.e., before
+                `ROUTINE` (`N` for UM v13+), and it is ignored when the header is being
+                parsed. The columns before the region's name must contain integer values for
+                the profiling information parsing to work, otherwise (e.g., new columns with
+                float data), a `ValueError` is raised.
 
                 Parsing will fail if there are any unexpected columns at the end, either
                 at the end of the expected header, or the end of the expected columns with

@@ -363,8 +363,9 @@ class TestBlocksChosenForTheRankCount:
         ("n_ranks", "block_shape", "process_grid"),
         [
             (24, (15, 54), (24, 1)),
-            # 360 points split 36 ways give 10-point columns, too many of them for 5 to 8 blocks per rank, so the
-            # only blocks that fit stack the ranks in a column instead: CICE's choice, not the processor shape's.
+            # 10 x 54 blocks keep the ranks in a row and pad nothing, but 45 x 9 blocks pad nothing either and are
+            # squarer, at 5 to 1 rather than 5.4, so they win and stack the ranks in a column: CICE's choice of the
+            # blocks, not the processor shape's.
             (36, (45, 9), (1, 36)),
         ],
     )

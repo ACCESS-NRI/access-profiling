@@ -66,7 +66,7 @@ def test_calculate_column_widths_flexible(table_data):
 
 
 def test_calculate_column_widths_fixed(table_data):
-    # Test with first_col_flexible=False
+    # Test with no first_col_fraction: the first column is sized by its content too
     col_widths = calculate_column_widths(table_data)
     assert abs(sum(col_widths) - 1.0) < 1e-6  # Sum to 1.0
     assert col_widths == [0.25, 0.25, 0.5]  # Proportional to content length

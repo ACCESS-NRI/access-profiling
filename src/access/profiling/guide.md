@@ -150,7 +150,9 @@ This cell keeps one experiment of each size, so a study of another kind changes 
 - A study that varied a setting keeps the fastest experiment of each size and each value of its label, with
   `per=["ncpus", "dt"]` for a label `"dt"`. Without `per`, the selection keeps one experiment of each size, whatever
   its value, and the comparison is lost. The table then gives each value columns of its own, with `columns="dt"`, and
-  the plots draw a line for each value, with `series="dt"`.
+  the scaling plot draws a line for each value, with `series="dt"`. The component plot takes no `series`, and keeps
+  the fastest experiment at each number of cores of a component, whatever its value. Draw it for one value at a time
+  instead, on the results that `select_experiments("dt", 900)` returns.
 - A comparison of configurations groups the experiments by the label of its choices in the same way.
 - A study whose experiments ran several times reduces their runs first, since the tables and the plots refuse more
   than one run of an experiment. `select_best_run` keeps the fastest run of each experiment, by one region of a log

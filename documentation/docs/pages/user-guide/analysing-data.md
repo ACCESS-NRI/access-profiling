@@ -165,12 +165,14 @@ its own, and returns the axes of the speedup and of the efficiency.
 
 Which metric should you plot? The tables and the plots use `tmax` unless you pass another as `metric`. It is the time of
 the PE that spent longest in a region, which is the time the rest of the run had to wait for. `tavg`, the mean over the
-PEs, tells you how much work a region does instead. For example, `results.plot_bar_chart(regions, metric=tavg)` draws
-the mean time. You import the metrics from `access.profiling.metrics`. The difference between the two shows how unevenly
-the work is shared among the PEs. Logs that only give one time per region, such as Payu's timings and the Cylc logs,
-store it as `tmax`. [Log formats](../access/log-formats.md) lists which metrics each log of the ACCESS models provides.
-What the job of an experiment costs on Gadi, and how many model years it simulates per day, are metrics computed from
-the `tmax` of a region that spans the job, as
+PEs, tells you how much work a region does instead. For ACCESS-ESM1.6, for example,
+`results.plot_bar_chart(regions[2:], metric=tavg)` draws the mean time of MOM5 and CICE5. It leaves out the first two
+regions, since their logs, `payu` and `UM_Total_Walltime`, have no `tavg`, and a plot raises a `ValueError` for a region
+whose log lacks the metric. You import the metrics from `access.profiling.metrics`. The difference between the two shows
+how unevenly the work is shared among the PEs. Logs that only give one time per region, such as Payu's timings and the
+Cylc logs, store it as `tmax`. [Log formats](../access/log-formats.md) lists which metrics each log of the ACCESS models
+provides. What the job of an experiment costs on Gadi, and how many model years it simulates per day, are metrics
+computed from the `tmax` of a region that spans the job, as
 [Cost and model years per day](scaling-studies.md#cost-and-model-years-per-day) explains.
 
 ## Working with the data directly

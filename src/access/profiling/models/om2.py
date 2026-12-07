@@ -4,9 +4,10 @@
 """ACCESS-OM2 configurations.
 
 `access-om2-configs` releases eighteen of these: three resolutions, `1deg`, `025deg` and `01deg`, each forced by
-JRA55 as a repeat year or interannually, and each with or without biogeochemistry. The forcing and the
-biogeochemistry change the core counts a release runs with, and not how the model is parallelised, so there is one
-configuration per resolution, and its name is what keeps the experiments of one release apart from another's.
+JRA55 as a repeat year or interannually, and each in three forms: without biogeochemistry, with WOMBAT (`_bgc`), or
+with WOMBATlite (`+wombatlite`). The forcing and the biogeochemistry change the core counts a release runs with, and
+not how the model is parallelised, so there is one configuration per resolution, and its name is what keeps the
+experiments of one release apart from another's.
 
 ACCESS-OM2 couples MOM5 and CICE5 through OASIS3-MCT, built into both as libaccessom2, with YATM, the data
 atmosphere, which is serial. The submodels are the three of them, in the order atmosphere, ocean, ice, and there
