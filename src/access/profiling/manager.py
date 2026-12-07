@@ -1613,6 +1613,9 @@ class ProfilingManager(ABC, Generic[AppT]):
         The selection, validation and manager-state bookkeeping are handled here, while the actual on-disk deletion is
         delegated to the runner-specific _delete_experiments method.
 
+        An archived experiment is refused: its archive is not deleted, and a manager built later would find it again
+        from there.
+
         Args:
             experiments (list[str] | None): List of experiment names to delete.
             all_experiments (bool): If True, deletes all experiments managed by this instance.
@@ -1620,7 +1623,8 @@ class ProfilingManager(ABC, Generic[AppT]):
             **kwargs (Any): Runner-specific options forwarded to _delete_experiments.
 
         Raises:
-            ValueError: If both experiments and all_experiments are specified, or neither is.
+            ValueError: If both experiments and all_experiments are specified, or neither is, or if any of the
+                experiments is archived. Nothing is deleted when it is raised.
             KeyError: If any experiment name is not managed by this instance.
         """
         if all_experiments and experiments is not None:
@@ -1637,6 +1641,18 @@ class ProfilingManager(ABC, Generic[AppT]):
             )
         if not names_to_delete:
             return
+        # An archive is the one copy of an experiment that is kept, and a manager built later finds the experiment
+        # again from it, so deleting the rest would not delete the experiment. The archive is the user's to delete.
+        archived = [
+            name for name in names_to_delete if self.experiments[name].status == ProfilingExperimentStatus.ARCHIVED
+        ]
+        if archived:
+            raise ValueError(
+                f"Experiments {archived} are archived, and delete_experiments does not delete archives, from which a "
+                "manager created later finds them again. Nothing was deleted. To delete one, remove its archive "
+                f"'<name>.tar.gz' from '{self.archive_dir}' by hand, create the manager again, and delete the "
+                "experiment with it if it is still in the working directory. Otherwise, leave the archived ones out."
+            )
 
         self._delete_experiments(names_to_delete, dry_run=dry_run, **kwargs)
 

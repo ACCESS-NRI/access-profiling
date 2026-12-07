@@ -1476,6 +1476,35 @@ class TestRecords:
         assert not (manager.work_dir / "release" / RECORD_FILENAME).exists()
         assert later(manager).experiments == {}
 
+    @pytest.mark.parametrize("dry_run", [False, True], ids=["deleting", "a dry run"])
+    def test_an_archived_experiment_is_refused_and_nothing_is_deleted(self, tmp_path, dry_run):
+        """Its archive is not deleted, and a later manager would find it again from there, so the call is refused
+        before anything is deleted, the experiments that are not archived included."""
+        manager = added(tmp_path)
+        manager.archive_experiments()
+        (manager.work_dir / "second").mkdir()
+        manager.add_experiment_from_directory("second", Path("second"))
+
+        with pytest.raises(ValueError, match=r"Experiments \['release'\] are archived, and delete_experiments does"):
+            manager.delete_experiments(all_experiments=True, dry_run=dry_run)
+
+        assert manager._deleted_experiments == []
+        assert list(manager.experiments) == ["release", "second"]
+        assert (manager.work_dir / "second" / RECORD_FILENAME).exists()
+        assert [entry["call"] for entry in manager._read_study()["history"]] == ["add_experiment_from_directory"] * 2
+
+    def test_an_archived_experiment_whose_archive_was_removed_is_deleted_by_a_new_manager(self, tmp_path):
+        """As the message says to: the manager created again finds it from its record in the working directory."""
+        manager = added(tmp_path)
+        manager.archive_experiments()
+        (manager.archive_dir / "release.tar.gz").unlink()
+
+        resumed = later(manager)
+        assert resumed.experiments["release"].status == ProfilingExperimentStatus.DONE
+        resumed.delete_experiments(experiments=["release"])
+
+        assert later(manager).experiments == {}
+
     def test_an_experiment_whose_record_cannot_be_removed_is_still_held(self, tmp_path):
         """The manager goes on holding what a later manager would find again."""
         manager = added(tmp_path)

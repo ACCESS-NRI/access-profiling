@@ -367,7 +367,9 @@ guide with the change.
   experiment found in `work_dir`. A tarball it cannot read is skipped with a warning. Every other status is read
   afresh from what the engine recorded, by `update_statuses`, which `status`, archiving, parsing and running all call
   first, and planning too when it is to regenerate failed experiments. ARCHIVED is terminal, since reading a
-  status out of a tarball would mean extracting it. The records and the study file are all that is stored.
+  status out of a tarball would mean extracting it. The records and the study file are all that is stored, so
+  `delete_experiments` refuses an ARCHIVED experiment: the tarball is the user's to delete, and a manager built later
+  would find the experiment again from it.
 - **`parse_status` never raises.** When it cannot tell, it logs why at DEBUG and returns `None`, which keeps the
   status the experiment has.
 - **Planning writes nothing; generating registers nothing unless all of it succeeds.** `plan_scaling_experiments` and

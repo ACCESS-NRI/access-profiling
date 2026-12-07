@@ -458,6 +458,25 @@ def test_delete_experiments_removes_path_and_run_path(tmp_path):
     assert not run_path.exists()
 
 
+def test_deleting_an_archived_suite_is_refused(tmp_path, caplog):
+    """Its archive is not deleted, so a later manager would find it again. Its copy and its run directory are left as
+    they are, without a warning that its directory, which is its tarball once archived, does not exist."""
+    manager = mock_manager(tmp_path / "work", tmp_path / "archive")
+    write_suite_conf(manager.work_dir / "u-aa123", {"um_layout": "2,3"})
+    run_path = tmp_path / "cylc-run" / "u-aa123"
+    TestParseStatus._suite_db(run_path, [0])
+    manager.add_rose_experiment("u-aa123", run_path=run_path)
+    manager.archive_experiments()
+
+    with caplog.at_level(logging.INFO), pytest.raises(ValueError, match=r"Experiments \['u-aa123'\] are archived"):
+        manager.delete_experiments(experiments=["u-aa123"])
+
+    assert "Deleting" not in caplog.text and "does not exist" not in caplog.text
+    assert (manager.work_dir / "u-aa123").is_dir() and run_path.is_dir()
+    found = mock_manager(manager.work_dir, manager.archive_dir).experiments["u-aa123"]
+    assert found.status == ProfilingExperimentStatus.ARCHIVED
+
+
 def test_delete_experiments_rejects_invalid_selection(manager):
     """delete_experiments requires exactly one selection mode."""
 

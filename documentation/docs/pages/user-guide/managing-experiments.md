@@ -248,6 +248,12 @@ manager.delete_experiments(all_experiments=True)
 The number of a deleted experiment is not given to another one. If you create its layout again, the new experiment
 gets the next number.
 
+Note that `delete_experiments` does not delete archives, so it refuses an archived experiment with a `ValueError`,
+and deletes nothing. A manager created later would otherwise find the experiment again from its archive. To delete an
+archived experiment, remove its archive, `<experiment>.tar.gz`, from the archive directory by hand. Then create the
+manager again. If the experiment is still in the working directory, the manager finds it there, and you can delete
+it with `delete_experiments`.
+
 See [Experiments with Payu](../access/payu.md#deleting-experiments) for what exactly is deleted with Payu, and
 [Cylc Rose suites](../access/cylc-rose-suites.md#deleting-experiments) for a Rose suite.
 
@@ -288,6 +294,7 @@ and what they mean:
 | `Could not update the working directory '<work_dir>' (...), so experiment '<name>' is added in this session only, ...` | `add_experiment_from_directory` or `add_rose_experiment` could not write the history or the record, because you cannot write to the study. Add the experiment again in each session, until you archive it. Where it already had a record or an archive, a manager created later finds it as that states it. |
 | `Experiment name '<name>' is not the name of a single directory, ...` | An experiment was added under a name with a `/`, or under `.` or `..`. Its record is kept in a directory of that name in the working directory, so add it under a name without a `/`. |
 | `Experiment name '<name>' is of the form this manager gives the experiments it generates. ...` | An experiment was added under a name such as `exp-0003`. Add it under another name. |
+| `Experiments [...] are archived, and delete_experiments does not delete archives, ...` | `delete_experiments` was asked to delete an archived experiment, for example with `all_experiments=True`. Nothing was deleted. Leave the archived experiments out, or remove their archives by hand first, as described in [Deleting experiments](#deleting-experiments). |
 | `No new experiments to run. Will skip execution.` | Every experiment has been submitted or has finished. Pass `retry_failed=True` to run the failed ones. |
 | `Experiment '<name>' is not completed (status: RUNNING). Skipping parsing profiling data.` | Only finished experiments are parsed. Wait for the run to finish. |
 | `The profiling data of experiments [...] still has a 'run' dimension, ...` | The experiments ran several times. See [Reducing the runs](run-to-run-variability.md#reducing-the-runs). |
