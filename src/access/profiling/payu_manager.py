@@ -1002,6 +1002,9 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         from PBS: 48 cores on `normal`, 104 on `normalsr`. Taking the same size here, from
         _PAYU_QUEUE_NODE_SIZES, reproduces the request Payu made rather than guessing at it.
 
+        This is Payu's rule under PBS, the scheduler of Gadi, and the only one reproduced here. Under
+        `scheduler: slurm`, Payu sizes the request on nodes of 64 cores, whatever the queue and `platform` say.
+
         Args:
             payu_config (dict): Parsed contents of the experiment's config.yaml.
 
