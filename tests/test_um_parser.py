@@ -293,6 +293,14 @@ def test_um_metrics(um_parser, um_required_metrics):
     )
 
 
+def test_um7_parsing_with_windows_line_endings(tmp_path, um_parser, um7_raw_profiling_data, um7_parsed_profile_data):
+    """A UM log whose lines end in "\\r\\n", as one copied through Windows does, is read as one ending them in "\\n"."""
+    um7_log_file = tmp_path / "um7.log"
+    um7_log_file.write_bytes(um7_raw_profiling_data.replace("\n", "\r\n").encode())
+
+    assert um_parser.parse(um7_log_file)["region"] == um7_parsed_profile_data["region"]
+
+
 def test_um7_parsing(tmp_path, um_parser, um7_raw_profiling_data, um7_parsed_profile_data):
     """Test that parsed UM7 profiling data *exactly* matches the known-correct profiling data"""
     um7_log_file = tmp_path / "um7.log"
@@ -473,6 +481,24 @@ def test_um_total_runtime_parsing(tmp_path, um_total_runtime_parser, um_total_ru
     assert parsed_log[tmax][0] == 3944.07699399998, (
         f"Incorrect total wallclock time. Expected 3944.07699399998, got {parsed_log[tmax][0]}"
     )
+
+
+def test_um_total_runtime_with_an_exponent(tmp_path, um_total_runtime_parser):
+    """Fortran may write the time with an exponent, which is part of the number."""
+    um_log_file = tmp_path / "um.log"
+    um_log_file.write_text(" Maximum Elapsed Wallclock Time:    3.94407699399998E+03\n")
+
+    assert um_total_runtime_parser.parse(um_log_file)[tmax] == [pytest.approx(3944.07699399998)]
+
+
+def test_um_total_runtime_written_twice(tmp_path, um_total_runtime_parser, um_total_runtime_raw_profiling_data):
+    """Of several lines of the total runtime, the last is read, since the UM writes that of the whole run last."""
+    um_log_file = tmp_path / "um.log"
+    um_log_file.write_text(
+        um_total_runtime_raw_profiling_data.replace("3944.07", "10.5") + um_total_runtime_raw_profiling_data
+    )
+
+    assert um_total_runtime_parser.parse(um_log_file)[tmax] == [3944.07699399998]
 
 
 def test_um_total_runtime_parsing_missing_section(tmp_path, um7_raw_profiling_data, um_total_runtime_parser):

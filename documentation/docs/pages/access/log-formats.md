@@ -106,7 +106,7 @@ separately.
 - FMS truncates clock names to 32 characters, so a region may have to be named as it is truncated, such as
   `Ocean grid generation and remapp`.
 - `FMSProfilingParser` expects every line of the table to be a clock. If it cannot read a line, it raises an
-  error instead of silently leaving the clock out.
+  error instead of silently leaving the clock out. It raises an error for a table without any clock too.
 - In an ESMF summary, the same region can appear in several places of the call tree. By default,
   `ESMFSummaryProfilingParser` merges them into one region. ESMF's mean time is the mean over the persistent
   execution threads (PETs) of the total time each PET spent in the region. This means that the mean times of the
@@ -120,6 +120,8 @@ separately.
 - ESMF writes `MULTIPLE` as the count of a region that not every PET ran the same number of times.
   `ESMFSummaryProfilingParser` keeps such a region, with NaN as its `count`. A merged region has a NaN count too
   if one of its places has one.
+- The UM writes the timer output of the whole run at the end of the run. If a log has several lines of the maximum
+  elapsed wallclock time, `UMTotalRuntimeParser` reads the last.
 - The model logs of ACCESS-OM3 and the UM logs of the Rose suites are optional. If a Payu run did not write one of
   them, the log is simply left out. A Rose suite hands the UM parsers the log of every task, so most of these logs are
   not in their format, and a task log that is missing is skipped with an INFO message. A log that its parser refuses

@@ -215,6 +215,9 @@ class UMTotalRuntimeParser(ProfilingParser):
      Maximum Elapsed Wallclock Time:    3944.07699399998
      Speedup:    207.982225436750
     ```
+
+    The UM writes the timer output of the whole run last, so where a file has several lines of the maximum elapsed
+    wallclock time, the last is read.
     """
 
     _metrics = [tmax]
@@ -234,17 +237,19 @@ class UMTotalRuntimeParser(ProfilingParser):
             FileNotFoundError: If file_path doesn't exist or isn't a file.
         """
         stream = _read_text_file(file_path)
+        # Fortran writes a large or a small time with an exponent, such as 3.944E+03.
         total_runtime_pattern = re.compile(
-            r"Maximum\s+Elapsed\s+Wallclock\s+Time\s*:\s*(?P<total_time>[0-9.]+)\s*",
+            r"Maximum\s+Elapsed\s+Wallclock\s+Time\s*:\s*(?P<total_time>\d*\.?\d+(?:[eE][-+]?\d+)?)\s*",
             re.MULTILINE,
         )
-        total_runtime_match = total_runtime_pattern.search(stream)
-        if not total_runtime_match:
+        total_runtime_matches = total_runtime_pattern.findall(stream)
+        if not total_runtime_matches:
             logger.debug("Total runtime pattern: %s", total_runtime_pattern)
             logger.debug("Input string: %s", stream)
             raise ValueError("No matching total runtime line found.")
 
-        total_time = float(total_runtime_match.group("total_time"))
+        # The timer output of the whole run is the last the UM writes.
+        total_time = float(total_runtime_matches[-1])
         logger.debug(f"Found total UM runtime: {total_time} seconds")
 
         return {"region": ["um_total_walltime"], tmax: [total_time]}

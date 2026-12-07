@@ -97,6 +97,23 @@ def test_read_text_file(tmp_path):
         _read_text_file(tmp_path / "nonexistent.log")
 
 
+def test_read_text_file_with_a_byte_that_is_not_utf8(tmp_path):
+    """One byte of another encoding, such as a name written in Latin-1, does not make the whole log unreadable: it
+    is read as the replacement character."""
+    log = tmp_path / "fms.log"
+    log.write_bytes(b" NOTE from PE 0: caf\xe9\nTotal runtime\n")
+
+    assert _read_text_file(log) == " NOTE from PE 0: caf\ufffd\nTotal runtime\n"
+
+
+def test_read_text_file_with_windows_line_endings(tmp_path):
+    """A log copied through Windows ends its lines in "\\r\\n", which is read as "\\n", as every parser expects."""
+    log = tmp_path / "fms.log"
+    log.write_bytes(b"first\r\nsecond\rthird\n")
+
+    assert _read_text_file(log) == "first\nsecond\nthird\n"
+
+
 @pytest.fixture(scope="module")
 def per_pe_dataset():
     """Dataset with a 'pe' dimension for testing aggregate_pe_data, with units as ProfilingLog.parse gives it.
@@ -167,6 +184,42 @@ def test_aggregate_pe_data_without_units():
 
     assert result[pe_statistic(tmin, "max")].pint.units == tmin.units
     assert magnitude(result, tmin, "max", "r1") == pytest.approx(3.0)
+
+
+def test_aggregate_pe_data_converts_to_the_units_of_the_metric():
+    """Values in other units are converted to those of their metric, rather than relabelled with them."""
+    ds = xr.Dataset(
+        {tmin: xr.DataArray([[1.0, 2.0]], dims=["region", "pe"]).pint.quantify("minute")},
+        coords={"region": ["r1"], "pe": [0, 1]},
+    )
+    result = aggregate_pe_data(ds)
+
+    assert result[pe_statistic(tmin, "max")].pint.units == tmin.units
+    assert magnitude(result, tmin, "max", "r1") == pytest.approx(120.0)
+    assert magnitude(result, tmin, "total", "r1") == pytest.approx(180.0)
+    assert magnitude(result, tmin, "argmax", "r1") == 1
+    assert magnitude(result, tmin, "imbalance", "r1") == pytest.approx(1 / 1.5)
+
+
+def test_aggregate_pe_data_converts_dequantified_values():
+    """A dequantified variable keeps its units in attrs["units"], which are read, not replaced by the metric's."""
+    ds = xr.Dataset(
+        {tmin: xr.DataArray([[1.0, 2.0]], dims=["region", "pe"]).pint.quantify("minute")},
+        coords={"region": ["r1"], "pe": [0, 1]},
+    ).pint.dequantify()
+    result = aggregate_pe_data(ds)
+
+    assert magnitude(result, tmin, "max", "r1") == pytest.approx(120.0)
+
+
+def test_aggregate_pe_data_units_that_cannot_be_converted():
+    """Units of another dimension raise the TypeError the docstring names, pint's, not an exception group."""
+    ds = xr.Dataset(
+        {tmin: xr.DataArray([[1.0, 2.0]], dims=["region", "pe"]).pint.quantify("metre")},
+        coords={"region": ["r1"], "pe": [0, 1]},
+    )
+    with pytest.raises(TypeError, match="Cannot convert from 'meter'"):
+        aggregate_pe_data(ds)
 
 
 def test_pe_statistic_is_one_metric_per_statistic():
@@ -248,3 +301,15 @@ def test_flatten_hierarchical_skips_a_top_level_measurement():
 
     assert flattened["region"] == ["[ESMF]"]
     assert flattened[tavg] == [2.0]
+
+
+def test_flatten_hierarchical_a_region_without_a_value_of_a_metric():
+    """A region that only groups its children has no value of a metric, which is NaN, as a missing value is
+    elsewhere, rather than a None that makes the variable one of objects."""
+    data = {"[ESMF]": {"[ICE] RunPhase1": {tavg: 4.0}}}
+
+    flattened = flatten_hierarchical(data, [tavg])
+
+    assert flattened["region"] == ["[ESMF]", "[ICE] RunPhase1"]
+    assert np.isnan(flattened[tavg][0])
+    assert flattened[tavg][1] == 4.0

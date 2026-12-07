@@ -177,11 +177,9 @@ class TestDataThatContradictsItsMetrics:
 
         assert list(dataset[tavg].pint.dequantify().values) == [3.0, 1.0]
 
-    def test_a_value_left_out_as_none_contradicts_nothing(self):
-        """A hierarchical parser gives None for a metric a node has no value of, such as a node grouping its children.
-
-        It is passed over as NaN is, rather than compared, which raises a TypeError.
-        """
+    def test_a_value_left_out_contradicts_nothing(self):
+        """A node of a hierarchical parser leaves out a metric it has no value of, such as a node grouping its
+        children, which is NaN in a variable of numbers, and is passed over rather than compared."""
         parser = mock.Mock(spec=ProfilingParser)
         parser.metrics = [tmin, tavg, tmax, pemax]
         parser.parse.return_value = {"Root": {"Child": {tmin: 1.0, tavg: 1.5, tmax: 2.0, pemax: 3}}}
@@ -190,7 +188,9 @@ class TestDataThatContradictsItsMetrics:
         dataset = log.parse(ncpus=8)
 
         assert list(dataset.region.values) == ["Root", "Child"]
-        assert list(dataset[tmax].pint.dequantify().values) == [None, 2.0]
+        assert dataset[tmax].dtype == float
+        assert math.isnan(dataset[tmax].pint.magnitude[0])
+        assert dataset[tmax].pint.magnitude[1] == 2.0
 
     def test_per_pe_data_is_checked_pe_by_pe(self):
         log = log_of({tmin: [[1.0, 1.0], [1.0, 3.0]], tmax: [[2.0, 2.0], [2.0, 2.0]]}, pes=[0, 1])

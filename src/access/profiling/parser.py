@@ -42,6 +42,7 @@ Parsers return a plain dict. Three shapes are supported:
   the naming convention of metrics.py.
 """
 
+import math
 import os
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -135,7 +136,9 @@ def flatten_hierarchical(data: ProfilingData, metrics: list[ProfilingMetric]) ->
 
     Traverses the nested dict depth-first (pre-order: parent before children).
     At each node, string keys are treated as child region names and ProfilingMetric
-    keys as metric values — these types never collide so no separator is needed.
+    keys as metric values — these types never collide so no separator is needed. A node
+    may leave out a metric it has no value of, such as a node that only groups its children,
+    and the value is then NaN, so that the variable of the metric stays one of numbers.
 
     Args:
         data (dict): Nested dict as returned by a hierarchical parser. At each level,
@@ -152,7 +155,7 @@ def flatten_hierarchical(data: ProfilingData, metrics: list[ProfilingMetric]) ->
     def _visit(node: dict, name: str) -> None:
         result["region"].append(name)
         for m in metrics:
-            result[m].append(node.get(m))
+            result[m].append(node.get(m, math.nan))
         for key, value in node.items():
             if isinstance(key, str):  # child region — ProfilingMetric keys are not str
                 _visit(value, key)
@@ -232,7 +235,9 @@ def aggregate_pe_data(ds: xr.Dataset) -> xr.Dataset:
     | `argmax` | PE on which the maximum was recorded, as the 'pe' coordinate labels it |
     | `imbalance` | (max - min) / mean; 0 = perfectly balanced, and 0 where the mean is 0 |
 
-    PEs without a value, NaN, are left out of every statistic.
+    Values in other units than those of their metric are converted to them first, whether quantified or dequantified
+    with their units in `attrs["units"]`, and values without units are taken to be in them. PEs without a value, NaN,
+    are left out of every statistic.
 
     Args:
         ds (xr.Dataset): Dataset with a 'pe' dimension, as returned by
@@ -244,19 +249,24 @@ def aggregate_pe_data(ds: xr.Dataset) -> xr.Dataset:
 
     Raises:
         ValueError: If ds does not have a 'pe' dimension.
-        TypeError: If a variable of ds is not keyed by a ProfilingMetric.
+        TypeError: If a variable of ds is not keyed by a ProfilingMetric, or has units that cannot be converted to
+            those of its metric.
     """
     if "pe" not in ds.dims:
         raise ValueError("Dataset does not have a 'pe' dimension.")
 
-    # The statistics are computed on the bare values, and each is given the units of its own metric afterwards,
-    # which is what makes the PEs of the minimum and the maximum dimensionless.
-    values = ds.pint.dequantify()
     result_vars = {}
-    for metric in values.data_vars:
+    for metric in ds.data_vars:
         if not isinstance(metric, ProfilingMetric):
             raise TypeError(f"Variable {metric!r} is not keyed by a ProfilingMetric, so it has no statistics to name.")
-        da = values[metric]
+        # The statistics are computed on the bare values in the units of the metric, and each is given the units of
+        # its own metric afterwards, which is what makes the PEs of the minimum and the maximum dimensionless.
+        # Quantifying first reads the units a dequantified variable keeps in attrs["units"]. The quantity itself is
+        # converted, since pint-xarray's conversion wraps pint's DimensionalityError in an exception group.
+        da = ds[metric].pint.quantify()
+        if da.pint.units is not None:
+            da = da.copy(data=da.data.to(metric.units))
+        da = da.pint.dequantify()
         vmin = da.min("pe")
         vmax = da.max("pe")
         vmean = da.mean("pe")
@@ -327,6 +337,12 @@ def _test_file(file_path: str | Path | os.PathLike) -> Path:
 def _read_text_file(file_path: str | Path | os.PathLike) -> str:
     """Checks whether file_path is a valid path to a text file and tries to read it.
 
+    The file is read as UTF-8, whatever the locale. A log that is not all UTF-8, such as one holding a name written in
+    Latin-1, is still read, its bytes that are not UTF-8 being read as U+FFFD, the replacement character, so that one
+    such byte does not stop the rest of it being read. A file that is not UTF-8 and holds a NUL byte, as binary files
+    do, is refused. Every line ends in `\\n`, whatever the file ends it in, such as `\\r\\n` in a log copied through
+    Windows, since the parsers' patterns expect it.
+
     Args:
         file_path (str | Path | os.PathLike): the path to check/read
 
@@ -341,7 +357,12 @@ def _read_text_file(file_path: str | Path | os.PathLike) -> str:
 
     path = _test_file(file_path)
 
+    data = path.read_bytes()
     try:
-        return path.read_text()
+        text = data.decode("utf-8")
     except UnicodeDecodeError as e:
-        raise ValueError(f"{file_path} is not a text file.") from e
+        if b"\0" in data:
+            raise ValueError(f"{file_path} is not a text file.") from e
+        text = data.decode("utf-8", errors="replace")
+    # The lines end in "\n" alone, as read_text() made them: a pattern ending in "$" does not match before a "\r".
+    return text.replace("\r\n", "\n").replace("\r", "\n")

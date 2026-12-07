@@ -14,10 +14,11 @@ Ocean thermodynamics and tracers    72     27.377185     33.281659     29.950144
  MPP_STACK high water mark=          0
 ```
 
-Each row is a clock: its name, truncated to 32 characters, then one number per column of the header. The `pemin`
-and `pemax` columns are the lowest and highest PE of the clock's PE list, which are reported as `pelist_min` and
-`pelist_max`. The FMS of MOM5 writes no `hits` column. When a clock is detailed, FMS writes a table of the messages
-it timed after this one, under a header of its own, which is not read.
+Each row is a clock: its name, truncated to 32 characters, then one number per column of the header, an integer for
+`hits`, `grain`, `pemin` and `pemax`, and a number with a decimal point for the others. The `pemin` and `pemax` columns
+are the lowest and highest PE of the clock's PE list, which are reported as `pelist_min` and `pelist_max`. The FMS of
+MOM5 writes no `hits` column. When a clock is detailed, FMS writes a table of the messages it timed after this one,
+under a header of its own, which is not read.
 """
 
 import os
@@ -40,6 +41,8 @@ pelist_max = ProfilingMetric("highest PE", Unit("dimensionless"), "Highest PE of
 # there are any, and the line it writes once it has written all its timings.
 _MESSAGES_HEADER = ["tmin", "tmax", "tavg", "tstd", "mmin", "mmax", "mavg", "mstd", "mavg/tavg"]
 _FOOTER = "MPP_STACK high water mark="
+# The columns FMS writes as integers; it writes the others with a decimal point.
+_INTEGER_COLUMNS = ("hits", "grain", "pemin", "pemax")
 
 
 class FMSProfilingParser(ProfilingParser):
@@ -64,7 +67,7 @@ class FMSProfilingParser(ProfilingParser):
         """Implements "parse" abstract method to parse profiling data in FMS log output.
 
         Every line between the header of the table and the end of it must be a row, so that a clock is never left
-        out without notice. Blank lines are skipped.
+        out without notice, and there must be one. Blank lines are skipped.
 
         Args:
             file_path (str | Path | os.PathLike): file to parse.
@@ -73,8 +76,8 @@ class FMSProfilingParser(ProfilingParser):
             dict: Parsed timing information, with the time fraction as a percentage.
 
         Raises:
-            ValueError: If no table of FMS timings is found, if a line of the table is not a row, or if the file
-                ends before FMS has finished writing its timings.
+            ValueError: If no table of FMS timings is found, if a line of the table is not a row, if the table has
+                no row, or if the file ends before FMS has finished writing its timings.
             TypeError: If file_path cannot be converted to a valid Path object.
             FileNotFoundError: If file_path doesn't exist or isn't a file.
         """
@@ -84,8 +87,11 @@ class FMSProfilingParser(ProfilingParser):
         labels += ["tmin", "tmax", "tavg", "tstd", "tfrac", "grain", "pemin", "pemax"]
 
         # The name of a clock is anything that leaves exactly one number per column after it, digits and spaces
-        # included, since a name may end in a number.
-        profile_line = r"(?P<region>\S.*?)" + "".join(rf"\s+(?P<{label}>\d*\.?\d+)" for label in labels)
+        # included, since a name may end in a number. FMS writes the hits, the grain and the PEs as integers, and
+        # the times and the fraction with a decimal point. Telling the two apart keeps a row that misses a column,
+        # and whose name ends in a number, from being read with its columns shifted.
+        number = {label: r"\d+" if label in _INTEGER_COLUMNS else r"\d*\.\d+" for label in labels}
+        profile_line = r"(?P<region>\S.*?)" + "".join(rf"\s+(?P<{label}>{number[label]})" for label in labels)
         profiling_region_p = re.compile(profile_line)
 
         lines = iter(stream.splitlines())
@@ -111,6 +117,8 @@ class FMSProfilingParser(ProfilingParser):
                 stats[metric].append(_convert_from_string(match[label]))
         else:
             raise ValueError(f"The FMS timings of {file_path} end before FMS finished writing them.")
+        if not stats["region"]:
+            raise ValueError(f"The FMS timings of {file_path} have no clock.")
 
         # Convert time fraction to percentage
         stats[tfrac] = [val * 100 for val in stats[tfrac]]
