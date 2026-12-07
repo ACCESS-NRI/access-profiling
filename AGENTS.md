@@ -456,7 +456,8 @@ guide with the change.
   `rose-suite.conf`, so the two never disagree. That count is
   `RoseSuiteConfiguration.occupied_cpus`: the components' counts added up, or the largest of them where the
   components share the cores (`CoreSharing.SHARED`, rAM3's nests, each a job of its own). A process grid counts its
-  I/O server, which is never part of a layout.
+  I/O server, which is never part of a layout, and none where the suite writes its variable ignored, since Rose then
+  gives the suite no such variable. A variable the file does not write at all is refused, as any other is.
 
 ### Applications
 

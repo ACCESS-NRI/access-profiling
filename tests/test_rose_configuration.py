@@ -621,13 +621,36 @@ class TestRoseSuiteConfiguration:
         layout = SUITE.parse_layout(tmp_path)
         assert (layout.n_cores, layout.n_ranks) == (16 + 6, 8 + 6), "the I/O server is not part of the layout"
 
-    @pytest.mark.parametrize("io_server", [{"!!IOS": "48"}, {}], ids=["ignored", "not set"])
-    def test_an_io_server_the_suite_does_not_set_runs_on_no_cores(self, tmp_path, io_server):
+    @pytest.mark.parametrize("ignored", ["!IOS", "!!IOS"], ids=["by the user", "by a program"])
+    def test_an_io_server_the_suite_ignores_runs_on_no_cores(self, tmp_path, ignored):
         """Rose gives the suite no such variable, so it runs no I/O server. Refusing it would leave a suite whose layout
         is read with no count of its CPUs, and counting an ignored one would count 48 ranks that never run."""
-        conf = write_suite_conf(tmp_path, {"PROCX": "4", "PROCY": "2", "OMPTHR": "2", **io_server, "OCN_NPROC": "6"})
+        conf = write_suite_conf(tmp_path, {"PROCX": "4", "PROCY": "2", "OMPTHR": "2", ignored: "48", "OCN_NPROC": "6"})
 
         assert SUITE.occupied_cpus(conf) == 8 * 2 + 6
+
+    def test_an_io_server_the_suite_does_not_write_is_refused(self, tmp_path):
+        """As any other variable is: a configuration naming a variable the file lacks, such as one misspelt, describes
+        another suite, and a count without the I/O server would look right."""
+        conf = write_suite_conf(tmp_path, {"PROCX": "4", "PROCY": "2", "OMPTHR": "2", "OCN_NPROC": "6"})
+
+        with pytest.raises(ValueError, match="Cannot find the variable IOS in"):
+            SUITE.occupied_cpus(conf)
+
+    @pytest.mark.parametrize(
+        ("text", "cpus"),
+        [
+            ("[jinja2:suite.rc]\n!IOS=48\n[env]\nZ=1\n[jinja2:suite.rc]\nIOS=1\n", (8 + 1) * 2 + 6),
+            ("[jinja2:suite.rc]\nIOS=1\n[!jinja2:suite.rc]\n!IOS=48\n[jinja2:suite.rc]\n", 8 * 2 + 6),
+        ],
+        ids=["in use where written last", "ignored under a header ignored before"],
+    )
+    def test_an_io_server_is_read_in_the_state_written_last(self, tmp_path, text, cpus):
+        """Under every header of the section, in whatever state the header is written."""
+        conf = tmp_path / "rose-suite.conf"
+        conf.write_text(text + "PROCX=4\nPROCY=2\nOMPTHR=2\nOCN_NPROC=6\n")
+
+        assert SUITE.occupied_cpus(conf) == cpus
 
     def test_components_sharing_the_cores_occupy_as_many_as_the_largest(self, tmp_path):
         """As ACCESS-rAM3's nests do, each a job of its own on the same nodes."""

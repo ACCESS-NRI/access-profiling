@@ -745,7 +745,7 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         Raises:
             FileNotFoundError: If neither configuration file exists.
             ValueError: If the file that was found has no `[jinja2:suite.rc]` section, or if a variable the
-                configuration names, but for that of an I/O server, is not set in it.
+                configuration names is not set in it, but for that of an I/O server written ignored.
         """
         layout_cpus = self._layout_ncpus(path, run_path)
         if run_path is None:
@@ -793,7 +793,7 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         Raises:
             FileNotFoundError: If neither configuration file exists.
             ValueError: If the file that was found has no `[jinja2:suite.rc]` section, or if a variable the
-                configuration names, but for that of an I/O server, is not set in it.
+                configuration names is not set in it, but for that of an I/O server written ignored.
         """
         return self.application.occupied_cpus(self._suite_conf(path, run_path))
 
@@ -1098,7 +1098,8 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
             return None
 
         # A connection used as a context manager only ends a transaction, so it is closed explicitly. The URI is made
-        # by pathlib, which escapes what a URI reads otherwise, such as a '#' or a '?' in the name of the run directory.
+        # by pathlib, which escapes what a URI reads otherwise, such as a '#' or a '?' in the name of the run directory,
+        # from the resolved path, since a file URI names an absolute one and a run path may be relative.
         try:
             with closing(sqlite3.connect(cylcdb.resolve().as_uri() + "?mode=ro", uri=True)) as connection:
                 states = {row[0] for row in connection.execute("SELECT status FROM task_states")}

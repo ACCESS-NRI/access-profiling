@@ -4,6 +4,7 @@
 import hashlib
 import json
 import logging
+import os
 import re
 import shutil
 import sqlite3
@@ -165,6 +166,13 @@ class TestParseStatus:
 
         assert manager.parse_status(Path("/fake/expt"), tmp_path / name) == ProfilingExperimentStatus.DONE
         assert sorted(path.name for path in tmp_path.iterdir()) == [name], "nothing is created beside it"
+
+    def test_a_run_directory_named_relative_to_the_working_directory_is_read(self, manager, tmp_path):
+        """As `add_rose_experiment` keeps a relative `run_path`: a file URI names an absolute path."""
+        self._suite_db(tmp_path / "run#2", [0])
+
+        run_path = Path(os.path.relpath(tmp_path / "run#2"))
+        assert manager.parse_status(Path("/fake/expt"), run_path) == ProfilingExperimentStatus.DONE
 
     def test_no_task_recorded_yet_says_nothing(self, manager, tmp_path):
         self._suite_db(tmp_path, [])
@@ -1008,6 +1016,36 @@ class TestGeneratingSuites:
 
         conf = manager.experiments["exp-0001"].path / "rose-suite.conf"
         assert read_section(conf, "jinja2:suite.rc") == {"PROCX": "6", "IOS": "16", "PROCY": "4"}
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            (
+                "[jinja2:suite.rc]\nPROCX=6\n!IOS=0\n[env]\nZ=1\n[jinja2:suite.rc]\nPROCY=4\n",
+                {"PROCX": "6", "IOS": "16", "PROCY": "4"},
+            ),
+            (
+                "[jinja2:suite.rc]\nPROCX=6\n[!jinja2:suite.rc]\nIOS=0\n[jinja2:suite.rc]\nPROCY=4\n",
+                {"PROCX": "6", "IOS": "16", "PROCY": "4"},
+            ),
+            (
+                "[jinja2:suite.rc]\n# copied from [jinja2:suite.rc] of another suite\nPROCX=6\n",
+                {"PROCX": "6", "IOS": "16"},
+            ),
+        ],
+        ids=["written ignored", "written under a header ignored", "a header named in a comment"],
+    )
+    def test_a_setting_the_section_has_is_set_whatever_its_headers(self, tmp_path, home, text, expected):
+        """A setting written ignored, or under a header written ignored, is one the section has, and a header must
+        start its line: none of these is a setting added to a section written under several headers."""
+        manager = generating_manager(tmp_path)
+        (manager.work_dir / "config/rose-suite.conf").write_text(text)
+
+        manager.generate(
+            manager.plan_experiments([ConfigurationChoice({"rose-suite.conf": {"jinja2:suite.rc": {"IOS": "16"}}})])
+        )
+
+        assert read_section(manager.experiments["exp-0001"].path / "rose-suite.conf", "jinja2:suite.rc") == expected
 
     def test_a_setting_is_added_to_a_section_written_under_one_header_in_use(self, tmp_path, home):
         """The header the file ignores does not count: the setting goes at the end of the section, under the other."""
