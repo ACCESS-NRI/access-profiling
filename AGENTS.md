@@ -330,8 +330,10 @@ guide with the change.
 - **Each Payu study runs in a laboratory of its own**, `<lab_dir>/<model type>-<8 hex digits of the working directory>`
   (`_study_laboratory`). `_create_experiments` adds it, absolute, to the changes made to the control
   (`_control_options`) as `config.yaml`'s `laboratory`, which every experiment branches from and every Payu step
-  reads. `_refuse_plans` refuses a `laboratory` among those changes, and a plan whose `config.yaml` changes name a
-  `laboratory` or an `experiment`. Payu's default
+  reads, and names the control's experiment `ctrl` beside it: the clone's archive is in the laboratory it was made in,
+  and Payu refuses to check out again a branch with neither a name nor an archive in its laboratory, which every later
+  call of the generator does. `_refuse_plans` refuses a `laboratory` or an `experiment` among those changes, and a
+  plan whose `config.yaml` changes name a `laboratory` or an `experiment`. Payu's default
   laboratory is shared by every study of a model, and every study numbers its experiments from `exp-0001`, so sharing
   one makes the runner skip the experiments another study ran and `payu sweep --hard` delete its runs. The generator's
   and the runner's `lab_path` reaches Payu only while it checks a branch out, and the runner's `payu run` passes no

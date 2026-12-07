@@ -210,7 +210,8 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         control_options (dict | None): Changes made to the control before any experiment is branched from it, in
             the experiment generator's format and keyed by file, such as `{"config.yaml": {"umask": 0o2}}`. They are
             merged over the control changes of the application, and may not name a `laboratory`, which is the
-            study's own. None (the default) makes none beyond the application's.
+            study's own, nor an `experiment`, which the manager gives the control. None (the default) makes none
+            beyond the application's.
     """
 
     def __init__(
@@ -305,8 +306,9 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         Raises:
             ValueError: If this manager has no `lab_dir`, if the control states no start point, which the generator
                 needs to branch from, if the application and the control options both give a list for one key, if
-                the control options name a laboratory, if the changes of a plan name a laboratory or an experiment,
-                or if they name a walltime and the plan has one of its own.
+                the control options name a laboratory, if the changes made to the control name an experiment, if
+                the changes of a plan name a laboratory or an experiment, or if they name a walltime and the plan
+                has one of its own.
             RuntimeError: If `PAYU_LAB_PATH` is set in the environment.
         """
         if self.laboratory is None:
@@ -318,7 +320,12 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         assert self.control is not None, "the base class refuses a manager with no control before generating"
         _refuse_no_start_point(self.control)
         # Merged here, before a number is taken, rather than first in _create_experiments.
-        self._control_options()
+        if "experiment" in self._control_options().get("config.yaml", {}):
+            raise ValueError(
+                "The changes made to the control name a Payu experiment, but the manager names the control's "
+                "experiment itself, after its branch. Remove 'experiment' from the control options, or from the "
+                "control changes of the application."
+            )
         if "laboratory" in self.control_options.get("config.yaml", {}):
             raise ValueError(
                 "The control options name a Payu laboratory, but each study runs in a laboratory of its own, under "
@@ -361,8 +368,8 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         a list is therefore wrapped in another list, the generator reading a plain list as one value for each
         branch, `"REMOVE"` deletes a key, `"PRESERVE"` keeps an item of a list as the control has it, and a
         string of a Fortran namelist carries its own quotes, as `"'roundrobin'"` does. The control is changed
-        first, by the control changes of the application with the study's control options merged over them, and
-        by the study's laboratory.
+        first, by the control changes of the application with the study's control options merged over them, by
+        the study's laboratory, and by an experiment name, `ctrl`, after its branch.
 
         Args:
             plans (list[ExperimentPlan]): The experiments to create. Their changes to `config.yaml` must name
@@ -374,7 +381,8 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         Raises:
             ValueError: If this manager has no control or no `lab_dir`, if the control states no start point,
                 which the generator needs to branch from, if the control options name a laboratory, if the
-                changes of a plan name a laboratory or an experiment, or if they name a walltime and the plan has one.
+                changes made to the control name an experiment, if the changes of a plan name a laboratory or an
+                experiment, or if they name a walltime and the plan has one.
             RuntimeError: If `PAYU_LAB_PATH` is set in the environment.
             Exception: Whatever the experiment generator raises, unchanged.
         """
@@ -400,7 +408,14 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         # and the runner's lab_path reaches Payu only while it checks a branch out, and the runner's `payu run`
         # passes no laboratory, so PAYU_LAB_PATH never reaches the PBS job. The laboratory is therefore written into
         # the control, which every experiment branches from. The manager's options are left as they are.
-        control_options = {**control_options, "config.yaml": {**config_options, "laboratory": str(laboratory)}}
+        # The control is named an experiment too, after its branch. The generator checks the control out again at
+        # every later call, and Payu, given a branch with neither a name nor an archive in its laboratory, refuses
+        # to check it out: the archive of the clone is in the laboratory the clone was made in, which is not the
+        # study's. A named experiment needs no archive, and the control is never run.
+        control_options = {
+            **control_options,
+            "config.yaml": {**config_options, "laboratory": str(laboratory), "experiment": "ctrl"},
+        }
         generator_config = _generator_config(
             self.application.model_type,
             control,

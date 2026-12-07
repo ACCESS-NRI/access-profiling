@@ -718,7 +718,10 @@ def test_generate_scaling_experiments(mock_experiment_generator, manager):
     assert config["test_path"] == str(manager.work_dir)
     assert config["repository_directory"] == "config"
     assert config["control_branch_name"] == "ctrl"
-    assert config["Control_Experiment"] == {"some": "option", "config.yaml": {"laboratory": str(manager.laboratory)}}
+    assert config["Control_Experiment"] == {
+        "some": "option",
+        "config.yaml": {"laboratory": str(manager.laboratory), "experiment": "ctrl"},
+    }
 
     # One perturbation experiment per layout, numbered sequentially
     perturbations = config["Perturbation_Experiment"]
@@ -1899,6 +1902,7 @@ class TestLaboratory:
                 ValueError,
                 "name a Payu laboratory",
             ),
+            (Path("/fake/lab"), {}, {"config.yaml": {"experiment": "mine"}}, ValueError, "name a Payu experiment"),
         ],
     )
     @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
@@ -1930,11 +1934,39 @@ class TestLaboratory:
             self.generate(manager, control_options)
 
         assert mock_experiment_generator.call_args[0][0]["Control_Experiment"] == {
-            "config.yaml": {"umask": 18, "laboratory": str(manager.laboratory)},
+            "config.yaml": {"umask": 18, "laboratory": str(manager.laboratory), "experiment": "ctrl"},
             "MOM_input": {"DT": 1800.0},
         }
         assert control_options == {"config.yaml": {"umask": 18}, "MOM_input": {"DT": 1800.0}}
         assert str(manager.laboratory) in caplog.text, "the user is told where the runs are"
+
+    @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
+    def test_the_control_is_named_an_experiment(self, mock_experiment_generator, manager):
+        """Every later call of the generator checks the control out again, and Payu refuses to check out a branch
+        it can name only from an archive in its laboratory: the clone made its archive in the laboratory it was
+        made in, which is not the study's. A named experiment needs none."""
+        self.generate(manager, {})
+
+        assert mock_experiment_generator.call_args[0][0]["Control_Experiment"]["config.yaml"]["experiment"] == "ctrl"
+
+    @pytest.mark.parametrize(
+        "control_options, control_changes",
+        [({"config.yaml": {"experiment": "mine"}}, {}), ({}, {"config.yaml": {"experiment": "mine"}})],
+    )
+    @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
+    def test_an_experiment_in_the_changes_to_the_control_is_refused(
+        self, mock_experiment_generator, manager, control_options, control_changes
+    ):
+        """The study's or the application's, it would otherwise silently lose to the name the manager gives."""
+        with (
+            mock.patch.object(
+                MockPayuConfiguration, "control_changes", new_callable=mock.PropertyMock, return_value=control_changes
+            ),
+            pytest.raises(ValueError, match="The changes made to the control name a Payu experiment"),
+        ):
+            self.generate(manager, control_options)
+        mock_experiment_generator.assert_not_called()
+        assert not (manager.work_dir / STUDY_FILENAME).exists(), "nor is a number taken"
 
     @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
     def test_a_laboratory_in_the_control_options_is_refused(self, mock_experiment_generator, manager):
@@ -2511,7 +2543,7 @@ class TestConfigurationChoices:
         config = mock_experiment_generator.call_args[0][0]
         assert config["Control_Experiment"] == {
             "some": "option",
-            "config.yaml": {"laboratory": str(manager.laboratory)},
+            "config.yaml": {"laboratory": str(manager.laboratory), "experiment": "ctrl"},
         }
         assert self.blocks(mock_experiment_generator) == {
             "exp-0001": {"branches": ["exp-0001"], "config.yaml": {"walltime": "2:00:00", "experiment": "exp-0001"}},
