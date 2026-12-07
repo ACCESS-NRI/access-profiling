@@ -220,6 +220,17 @@ class TestWhatIsRefused:
         with pytest.raises(ValueError, match=match):
             CICEPartitioning(**kwargs)
 
+    def test_pairs_given_as_lists_are_kept_as_tuples(self):
+        """As a list is read from a file. A list would fail to hash, which the cache of the chosen blocks needs."""
+
+        chosen = CICEPartitioning(grid=[360, 324], distribution_type="roundrobin", blocks_per_rank_range=[5, 8])
+        pinned = CICEPartitioning(grid=[360, 324], block_shape=[15, 324])
+
+        assert chosen == CICEPartitioning(grid=(360, 324), distribution_type="roundrobin", blocks_per_rank_range=(5, 8))
+        assert chosen.blocks(24) is not None
+        assert pinned == CICEPartitioning(grid=(360, 324), block_shape=(15, 324))
+        assert hash(pinned) == hash(CICEPartitioning(grid=(360, 324), block_shape=(15, 324)))
+
     @pytest.mark.parametrize("n_ranks", [0, -4])
     def test_a_rank_count_that_is_not_positive(self, n_ranks):
         """No scheme divides a grid among no ranks, and the grid has to be named or the report says nothing."""

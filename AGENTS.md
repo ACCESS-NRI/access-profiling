@@ -506,7 +506,8 @@ guide with the change.
 - **The OM3 presets choose CICE6's blocks from the rank count** (`OM3_CICE6_BLOCKS_PER_RANK_RANGE`), as the user's
   studies do, with the distribution and the processor shape their control states. A preset's name is part of every
   layout key (`MC-100km`, `MCW-100km`), so changing it means a study no longer recognises its experiments.
-- **`CICEPartitioning` must stay hashable**: `_choose_blocks` is cached on it with `functools.cache`.
+- **`CICEPartitioning` must stay hashable**: `_choose_blocks` is cached on it with `functools.cache`, so
+  `__post_init__` keeps its pairs as tuples, whatever sequence they are given as.
 - **`config_changes` returns what experiment-generator merges into the control, in its format**: a list is wrapped
   in another list, and `"PRESERVE"` holds a position, because the generator merges lists by position and truncates
   them. [Adding an application](documentation/docs/pages/developer-guide/adding-an-application.md) has the details.

@@ -108,6 +108,9 @@ class CICEPartitioning:
     carries into the tree, which constraints every layout of it must satisfy, and what has to be written into
     the namelist to realise a layout. None of it is stated twice.
 
+    The grid, the block shape and the range of blocks per rank may be given as lists, and are kept as tuples, so that
+    the partitioning stays hashable.
+
     Args:
         grid (tuple[int, int]): The global grid, as nx_global and ny_global.
         distribution_type (str): The `distribution_type` of the control's domain_nml. Defaults to "cartesian".
@@ -151,6 +154,10 @@ class CICEPartitioning:
     namelist_group: str = "domain_nml"
 
     def __post_init__(self) -> None:
+        # A list would pass the checks below and then fail to hash, which the cache of _choose_blocks needs.
+        object.__setattr__(self, "grid", tuple(self.grid))
+        object.__setattr__(self, "block_shape", _tuple_or_none(self.block_shape))
+        object.__setattr__(self, "blocks_per_rank_range", _tuple_or_none(self.blocks_per_rank_range))
         if len(self.grid) != 2 or any(extent <= 0 for extent in self.grid):
             raise ValueError(
                 f"CICEPartitioning.grid must be two positive extents, nx_global and ny_global. Got {self.grid}."
@@ -522,6 +529,11 @@ def _namelist_group(directory: Path, namelist_path: str, namelist_group: str) ->
     if (group.get("block_size_x") is None) != (group.get("block_size_y") is None):
         raise ValueError(f"{path} states one block extent and not the other.")
     return group
+
+
+def _tuple_or_none(pair: tuple[int, int] | None) -> tuple[int, int] | None:
+    """Returns a pair as a tuple, whatever sequence it was given as, or None where there is none."""
+    return None if pair is None else tuple(pair)
 
 
 def _ceil_div(numerator: int, denominator: int) -> int:
