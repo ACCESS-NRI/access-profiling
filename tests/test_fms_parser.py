@@ -274,6 +274,13 @@ def test_fms_table_without_a_row(tmp_path, fms_hits_parser):
         fms_hits_parser.parse(write_log(tmp_path, HEADER + FOOTER))
 
 
+def test_fms_blank_line_between_clocks(tmp_path, fms_hits_parser):
+    """A blank line in the table is passed over, and the clocks after it are still read."""
+    stats = fms_hits_parser.parse(write_log(tmp_path, HEADER + fms_row("Ocean") + "\n" + fms_row("Ice") + FOOTER))
+
+    assert stats["region"] == ["Ocean", "Ice"]
+
+
 def test_fms_unfinished_table(tmp_path, fms_hits_parser, fms_hits_log_text):
     """A table that the file ends in the middle of, as when a run is killed while writing it, is an error."""
     truncated = fms_hits_log_text[: fms_hits_log_text.index("Ocean dynamics")]

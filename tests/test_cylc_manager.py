@@ -556,22 +556,23 @@ def test_delete_experiments_warns_for_missing_directories(tmp_path, caplog):
 
 
 def test_delete_experiments_dry_run_keeps_directories_and_manager_state(tmp_path, caplog):
-    """Dry runs should report actions without deleting directories or manager entries."""
+    """Dry runs should report actions without deleting directories or manager entries, for every experiment named."""
 
     manager = mock_manager(tmp_path / "work", tmp_path / "archive")
-    exp_path = tmp_path / "work/u-aa123"
-    run_path = tmp_path / "runs/u-aa123"
-    exp_path.mkdir(parents=True)
-    run_path.mkdir(parents=True)
-    manager.experiments["u-aa123"] = ProfilingExperiment(path=exp_path, run_path=run_path)
+    paths = {name: (tmp_path / "work" / name, tmp_path / "runs" / name) for name in ("u-aa123", "u-bb456")}
+    for name, (exp_path, run_path) in paths.items():
+        exp_path.mkdir(parents=True)
+        run_path.mkdir(parents=True)
+        manager.experiments[name] = ProfilingExperiment(path=exp_path, run_path=run_path)
 
     with caplog.at_level(logging.INFO):
-        manager.delete_experiments(experiments=["u-aa123"], dry_run=True)
+        manager.delete_experiments(experiments=list(paths), dry_run=True)
 
-    assert "u-aa123" in manager.experiments
-    assert exp_path.is_dir()
-    assert run_path.is_dir()
-    assert f"Dry run: would delete experiment directory '{exp_path}' and run directory '{run_path}'." in caplog.text
+    for name, (exp_path, run_path) in paths.items():
+        assert name in manager.experiments
+        assert exp_path.is_dir()
+        assert run_path.is_dir()
+        assert f"Dry run: would delete experiment directory '{exp_path}' and run directory '{run_path}'." in caplog.text
 
 
 def test_a_dry_run_of_a_suite_without_a_run_directory(tmp_path, caplog):

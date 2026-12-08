@@ -468,14 +468,16 @@ class TestUnreadableArchives:
         assert found.experiments["release"].status == ProfilingExperimentStatus.DONE
 
     def test_the_others_are_still_found(self, tmp_path):
+        """Those read before it and those after it."""
         archive_dir = tmp_path / "archive_dir"
         archive_dir.mkdir()
         tarfile.open(archive_dir / "exp-0001.tar.gz", "w:gz").close()
         (archive_dir / "exp-0002.tar.gz").write_bytes(b"")
+        tarfile.open(archive_dir / "exp-0003.tar.gz", "w:gz").close()
 
         manager = MockProfilingManager(paths=[], archive_dir=archive_dir)
 
-        assert list(manager.experiments) == ["exp-0001"]
+        assert list(manager.experiments) == ["exp-0001", "exp-0003"]
 
     def test_a_record_in_another_format_is_still_refused(self, tmp_path):
         """A record that can be read and is not in this version's format is not damage, and is not skipped."""
@@ -513,7 +515,8 @@ class TestUpdateStatuses:
     def test_only_archived_experiments_are_left_alone(self):
         """Every other state can still move, so every other state is asked about."""
 
-        paths = [Path("/a/new"), Path("/a/running"), Path("/a/done"), Path("/a/failed"), Path("/a/archived")]
+        # The archived experiment is not the last, so that those after it are seen to be asked too.
+        paths = [Path("/a/new"), Path("/a/archived"), Path("/a/running"), Path("/a/done"), Path("/a/failed")]
         manager = MockProfilingManager(paths)
         for name in manager.experiments:
             manager.experiments[name].status = ProfilingExperimentStatus[name.upper()]
@@ -611,9 +614,12 @@ def test_parse_profiling_data_picks_up_a_run_that_has_since_finished():
 
 
 def test_parse_profiling_data_skips_a_run_that_failed(caplog):
-    """Test that a crashed run is reported as FAILED rather than left looking like it is still going."""
+    """Test that a crashed run is reported as FAILED rather than left looking like it is still going.
 
-    manager = MockProfilingManager([Path("/a/expt")])
+    The experiment after it is still parsed.
+    """
+
+    manager = MockProfilingManager([Path("/a/expt"), Path("/a/done")])
     manager.experiments["expt"].status = ProfilingExperimentStatus.RUNNING
     manager._mock_status = {"expt": ProfilingExperimentStatus.FAILED}
 
@@ -621,7 +627,7 @@ def test_parse_profiling_data_skips_a_run_that_failed(caplog):
         results = manager.parse_profiling_data()
 
     assert manager.experiments["expt"].status == ProfilingExperimentStatus.FAILED
-    assert "expt" not in results.data
+    assert list(results.data) == ["done"]
     assert results.skipped == {"expt": "its status is FAILED"}, "the results say why it is not among them"
     assert "FAILED" in caplog.text
 
@@ -1226,7 +1232,10 @@ def test_parse_profiling_data_runs_sorted():
 
 
 def test_parse_profiling_data_missing_run_log():
-    """If all but one run fail to produce a log, the result has no 'run' dimension."""
+    """If all but one run fail to produce a log, the result has no 'run' dimension.
+
+    The run that produced none comes first, so that the run after it is seen to be read.
+    """
 
     manager = MockProfilingManager(paths=[Path("/fake/work_dir/exp1")])
     present = mock.MagicMock()
@@ -1236,7 +1245,7 @@ def test_parse_profiling_data_missing_run_log():
     missing.optional = True
     missing.parse.side_effect = FileNotFoundError("Mocked missing file.")
 
-    with mock.patch.object(manager, "profiling_logs", return_value={"component": {0: present, 1: missing}}):
+    with mock.patch.object(manager, "profiling_logs", return_value={"component": {0: missing, 1: present}}):
         results = manager.parse_profiling_data()
 
     ds = results.data["exp1"]["component"]

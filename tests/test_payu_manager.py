@@ -12,7 +12,14 @@ from unittest import mock
 
 import pandas as pd
 import pytest
-from access.config import Domain, FixedAllocation, FixedThreadsPerRankConstraint, ParallelComponent, RootAllocation
+from access.config import (
+    Domain,
+    FixedAllocation,
+    FixedThreadsPerRankConstraint,
+    FreeAllocation,
+    ParallelComponent,
+    RootAllocation,
+)
 from conftest import grid_of
 
 from access.profiling.control import GitControlSource
@@ -629,15 +636,16 @@ class TestAddedVersions:
         }
 
     def test_a_job_file_that_cannot_be_read_is_left_out(self, manager, caplog):
+        """The runs after it are still read."""
         release = manager.work_dir / "release"
-        write_job_file(release, 0, self.job_info("1f0c3a9"))
-        unreadable = write_job_file(release, 1, {})
+        unreadable = write_job_file(release, 0, {})
         unreadable.write_text("{ cut short")
+        write_job_file(release, 1, self.job_info("1f0c3a9"))
 
         with caplog.at_level(logging.DEBUG, logger="access.profiling.payu_manager"):
             engine = self.engine_of_added(manager)
 
-        assert [run["run"] for run in engine["runs"]] == [0]
+        assert [run["run"] for run in engine["runs"]] == [1]
         assert f"Could not read the Payu job file {unreadable}" in caplog.text
 
     def test_a_job_file_that_is_not_a_json_object_is_left_out(self, manager, caplog):
@@ -1103,6 +1111,38 @@ class TestTheSizesOfAScalingPlan:
 
         assert plan.table["cores"].tolist() == [4] * 4
         assert "4 of the 4 layouts found for 1.5 nodes (6 cores) were already planned for 1.0 nodes" in caplog.text
+
+    def test_the_layouts_a_size_does_not_share_with_an_earlier_one_are_planned_for_it(self, manager):
+        """Those it shares are passed over, and those after them are still planned.
+
+        An ocean of one or two cores beside an atmosphere of two finds the four layouts of 4 cores at 6 cores, with
+        two cores idle, and then two of its own, with three idle.
+        """
+        plan = manager.plan_scaling_experiments(
+            num_nodes_list=[1.0, 1.5],
+            cores_per_node=4,
+            walltime=2.0,
+            allocations=lambda nodes: (
+                MOCK_ALLOCATIONS
+                if nodes == 1.0
+                else RootAllocation(
+                    subcomponents={"atm": FixedAllocation(2), "ocn": FreeAllocation(min_cores=1, max_cores=2)}
+                )
+            ),
+        )
+
+        assert plan.table["cores"].tolist() == [4] * 4 + [6] * 2
+        assert plan.table["layout"].tolist()[4:] == ["mock_atm_1x2_ocn_1x1", "mock_atm_2x1_ocn_1x1"]
+
+    def test_a_size_with_no_layout_is_passed_over_and_the_next_planned(self, manager, caplog):
+        """Two cores cannot hold the four the allocations fix, so only the size after it has experiments."""
+        with caplog.at_level(logging.WARNING):
+            plan = manager.plan_scaling_experiments(
+                num_nodes_list=[0.5, 1.0], cores_per_node=4, walltime=2.0, allocations=MOCK_ALLOCATIONS
+            )
+
+        assert plan.table["cores"].tolist() == [4] * 4
+        assert "No layouts found for 0.5 nodes (2 cores)" in caplog.text
 
     def test_a_size_sharing_no_layout_with_an_earlier_one_says_nothing(self, manager, caplog):
         with caplog.at_level(logging.WARNING):
@@ -2866,10 +2906,14 @@ class TestPlans:
 
     @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
     def test_an_experiment_run_again_since_the_plan_is_not_rewritten(self, mock_experiment_generator, manager, caplog):
-        """Its job may be running, so the engine is asked again, and only what is still FAILED is regenerated."""
+        """Its job may be running, so the engine is asked again, and only what is still FAILED is regenerated.
+
+        Without the allocations, the plan has new experiments after it, which are still created.
+        """
         manager.generate(self.plan(manager))
         manager.experiments["exp-0002"].status = ProfilingExperimentStatus.FAILED
-        plan = self.plan(manager, regenerate_failed=True)
+        plan = self.plan(manager, allocations=None, regenerate_failed=True)
+        assert not plan.experiments[-1].regenerating
         mock_experiment_generator.reset_mock()
         failed = manager.experiments["exp-0002"].path
         write_job_file(failed, 0, {"stage": "archive", "payu_run_status": 0})
@@ -2877,12 +2921,15 @@ class TestPlans:
         with caplog.at_level(logging.INFO):
             created = manager.generate(plan)
 
-        mock_experiment_generator.assert_not_called()
+        new = [f"exp-{number:04d}" for number in range(5, 4 + len(plan.experiments))]
+        perturbations = mock_experiment_generator.call_args[0][0]["Perturbation_Experiment"]
+        assert [block["branches"][0] for block in perturbations.values()] == new
         assert created["outcome"].to_dict() == {
             "exp-0001": "skipped: already in the study",
             "exp-0002": "skipped: no longer failed",
             "exp-0003": "skipped: already in the study",
             "exp-0004": "skipped: already in the study",
+            **dict.fromkeys(new, "created"),
         }
         assert created.loc["exp-0002", "status"] == "DONE"
         assert "Experiment exp-0002 is DONE now, not FAILED, so it is left as it is." in caplog.text
@@ -2904,7 +2951,8 @@ class TestPlans:
         table = manager.generate(plan)
 
         created = [name for name in manager.experiments if name > "exp-0004"]
-        assert created, "without the allocations, the plan has layouts that the study did not hold"
+        assert not plan.experiments[-1].regenerating, "without the allocations, new layouts follow the regenerated one"
+        assert len(created) == len(plan.experiments) - 1, "every experiment of the plan but the regenerated one"
         assert table["outcome"].to_dict() == {
             "exp-0001": "skipped: already in the study",
             "exp-0002": "regenerated",

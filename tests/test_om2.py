@@ -1,6 +1,7 @@
 # Copyright 2025 ACCESS-NRI and contributors. See the top-level COPYRIGHT file for details.
 # SPDX-License-Identifier: Apache-2.0
 
+import dataclasses
 from pathlib import Path
 from unittest import mock
 
@@ -18,6 +19,7 @@ from access.profiling.models.om2 import (
     OM2_025DEG_CORES,
     OM2_1DEG,
     OM2_1DEG_CORES,
+    OM2_1DEG_GRID,
     OM2_CICE5_NAME,
     OM2_MOM5_NAME,
     OM2_YATM_NAME,
@@ -59,6 +61,7 @@ def test_om2_names_the_model_payu_runs():
     assert {preset.model_type for preset in (OM2_1DEG, OM2_025DEG, OM2_01DEG)} == {"access-om2"}
     assert [preset.name for preset in (OM2_1DEG, OM2_025DEG, OM2_01DEG)] == ["1deg", "025deg", "01deg"]
     assert OM2_1DEG.parallel_component.name == "ACCESS-OM2 1deg"
+    assert [component.name for component in OM2_1DEG.parallel_component.subcomponents] == ["YATM", "MOM5", "CICE5"]
 
 
 def test_om2_1deg_reproduces_the_released_layout(one_degree_layout):
@@ -130,14 +133,14 @@ def test_om2_1deg_sea_ice_shares_out_its_block_columns():
 
 
 @pytest.mark.parametrize(
-    ("configuration", "cores", "total_cores", "mom5", "cice5", "grid"),
+    ("configuration", "cores", "total_cores", "mom5", "cice5", "grid", "masked"),
     [
-        pytest.param(OM2_025DEG, OM2_025DEG_CORES, 2282, 1920, 361, (48, 40), id="025deg"),
-        pytest.param(OM2_01DEG, OM2_01DEG_CORES, 6723, 6000, 722, (80, 75), id="01deg"),
+        pytest.param(OM2_025DEG, OM2_025DEG_CORES, 2282, 1920, 361, (48, 40), 1456, id="025deg"),
+        pytest.param(OM2_01DEG, OM2_01DEG_CORES, 6723, 6000, 722, (80, 75), 4358, id="01deg"),
     ],
 )
 def test_om2_finer_resolutions_choose_the_sea_ice_rank_count_alone(
-    configuration, cores, total_cores, mom5, cice5, grid
+    configuration, cores, total_cores, mom5, cice5, grid, masked
 ):
     """Roundrobin and sectrobin form no process grid, so the sea ice is given its ranks and nothing else.
 
@@ -148,7 +151,8 @@ def test_om2_finer_resolutions_choose_the_sea_ice_rank_count_alone(
 
     assert layout.sub_layouts[2].decomposition is None
     assert layout.idle_cores == 0
-    assert cores[OM2_CICE5_NAME] == cice5 and cores[OM2_MOM5_NAME] < mom5
+    expected = {OM2_YATM_NAME: 1, OM2_MOM5_NAME: masked, OM2_CICE5_NAME: cice5}
+    assert cores == expected, "the release's counts, the ocean's with its land-only ranks masked out"
 
     changes = configuration.config_changes(layout)
     nx, ny = configuration.ocean.shape
@@ -281,6 +285,16 @@ RUNTIME_CICE_IN = """&domain_nml
     processor_shape = 'slenderX1'
 /
 """
+RUNTIME_CICE_IN_FINER = """&domain_nml
+    block_size_x = {}
+    block_size_y = {}
+    distribution_type = '{}'
+    nprocs = {}
+    nx_global = {}
+    ny_global = {}
+    processor_shape = 'square-ice'
+/
+"""
 # The domain_nml of release-1deg_jra55_ryf-4.1, whose CICE5 is compiled for its grid and its blocks.
 COMPILED_CICE_IN = """&domain_nml
     distribution_type = 'cartesian'
@@ -312,6 +326,19 @@ class TestOM2FromControl:
 
         assert OM2Configuration.from_control(control, name="1deg") == OM2_1DEG
         assert OM2Configuration.from_control(control).name == "1deg_jra55_ryf", "the jobname, with no name given"
+
+    @pytest.mark.parametrize(
+        ("cice_in", "preset"),
+        [
+            (RUNTIME_CICE_IN_FINER.format(30, 27, "roundrobin", 361, 1440, 1080), OM2_025DEG),
+            (RUNTIME_CICE_IN_FINER.format(40, 30, "sectrobin", 722, 3600, 2700), OM2_01DEG),
+        ],
+        ids=["025deg", "01deg"],
+    )
+    def test_a_finer_runtime_grid_control_reads_as_the_preset_of_its_resolution(self, tmp_path, cice_in, preset):
+        """Its blocks, distribution type and processor shape included, which its namelist states as the preset does."""
+
+        assert OM2Configuration.from_control(_om2_control(tmp_path, cice_in), name=preset.name) == preset
 
     def test_a_control_whose_cice5_is_built_for_its_grid_reads_as_one_stating_none(self, tmp_path):
         """The -4.1 and _bgc releases: no setting of their control states the grid, so nothing here can tell it."""
@@ -382,11 +409,22 @@ class TestOM2StatingNoGrid:
 
         assert {sub.name: sub.n_cores for sub in layout.sub_layouts} == OM2_1DEG_CORES
 
-    def test_its_layouts_are_not_searched_for(self):
+    @pytest.mark.parametrize(
+        "configuration",
+        [
+            STATING_NO_GRID,
+            dataclasses.replace(STATING_NO_GRID, ocean=OM2_1DEG_GRID),
+            dataclasses.replace(OM2_1DEG, ocean=None),
+        ],
+        ids=["neither", "no sea ice", "no ocean"],
+    )
+    def test_its_layouts_are_not_searched_for(self, configuration):
+        """Nor are those of one stating either alone, which would fail in the search with less advice."""
+
         with pytest.raises(
             ValueError, match=r"states no grid, so its layouts can be neither.*access-om2/2026\.08\.002"
         ):
-            _ = STATING_NO_GRID.parallel_component
+            _ = configuration.parallel_component
 
     def test_no_layout_is_written_for_it(self, one_degree_layout):
         """A layout given in a configuration choice gets the same advice as a search."""
@@ -404,9 +442,27 @@ def test_om2_ships_a_control_for_every_released_configuration():
 
     sources = {name: value for name, value in vars(om2).items() if name.endswith("_SOURCE")}
 
-    assert len(sources) == 18
-    for source in sources.values():
-        assert source.repository == om2.OM2_CONFIGS_REPOSITORY
-        assert source.start_point.startswith("release-")
-    assert om2.OM2_1DEG_JRA55_RYF_SOURCE.start_point == "release-1deg_jra55_ryf-4.1"
-    assert om2.OM2_01DEG_JRA55_IAF_WOMBATLITE_SOURCE.start_point == "release-01deg_jra55_iaf+wombatlite-3.0"
+    assert {source.repository for source in sources.values()} == {"git@github.com:ACCESS-NRI/access-om2-configs.git"}
+    assert {name: source.start_point for name, source in sources.items()} == {
+        f"OM2_{resolution.upper()}_JRA55_{forcing.upper()}{variant}_SOURCE": (
+            f"release-{resolution}_jra55_{forcing}{release}"
+        )
+        for resolution in ("1deg", "025deg", "01deg")
+        for forcing in ("ryf", "iaf")
+        for variant, release in (("", "-4.1"), ("_BGC", "_bgc-3.0"), ("_WOMBATLITE", "+wombatlite-3.0"))
+    }
+
+
+class TestOM2ConfigurationsAreValues:
+    """A configuration is a value that names experiments, so it cannot change once built, and its fields are named."""
+
+    def test_it_cannot_be_changed(self):
+        """Assigning to a field raises, rather than renaming the experiments of a study."""
+        configuration = OM2Configuration(name="frozen", ocean=None, sea_ice=None)
+        with pytest.raises(dataclasses.FrozenInstanceError, match="cannot assign to field 'name'"):
+            configuration.name = "other"
+
+    def test_it_is_built_by_keyword(self):
+        """Positional arguments are refused."""
+        with pytest.raises(TypeError, match="takes 1 positional argument"):
+            OM2Configuration("frozen", None, None)

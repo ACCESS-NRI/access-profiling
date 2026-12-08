@@ -323,10 +323,7 @@ def test_um7_parsing(tmp_path, um_parser, um7_raw_profiling_data, um7_parsed_pro
     um7_log_file.write_text(um7_raw_profiling_data)
     stats = um_parser.parse(um7_log_file)
 
-    # Might also be worthwhile to check that the 'region' key exists first
-    assert len(stats["region"]) == len(um7_parsed_profile_data["region"]), (
-        f"Number of matched regions should be *exactly* {len(um7_parsed_profile_data['region'])}"
-    )
+    assert stats["region"] == um7_parsed_profile_data["region"]
 
     for metric in um_parser.metrics:
         for idx, region in enumerate(stats["region"]):
@@ -423,10 +420,7 @@ def test_um7_parser_extra_front_column_integer(
     um7_log_file.write_text(um7_malformed_data_extra_front_column_with_integer_data)
     stats = um_parser.parse(um7_log_file)
 
-    # Might also be worthwhile to check that the 'region' key exists first
-    assert len(stats["region"]) == len(um7_parsed_profile_data["region"]), (
-        f"Number of matched regions should be *exactly* {len(um7_parsed_profile_data['region'])}"
-    )
+    assert stats["region"] == um7_parsed_profile_data["region"]
 
     for metric in um_parser.metrics:
         for idx, region in enumerate(stats["region"]):
@@ -460,10 +454,7 @@ def test_um13_parsing(tmp_path, um_parser, um13_raw_profiling_data, um13_parsed_
     um13_log_file.write_text(um13_raw_profiling_data)
     stats = um_parser.parse(um13_log_file)
 
-    # Might also be worthwhile to check that the 'region' key exists first
-    assert len(stats["region"]) == len(um13_parsed_profile_data["region"]), (
-        f"Number of matched regions should be *exactly* {len(um13_parsed_profile_data['region'])}"
-    )
+    assert stats["region"] == um13_parsed_profile_data["region"]
 
     for metric in um_parser.metrics:
         for idx, region in enumerate(stats["region"]):

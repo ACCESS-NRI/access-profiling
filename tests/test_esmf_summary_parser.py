@@ -173,13 +173,23 @@ def duplicate_region_profiling():
     }
 
 
-@pytest.fixture(scope="module")
-def duplicate_region_with_nonmatching_pes_log_text():
-    return """
+@pytest.fixture(
+    scope="module",
+    params=[("728", "728"), ("364", "728"), ("182", "364")],
+    ids=["other-pets-and-pes", "other-pes", "other-pets"],
+)
+def duplicate_region_with_nonmatching_pets_or_pes_log_text(request):
+    """Fixture returning a log reporting a region twice, the second time with other PETs, other PEs, or both.
+
+    Each differs on its own too, since either is enough for the occurrences not to have run on the same PETs: 364
+    PETs of two PEs each are 728 PEs, and 182 such PETs are 364.
+    """
+    n_pets, n_pes = request.param
+    return f"""
 Region                         PETs   PEs    Count    Mean (s)    Min (s)     Min PET Max (s)     Max PET
   [ESMF]                       1664   1664   1        10.0000     9.0000      0       11.0000     1663    
     [NEST1] region1            364    364    960      4.0000      3.0000      0       5.0000      1663    
-    [NEST1] region1            728    728    1920     6.0000      2.0000      1       6.5000      1662    
+    [NEST1] region1            {n_pets:<6} {n_pes:<6} 1920     6.0000      2.0000      1       6.5000      1662    
 """
 
 
@@ -272,12 +282,16 @@ def test_esmf_repeat_region(tmp_path, flat_esmf_summary_parser, duplicate_region
             )
 
 
-def test_esmf_repeat_region_nonmatching_pes(
-    tmp_path, flat_esmf_summary_parser, duplicate_region_with_nonmatching_pes_log_text
+def test_esmf_repeat_region_nonmatching_pets_or_pes(
+    tmp_path, flat_esmf_summary_parser, duplicate_region_with_nonmatching_pets_or_pes_log_text
 ):
+    """Occurrences of a region with other numbers of PETs, or of PEs, are refused rather than merged.
+
+    Either says that they did not run on the same PETs, on which alone their totals add up.
+    """
     esmf_log_file = tmp_path / "esmf.log"
-    esmf_log_file.write_text(duplicate_region_with_nonmatching_pes_log_text)
-    with pytest.raises(NotImplementedError):
+    esmf_log_file.write_text(duplicate_region_with_nonmatching_pets_or_pes_log_text)
+    with pytest.raises(NotImplementedError, match="multiple regions with same name, but different PETs/PEs"):
         flat_esmf_summary_parser.parse(esmf_log_file)
 
 

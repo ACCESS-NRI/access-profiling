@@ -1,20 +1,21 @@
 # Copyright 2025 ACCESS-NRI and contributors. See the top-level COPYRIGHT file for details.
 # SPDX-License-Identifier: Apache-2.0
 
+import dataclasses
 from pathlib import Path
 from unittest import mock
 
 import pytest
 from access.config import FixedAllocation, FreeAllocation, RootAllocation, SubdomainAspectRatioConstraint
-from conftest import grid_of, layout_of, select_layouts
+from conftest import decomposition_of, grid_of, layout_of, select_layouts
 
 from access.profiling.cice5_parser import CICE5ProfilingParser
 from access.profiling.control import GitControlSource
 from access.profiling.fms_parser import FMSProfilingParser
 from access.profiling.models.esm15 import (
+    ESM15_1DEG_OCEAN,
     ESM15_CICE4_NAME,
     ESM15_CICE4_RANKS,
-    ESM15_CONFIGS_REPOSITORY,
     ESM15_HISTORICAL,
     ESM15_HISTORICAL_SOURCE,
     ESM15_MOM5_NAME,
@@ -68,6 +69,7 @@ def test_esm15_names_the_model_payu_runs(esm15):
 
     assert esm15.model_type == "access"
     assert esm15.parallel_component.name == "ACCESS-ESM1.5 preindustrial+concentrations"
+    assert [component.name for component in esm15.parallel_component.subcomponents] == ["UM7", "MOM5", "CICE4"]
     assert sum(ESM15_PREINDUSTRIAL_CORES.values()) == PREINDUSTRIAL_TOTAL_CORES
 
 
@@ -77,6 +79,8 @@ def test_esm15_reproduces_the_released_layout(preindustrial_layout):
     um7, mom5, cice4 = preindustrial_layout.sub_layouts
     assert grid_of(um7) == PREINDUSTRIAL_UM7_GRID
     assert grid_of(mom5) == PREINDUSTRIAL_MOM5_GRID
+    assert decomposition_of(um7).domain.shape == (192, 144), "the N96 grid"
+    assert decomposition_of(mom5).domain.shape == (360, 300), "the one-degree grid"
     assert (cice4.n_ranks, cice4.decomposition) == (ESM15_CICE4_RANKS, None)
     assert preindustrial_layout.idle_cores == 0
 
@@ -128,11 +132,27 @@ def test_esm15_historical_is_the_same_layout_under_another_name(esm15, preindust
 
 
 def test_esm15_sources_point_at_the_releases():
+    repository = "git@github.com:ACCESS-NRI/access-esm1.5-configs.git"
     for source, release in (
         (ESM15_PREINDUSTRIAL_SOURCE, "release-preindustrial+concentrations-2.0"),
         (ESM15_HISTORICAL_SOURCE, "release-historical+concentrations-2.0"),
     ):
-        assert (source.repository, source.start_point) == (ESM15_CONFIGS_REPOSITORY, release)
+        assert (source.repository, source.start_point) == (repository, release)
+
+
+class TestESM15ConfigurationsAreValues:
+    """A configuration is a value that names experiments, so it cannot change once built, and its fields are named."""
+
+    def test_it_cannot_be_changed(self):
+        """Assigning to a field raises, rather than renaming the experiments of a study."""
+        configuration = ESM15Configuration(name="frozen", atmosphere=ESM15_N96_ATMOSPHERE)
+        with pytest.raises(dataclasses.FrozenInstanceError, match="cannot assign to field 'name'"):
+            configuration.name = "other"
+
+    def test_it_is_built_by_keyword(self):
+        """Positional arguments are refused."""
+        with pytest.raises(TypeError, match="takes 1 positional argument"):
+            ESM15Configuration("preindustrial+concentrations", ESM15_N96_ATMOSPHERE)
 
 
 class TestESM15Logs:
@@ -205,6 +225,13 @@ class TestESM15ModelYears:
 
         with pytest.raises(ValueError, match=r"config.yaml states 73 days. Payu adds them to the date the run starts"):
             esm15.parse_model_years(tmp_path)
+
+    @pytest.mark.parametrize(("runtime", "years"), [("years: 2", 2.0), ("months: 6", 0.5)])
+    def test_years_or_months_alone_give_them(self, esm15, tmp_path, runtime, years):
+        """What the calendar runtime leaves out counts for nothing."""
+        (tmp_path / "config.yaml").write_text(self.CONFIG + f"  runtime:\n    {runtime}\n")
+
+        assert esm15.parse_model_years(tmp_path) == years
 
     def test_seconds_of_the_calendar_runtime_count_in_the_calendar_of_the_sea_ice(self, esm15, tmp_path):
         """Payu adds them after leaving out the 29 Februaries, so caltype 0 makes a year of 365 days of them."""
@@ -336,6 +363,27 @@ class TestESM15FromControl:
         control = _esm15_control(tmp_path, [("atmosphere", "um", 240), ("ice", "cice", 24), ("coupler", "oasis", 0)])
 
         assert ESM15Configuration.from_control(control).sea_ice == 24
+
+    @pytest.mark.parametrize(
+        ("submodels", "components"),
+        [
+            (RELEASE_SUBMODELS[1:], {"ocean": ESM15_1DEG_OCEAN, "sea_ice": 12}),
+            (
+                [*RELEASE_SUBMODELS[:2], RELEASE_SUBMODELS[3]],
+                {"atmosphere": ESM15_N96_ATMOSPHERE, "ocean": ESM15_1DEG_OCEAN},
+            ),
+            (RELEASE_SUBMODELS[:1], {"atmosphere": ESM15_N96_ATMOSPHERE}),
+        ],
+        ids=["without an atmosphere", "without a sea ice", "the atmosphere alone"],
+    )
+    def test_a_control_of_some_of_the_components_reads_as_a_configuration_of_those(
+        self, tmp_path, submodels, components
+    ):
+        """A configuration declares the submodels of the components it runs, and the coupler only where there are two
+        to couple, as the control does: they are what config_changes writes, by position."""
+        control = _esm15_control(tmp_path, submodels)
+
+        assert ESM15Configuration.from_control(control) == ESM15Configuration(name="pre-industrial", **components)
 
     def test_a_sea_ice_given_no_cores_is_refused(self, tmp_path):
         control = _esm15_control(tmp_path, [("atmosphere", "um", 240), ("ice", "cice", None)])

@@ -223,12 +223,17 @@ class TestWhatIsRefused:
             ({"grid": GRID, "nghost": -1}, "nghost must be at least 1"),
             ({"grid": GRID, "nghost": 0}, "nghost must be at least 1"),
             ({"grid": GRID, "block_shape": (30,)}, "two positive extents"),
+            ({"grid": GRID, "block_shape": (30, 0)}, "two positive extents"),
             ({"grid": GRID, "block_shape": (400, 300)}, "does not fit inside the grid"),
         ],
     )
     def test_a_partitioning_that_describes_nothing(self, kwargs, match):
         with pytest.raises(ValueError, match=match):
             CICEPartitioning(**kwargs)
+
+    def test_one_point_is_the_least_extent_of_a_grid_or_a_block(self):
+        """A positive extent may be as small as one point, along either dimension."""
+        assert CICEPartitioning(grid=(1, 1), block_shape=(1, 1)).block_shape == (1, 1)
 
     def test_pairs_given_as_lists_are_kept_as_tuples(self):
         """As a list is read from a file. A list would fail to hash, which the cache of the chosen blocks needs."""
@@ -283,6 +288,8 @@ class TestCICEsOwnProcessGrid:
             (12, (8, 9), "square-ice", (4, 3)),  # stepping y down from 3 to 2 finds nothing better
             (12, (6, 12), "square-ice", (3, 4)),  # 4 x 3 does not divide 6 x 12, but 3 x 4 does
             (12, (6, 10), "square-ice", (6, 2)),  # neither way round does, so y steps down to 2
+            (12, (2, 6), "square-pop", (2, 6)),  # x steps down from 3 to 2, one rank at a time
+            (6, (6, 6), "slenderX2", (3, 2)),  # the guess is 2 along y, not 3
             (1, (1, 1), "slenderX2", (1, 1)),
         ],
     )
@@ -404,6 +411,38 @@ class TestBlocksChosenForTheRankCount:
         assert partitioning.blocks(5) == CICEBlocks(
             block_shape=(13, 13), block_counts=(4, 4), blocks_per_rank=4, process_grid=None
         )
+
+    def test_of_the_counts_that_tile_the_grid_alike_the_nearest_the_middle_of_the_range_is_chosen(self):
+        """Of the blocks the range allows, 12 x 12, 6 x 6 and 4 x 4 tile the grid exactly and are square, so they are
+        told apart by how far their 1, 4 and 9 blocks are from 8, the middle of the range. Eight blocks of 6 x 3 are
+        nearer, but squareness is weighed first."""
+
+        partitioning = CICEPartitioning(grid=(12, 12), distribution_type="roundrobin", blocks_per_rank_range=(1, 15))
+
+        assert partitioning.blocks(1) == CICEBlocks(
+            block_shape=(4, 4), block_counts=(3, 3), blocks_per_rank=9, process_grid=None
+        )
+
+    def test_one_block_may_cover_an_extent_and_no_block_is_left_empty(self):
+        """10 points are one block of 10 or five of 2, but never six, which would leave the sixth block of 2 empty."""
+
+        partitioning = CICEPartitioning(grid=(10, 1), distribution_type="roundrobin", blocks_per_rank_range=(1, 1))
+
+        assert partitioning.blocks(1) == CICEBlocks(
+            block_shape=(10, 1), block_counts=(1, 1), blocks_per_rank=1, process_grid=None
+        )
+        assert partitioning.blocks(5) == CICEBlocks(
+            block_shape=(2, 1), block_counts=(5, 1), blocks_per_rank=1, process_grid=None
+        )
+        assert partitioning.blocks(6) is None
+
+    def test_the_blocks_chosen_cannot_be_changed(self):
+        """The choice is cached, so every caller is handed the same blocks, and changing them would change them all."""
+
+        blocks = CICEPartitioning(grid=GRID, blocks_per_rank_range=(5, 8)).blocks(12)
+
+        with pytest.raises(dataclasses.FrozenInstanceError, match="cannot assign to field 'blocks_per_rank'"):
+            blocks.blocks_per_rank = 1
 
     def test_blocks_are_never_thinner_than_their_ghost_cells(self):
         partitioning = CICEPartitioning(
@@ -565,10 +604,17 @@ class TestFromControl:
         with pytest.raises(ValueError, match="has no domain_nml group"):
             CICEPartitioning.from_control(tmp_path, "ice_in")
 
-    def test_a_namelist_stating_no_scheme_is_refused(self, tmp_path):
+    @pytest.mark.parametrize(
+        "scheme",
+        ["", "    distribution_type = 'roundrobin'\n", "    processor_shape = 'square-ice'\n"],
+        ids=["neither", "no processor shape", "no distribution type"],
+    )
+    def test_a_namelist_stating_no_scheme_is_refused(self, tmp_path, scheme):
         """CICE has defaults for both, but reading them as this class's defaults would misread a control."""
 
-        (tmp_path / "ice_in").write_text("&domain_nml\n    nprocs = 12\n    nx_global = 360\n    ny_global = 300\n/\n")
+        (tmp_path / "ice_in").write_text(
+            f"&domain_nml\n{scheme}    nprocs = 12\n    nx_global = 360\n    ny_global = 300\n/\n"
+        )
 
         with pytest.raises(ValueError, match="states no distribution_type or no processor_shape"):
             CICEPartitioning.from_control(tmp_path, "ice_in")
