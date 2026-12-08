@@ -9,7 +9,8 @@ from access.profiling.versions import show_versions
 
 INSTALLED = {"access-profiling": "1.2.3", "xarray": "2026.1.0", "access-config-utils": "0.6.0"}
 
-REQUIREMENTS = ["xarray", "access-config-utils>=0.6", "payu; python_version >= '3.11'", 'pytest; extra == "test"']
+# The requirement of testing is not the last, so that those after it are seen to be listed.
+REQUIREMENTS = ["xarray", 'pytest; extra == "test"', "access-config-utils>=0.6", "payu; python_version >= '3.11'"]
 
 
 def fake_version(distribution):

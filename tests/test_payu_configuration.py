@@ -158,7 +158,10 @@ class GridComponent(PayuComponent):
 
 @dataclass(frozen=True, kw_only=True)
 class ToyConfiguration(SubmodelsConfiguration):
-    """A model of a gridded component, a serial one and a coupler, as a control might declare them."""
+    """A model of a gridded component, a coupler and a serial component, as a control might declare them.
+
+    The coupler, which is no component, comes between the two, so that the submodels after it are seen to be handled.
+    """
 
     name: str
     grid: Domain | None = Domain((8, 8))
@@ -172,9 +175,9 @@ class ToyConfiguration(SubmodelsConfiguration):
         submodels = []
         if self.grid is not None:
             submodels.append(PayuSubmodel("grid", "model", GridComponent(self.grid), exe="grid.exe"))
+        submodels.append(PayuSubmodel("coupler", "oasis"))
         if self.serial:
             submodels.append(PayuSubmodel("serial", "model", PlainComponent(name="serial", token="s", n_ranks=1)))
-        submodels.append(PayuSubmodel("coupler", "oasis"))
         return tuple(submodels)
 
 
@@ -257,7 +260,7 @@ class TestSubmodelsConfiguration:
         changes = TOY.config_changes(_toy_layout((2, 2)))
 
         assert changes == {
-            "config.yaml": {"ncpureq": 5, "submodels": [[{"ncpus": 4, "exe": ["grid.exe"]}, {"ncpus": 1}, "PRESERVE"]]},
+            "config.yaml": {"ncpureq": 5, "submodels": [[{"ncpus": 4, "exe": ["grid.exe"]}, "PRESERVE", {"ncpus": 1}]]},
             "grid.nml": {"grid": "2, 2"},
         }
 
@@ -296,8 +299,9 @@ class TestSubmodelsConfiguration:
         assert layout.n_cores == 5 and layout.idle_cores == 0
 
     def test_a_submodel_it_does_not_declare_or_one_stating_no_cores_is_left_out(self, tmp_path):
+        """Both come before the one it reads, so that reading is seen to go on past each."""
         (tmp_path / "config.yaml").write_text(
-            "model: toy\nsubmodels:\n  - name: grid\n    ncpus: 4\n  - name: serial\n  - name: other\n    ncpus: 8\n"
+            "model: toy\nsubmodels:\n  - name: other\n    ncpus: 8\n  - name: serial\n  - name: grid\n    ncpus: 4\n"
         )
 
         assert [sub.name for sub in layout_of(TOY.parse_layout(tmp_path)).sub_layouts] == ["grid"]
