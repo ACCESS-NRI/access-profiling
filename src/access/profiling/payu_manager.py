@@ -315,19 +315,36 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         laboratory = self.laboratory
         return {"laboratory": None if laboratory is None else str(laboratory), **super()._engine_record()}
 
-    @property
-    def _repository_directory(self) -> str:
-        """Returns the name the control clone takes under the working directory.
+    def _run_directory(self, names: list[str]) -> str:
+        """Returns the name of the directory the runner is to run each experiment from, under `<work_dir>/<name>`.
 
-        The experiment generator and the runner both need it, and both are given it by the control, which is
-        what decides the name. A manager with no control has nothing to clone, so the name Payu studies use is
-        answered in that case. Deleting does not rely on it, reading the name from the records instead
-        (`_clone_directory`).
+        The runner is given one name for the whole call. It runs each experiment at `<work_dir>/<name>/<directory>`,
+        cloning the experiment's branch there from `<work_dir>/<directory>` where it is not there yet. The name is the
+        control's, where the manager has one. Without a control it is read from where the records put the experiments,
+        as `_clone_directory` reads it, since a study can clone its control under any name.
+
+        Args:
+            names (list[str]): Names of the experiments to submit, at least one.
 
         Returns:
-            str: The directory name, relative to the working directory.
+            str: The name of the directory.
+
+        Raises:
+            ValueError: If the manager has no control and the experiments are not all at
+                `<work_dir>/<name>/<directory>`, for the directory of the first of them.
         """
-        return self.control.directory if self.control is not None else "config"
+        if self.control is not None:
+            return self.control.directory
+        directory = self.experiments[names[0]].path.name
+        misplaced = [name for name in names if self.experiments[name].path != self.work_dir / name / directory]
+        if misplaced:
+            raise ValueError(
+                f"Experiments {misplaced} are not where experiment-runner would run the experiments of this call from, "
+                f"'{self.work_dir / '<name>' / directory}', so nothing was submitted. A manager created without a "
+                "control reads that directory from the records of the experiments it submits, and the runner takes one "
+                "for the whole call. Create the manager with the control the experiments were generated from."
+            )
+        return directory
 
     def _clone_directory(self, names: list[str]) -> str:
         """Returns the name of the directory the runner is to delete each experiment from, under `<work_dir>/<name>`.
@@ -351,7 +368,7 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
                 holds anything but that directory and the experiment's record, which the runner would delete with it.
         """
         if self.control is not None:
-            directory = self._repository_directory
+            directory = self.control.directory
         else:
             generated = [name for name in names if self.experiments[name].changes is not None]
             directory = self.experiments[(generated or names)[0]].path.name
@@ -553,7 +570,7 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
             self.application.model_type,
             control,
             self.work_dir,
-            self._repository_directory,
+            control.directory,
             control_options,
             {f"Experiment_{seqnum}": self._perturbation_block(plan) for seqnum, plan in enumerate(plans, start=1)},
         )
@@ -564,9 +581,7 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         # later what its components were given answers from this rather than reading back the configuration
         # it was written into. The regenerated ones are left out, this manager holding them already.
         return {
-            plan.name: ProfilingExperiment(
-                path=self.work_dir / plan.name / self._repository_directory, layout=plan.layout
-            )
+            plan.name: ProfilingExperiment(path=self.work_dir / plan.name / control.directory, layout=plan.layout)
             for plan in plans
             if not plan.regenerating
         }
@@ -654,7 +669,9 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
                 or `skipped: its run failed (retry_failed=False)`.
 
         Raises:
-            ValueError: If nruns is less than 1. Nothing is submitted when it is.
+            ValueError: If nruns is less than 1, or if the manager has no control and an experiment to submit is not at
+                `<work_dir>/<name>/<directory>`, for the directory of the first of them (`_run_directory`). Nothing is
+                submitted when it is.
             RuntimeError: If `PAYU_LAB_PATH` is set in the environment. Nothing is submitted when it is.
             Exception: Whatever the experiment runner raises, unchanged. No status is advanced when it does.
             subprocess.CalledProcessError: If Payu could not sweep an experiment being run again. Nothing is
@@ -669,30 +686,27 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         # one generated and run in an earlier session comes back NEW. Ask before deciding what to submit.
         self.update_statuses()
 
+        outcomes = self._not_submitted(retry_failed)
+        branches = [branch for branch in self.experiments if branch not in outcomes]
+        if not branches:
+            logger.info("No new experiments to run. Will skip execution.")
+            return self._table(outcomes)
+
+        # The directory is read before anything is swept, so that a refusal leaves every experiment as it was.
         # No keep_uuid: it would have every clone reuse one experiment_uuid, so each run's metadata.yaml
         # would claim to be the same experiment as all the others. Each experiment is named outright when it is
         # generated, so nothing here depends on the uuid to tell the runs apart.
         runner_config = {
             "test_path": self.work_dir,
-            "repository_directory": self._repository_directory,
-            "running_branches": [],
-            "nruns": [],
-            "startfrom_restart": [],
+            "repository_directory": self._run_directory(branches),
+            "running_branches": branches,
+            "nruns": [nruns] * len(branches),
+            "startfrom_restart": [startfrom_restart] * len(branches),
         }
-
-        outcomes = self._not_submitted(retry_failed)
-        for branch, exp in self.experiments.items():
-            if branch in outcomes:
-                continue
+        for branch in branches:
+            exp = self.experiments[branch]
             if exp.status == ProfilingExperimentStatus.FAILED and self._archived_output(exp.path):
                 self._sweep_for_resubmission(branch, exp.path)
-            runner_config["running_branches"].append(branch)
-            runner_config["nruns"].append(nruns)
-            runner_config["startfrom_restart"].append(startfrom_restart)
-
-        if not runner_config["running_branches"]:
-            logger.info("No new experiments to run. Will skip execution.")
-            return self._table(outcomes)
 
         ExperimentRunner(runner_config).run()
 

@@ -90,16 +90,6 @@ def manager(tmp_path):
     )
 
 
-def test_the_control_decides_the_clone_directory():
-    """Both the generator and the runner are told the control's own directory name."""
-    manager = PayuManager(Path("/fake/test_path"), Path("/fake/archive_path"), MockPayuConfiguration())
-
-    assert manager._repository_directory == "config", "the Payu default, with no control to say otherwise"
-
-    manager.control = GitControlSource("https://example.com/repo", "commit", directory="ctrl-clone")
-    assert manager._repository_directory == "ctrl-clone"
-
-
 def test_a_configuration_stating_no_run_length_gives_an_experiment_no_model_years():
     """The default of PayuConfiguration.parse_model_years, which a configuration written before it keeps."""
     manager = PayuManager(Path("/fake/test_path"), Path("/fake/archive_path"), MockPayuConfiguration())
@@ -1351,6 +1341,73 @@ def test_run_experiments(mock_experiment_runner, manager):
     ):
         mock_experiment_runner.reset_mock()
         manager.run_experiments()
+        mock_experiment_runner.assert_not_called()
+
+
+class TestTheCloneDirectory:
+    """Each experiment is cloned into `<work_dir>/<name>/<directory>`, and the runner takes one directory per call."""
+
+    CLONE = GitControlSource("https://example.com/repo", "commit", directory="ctrl-clone")
+
+    @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
+    def test_generation_clones_into_the_control_s_directory(self, mock_experiment_generator, manager):
+        manager.control = self.CLONE
+
+        manager.generate(manager.plan_experiments([ConfigurationChoice()]))
+
+        assert mock_experiment_generator.call_args[0][0]["repository_directory"] == "ctrl-clone"
+        assert manager.experiments["exp-0001"].path == manager.work_dir / "exp-0001" / "ctrl-clone"
+
+    @mock.patch("access.profiling.payu_manager.ExperimentRunner")
+    def test_running_with_a_control_names_the_control_s_directory(self, mock_experiment_runner, manager):
+        manager.control = self.CLONE
+        with mock.patch.dict(manager.experiments, {"exp-0001": _experiment(Path("x"), ProfilingExperimentStatus.NEW)}):
+            manager.run_experiments()
+
+        assert mock_experiment_runner.call_args[0][0]["repository_directory"] == "ctrl-clone"
+
+    @mock.patch("access.profiling.payu_manager.ExperimentRunner")
+    def test_running_without_a_control_reads_the_directory_from_the_records(self, mock_experiment_runner, tmp_path):
+        """A study can clone its control under any name, so a manager without one does not assume `config`."""
+        manager = PayuManager(tmp_path / "work", tmp_path / "archive", MockPayuConfiguration())
+        experiments = {
+            name: _experiment(manager.work_dir / name / "ctrl-clone", ProfilingExperimentStatus.NEW)
+            for name in ("exp-0001", "exp-0002")
+        }
+        with mock.patch.dict(manager.experiments, experiments):
+            manager.run_experiments()
+
+        assert mock_experiment_runner.call_args[0][0]["repository_directory"] == "ctrl-clone"
+        assert mock_experiment_runner.call_args[0][0]["running_branches"] == ["exp-0001", "exp-0002"]
+
+    @mock.patch("access.profiling.payu_manager.subprocess.run")
+    @mock.patch("access.profiling.payu_manager.ExperimentRunner")
+    def test_running_without_a_control_refuses_experiments_in_other_directories(
+        self, mock_experiment_runner, mock_run, tmp_path
+    ):
+        """The runner would run one of them from where it is not, so nothing is swept or submitted."""
+        manager = PayuManager(tmp_path / "work", tmp_path / "archive", MockPayuConfiguration())
+        failed = manager.work_dir / "exp-0001" / "ctrl-clone"
+        (failed / "archive" / "output000").mkdir(parents=True)
+        experiments = {
+            "exp-0001": _experiment(failed, ProfilingExperimentStatus.FAILED),
+            "exp-0002": _experiment(manager.work_dir / "exp-0002" / "config", ProfilingExperimentStatus.NEW),
+            "exp-0003": _experiment(tmp_path / "elsewhere" / "ctrl-clone", ProfilingExperimentStatus.NEW),
+        }
+        with mock.patch.dict(manager.experiments, experiments):
+            with pytest.raises(
+                ValueError,
+                match=r"Experiments \['exp-0002', 'exp-0003'\] are not where experiment-runner would run the "
+                r"experiments of this call from, '.*/work/<name>/ctrl-clone', so nothing was submitted",
+            ):
+                manager.run_experiments(retry_failed=True)
+
+            assert [exp.status for exp in manager.experiments.values()] == [
+                ProfilingExperimentStatus.FAILED,
+                ProfilingExperimentStatus.NEW,
+                ProfilingExperimentStatus.NEW,
+            ]
+        mock_run.assert_not_called()
         mock_experiment_runner.assert_not_called()
 
 
