@@ -172,6 +172,22 @@ def _coordinate_name(coordinate: ExperimentCoordinate | str) -> str:
     return coordinate if isinstance(coordinate, str) else coordinate.name
 
 
+def _hashable(value: object) -> bool:
+    """Returns whether a value can be hashed, which a tuple holding a list cannot, though it is a `Hashable`.
+
+    Args:
+        value (object): The value.
+
+    Returns:
+        bool: True where it can be hashed.
+    """
+    try:
+        hash(value)
+    except TypeError:
+        return False
+    return True
+
+
 def _value_key(value: Hashable) -> Hashable:
     """Returns what a value of a coordinate is compared by, wherever experiments are selected, ranked or shown.
 
@@ -600,20 +616,21 @@ class ProfilingResults:
                 hold none where no experiment has one of them.
 
         Raises:
-            ValueError: If no value is given, if a value is a list, a set or a mapping, if these results hold no
-                experiments, if one of the names is not that of an experiment these results hold, if none of the
+            ValueError: If no value is given, if a value is or holds a list, a set or a mapping, if these results hold
+                no experiments, if one of the names is not that of an experiment these results hold, if none of the
                 experiments has the label or the label of one is a list or a mapping, or if an experiment's layout
                 cannot be told or does not have the quantity.
         """
         if not values:
             raise ValueError(f"Give at least one value of '{_coordinate_name(coordinate)}' to select experiments by.")
         # A list, a set or a mapping equals no value, so nothing would be selected; a tuple, such as a process grid,
-        # is one value.
-        if unhashable := [value for value in values if not isinstance(value, Hashable)]:
+        # is one value, unless it holds one of them, which cannot be hashed either.
+        if unhashable := [value for value in values if not _hashable(value)]:
             raise ValueError(
-                f"The values {unhashable} of '{_coordinate_name(coordinate)}' are lists, sets or mappings, which no "
-                "value of a coordinate equals. Give each value as an argument of its own: select_experiments("
-                f"'{_coordinate_name(coordinate)}', 1, 4) rather than select_experiments('...', [1, 4])."
+                f"The values {unhashable} of '{_coordinate_name(coordinate)}' are or hold lists, sets or mappings, "
+                "which no value of a coordinate equals. Give each value as an argument of its own: select_experiments("
+                f"'{_coordinate_name(coordinate)}', 1, 4) rather than select_experiments('...', [1, 4]). Give a value "
+                "of several numbers, such as a process grid, as a tuple of numbers."
             )
         exp_names = self._names(refuse_runs=False)
         if coordinate == "experiment":

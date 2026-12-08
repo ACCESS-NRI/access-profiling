@@ -122,8 +122,9 @@ class ProfilingLog:
 
         The data is then checked against what its metrics are. Of the times across PEs the parser reports, `tmin`
         is at most `tavg` and `tmed`, and they are at most `tmax`. The PEs of `pemin` and `pemax` are numbered from
-        0, or from 1, so neither is negative, nor larger than the CPUs of the job, where those are given. A missing
-        value, NaN or None, is not checked.
+        0, or from 1, so neither is negative, nor larger than the CPUs of the job, where those are given. A value the
+        parser leaves out as None is NaN, as one that a node of a hierarchical result leaves out is, and a missing value
+        is not checked.
 
         Args:
             ncpus (int | None): The number of CPUs the job that wrote the log occupied, or None where it is not known.
@@ -133,9 +134,9 @@ class ProfilingLog:
 
         Raises:
             FileNotFoundError: If the log is not there, as the parser raises it.
-            ValueError: If the parser cannot read the log, as it raises for one not in its format, or if the data
-                contradicts its metrics, naming the regions where it does, since the parser cannot have read the log
-                correctly.
+            ValueError: If the parser cannot read the log, as it raises for one not in its format, if it read no
+                region, or if the data contradicts its metrics, naming the regions where it does, since the parser
+                cannot have read the log correctly.
             KeyError: If a flat or a per-PE result lacks one of the metrics the parser declares.
         """
         data = self.parser.parse(self.filepath)
@@ -143,6 +144,11 @@ class ProfilingLog:
         # Flatten hierarchical (nested dict) format if needed
         if "region" not in data:
             data = flatten_hierarchical(data, self.parser.metrics)
+        if len(data["region"]) == 0:
+            raise ValueError(
+                f"{type(self.parser).__name__} read no region in '{self.filepath}', so it cannot have read the log "
+                "correctly."
+            )
 
         has_pe = "pe" in data
         dims = ["region", "pe"] if has_pe else ["region"]
@@ -150,16 +156,15 @@ class ProfilingLog:
         if has_pe:
             coords["pe"] = data["pe"]
 
-        dataset = xr.Dataset(
-            data_vars=dict(
-                zip(
-                    self.parser.metrics,
-                    [xr.DataArray(data[m], dims=dims).pint.quantify(m.units) for m in self.parser.metrics],
-                    strict=True,
-                )
-            ),
-            coords=coords,
-        )
+        variables = {}
+        for metric in self.parser.metrics:
+            values = xr.DataArray(data[metric], dims=dims)
+            # A value left out as None makes an array of objects, on which a statistic across runs raises. It is made
+            # NaN, as flatten_hierarchical makes a metric that a node leaves out.
+            if values.dtype == object:
+                values = values.astype(float)
+            variables[metric] = values.pint.quantify(metric.units)
+        dataset = xr.Dataset(data_vars=variables, coords=coords)
         self._refuse_contradictions(dataset, ncpus)
         return dataset
 
@@ -178,9 +183,8 @@ class ProfilingLog:
             ValueError: If the data contradicts its metrics.
         """
         checked = [metric for metric in (tmin, tavg, tmed, tmax, pemin, pemax) if metric in dataset]
-        # A hierarchical or per-PE parser can leave a value out as None, which the cast to float makes NaN. A comparison
-        # with NaN is false, so a missing value contradicts nothing.
-        values = dataset[checked].pint.dequantify().astype(float)
+        # A missing value is NaN, and a comparison with NaN is false, so it contradicts nothing.
+        values = dataset[checked].pint.dequantify()
         for low, high in ((tmin, tavg), (tavg, tmax), (tmin, tmed), (tmed, tmax), (tmin, tmax)):
             if low in values and high in values:
                 self._refuse_where(values[low] > values[high], f"the {low} above the {high}")
