@@ -922,7 +922,7 @@ class TestOM3ControlChanges:
             tmp_path / "archive",
             OM3_MC_100KM,
             GitControlSource("https://example.com/repo", "commit"),
-            lab_dir=Path("/fake/lab"),
+            lab_dir=tmp_path / "lab",
             control_options={"config.yaml": {"umask": 0o2, "env": {"ESMF_RUNTIME_PROFILE_OUTPUT": "BINARY"}}},
         )
 
@@ -944,7 +944,7 @@ class TestOM3ConfigurationChoices:
             tmp_path / "archive",
             OM3_MC_100KM,
             GitControlSource("https://example.com/repo", "commit"),
-            lab_dir=Path("/fake/lab"),
+            lab_dir=tmp_path / "lab",
         )
         layout = _om3_layout(OM3_MC_100KM, 312, OM3_MC_100KM_CORES)
         distributions = {"exp-0001": "cartesian", "exp-0002": "roundrobin"}
@@ -991,7 +991,7 @@ class TestOM3ConfigurationChoices:
         """A study has one application, which its study file records, so a manager built with another one over the
         same directories is refused, with both named, rather than with the components alone."""
         control = GitControlSource("https://example.com/repo", "commit")
-        study = PayuManager(tmp_path / "work", tmp_path / "archive", OM3_MC_100KM, control, lab_dir=Path("/fake/lab"))
+        study = PayuManager(tmp_path / "work", tmp_path / "archive", OM3_MC_100KM, control, lab_dir=tmp_path / "lab")
         layout = _om3_layout(OM3_MC_100KM, 312, OM3_MC_100KM_CORES)
         study.generate(study.plan_experiments([ConfigurationChoice(layout=layout)]))
         mock_experiment_generator.reset_mock()
@@ -1001,7 +1001,7 @@ class TestOM3ConfigurationChoices:
             r"is OM3Configuration 'MCW-100km'"
         )
         with pytest.raises(ValueError, match=message):
-            PayuManager(tmp_path / "work", tmp_path / "archive", OM3_MCW_100KM, control, lab_dir=Path("/fake/lab"))
+            PayuManager(tmp_path / "work", tmp_path / "archive", OM3_MCW_100KM, control, lab_dir=tmp_path / "lab")
         mock_experiment_generator.assert_not_called()
 
 

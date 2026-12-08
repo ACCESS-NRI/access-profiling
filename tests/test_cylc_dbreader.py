@@ -3,7 +3,6 @@
 
 import sqlite3
 from contextlib import closing
-from pathlib import Path
 
 import pytest
 
@@ -55,10 +54,10 @@ def cylcdbreader():
     return CylcDBReader()
 
 
-def test_missingdb(cylcdbreader):
+def test_missingdb(cylcdbreader, tmp_path):
     """Tests correct exception is raised when a non-existent file is passed to the reader."""
     with pytest.raises(FileNotFoundError):
-        cylcdbreader.parse(Path("/non-existent.db"))
+        cylcdbreader.parse(tmp_path / "missing.db")
 
 
 def test_wrong_table(tmp_path, cylcdbreader):

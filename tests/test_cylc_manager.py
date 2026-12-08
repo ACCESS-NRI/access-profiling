@@ -63,8 +63,8 @@ def mock_manager(work_dir: Path, archive_dir: Path, **kwargs) -> CylcRoseManager
 
 
 @pytest.fixture()
-def manager():
-    return mock_manager(Path("/fake/test_path"), Path("/fake/archive_path"))
+def manager(tmp_path):
+    return mock_manager(tmp_path / "work", tmp_path / "archive")
 
 
 class TestParseStatus:

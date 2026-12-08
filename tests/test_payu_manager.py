@@ -86,32 +86,32 @@ def manager(tmp_path):
         tmp_path / "archive_path",
         MockPayuConfiguration(),
         MOCK_CONTROL,
-        lab_dir=Path("/fake/lab"),
+        lab_dir=tmp_path / "lab",
     )
 
 
-def test_a_configuration_stating_no_run_length_gives_an_experiment_no_model_years():
+def test_a_configuration_stating_no_run_length_gives_an_experiment_no_model_years(tmp_path):
     """The default of PayuConfiguration.parse_model_years, which a configuration written before it keeps."""
-    manager = PayuManager(Path("/fake/test_path"), Path("/fake/archive_path"), MockPayuConfiguration())
+    manager = PayuManager(tmp_path / "work", tmp_path / "archive", MockPayuConfiguration())
 
-    assert manager._parse_attrs(Path("/fake/test_path/exp-0001"), None) == {MODEL_YEARS: None}
+    assert manager._parse_attrs(tmp_path / "work" / "exp-0001", None) == {MODEL_YEARS: None}
 
 
-def test_generation_without_a_control_is_refused():
+def test_generation_without_a_control_is_refused(tmp_path):
     """Every experiment perturbs one, so there is nothing to generate from."""
-    manager = PayuManager(Path("/fake/test_path"), Path("/fake/archive_path"), MockPayuConfiguration())
+    manager = PayuManager(tmp_path / "work", tmp_path / "archive", MockPayuConfiguration())
 
     with pytest.raises(ValueError, match="without a control"):
         manager.generate(manager.plan_scaling_experiments(num_nodes_list=[1.0], cores_per_node=4, walltime=2.0))
 
 
-def test_creating_experiments_without_a_control_is_refused():
+def test_creating_experiments_without_a_control_is_refused(tmp_path):
     """Generating refuses it first, but the hook is reachable on its own.
 
     `control` is a settable property, deliberately, so a manager can be pointed at a second control without
     being rebuilt - which means the hook cannot assume the public entry point checked for it.
     """
-    manager = PayuManager(Path("/fake/test_path"), Path("/fake/archive_path"), MockPayuConfiguration())
+    manager = PayuManager(tmp_path / "work", tmp_path / "archive", MockPayuConfiguration())
 
     with pytest.raises(ValueError, match="without a control"):
         manager._create_experiments([])
@@ -138,18 +138,18 @@ def test_generation_needs_the_control_to_state_a_start_point(mock_experiment_gen
 
 
 @mock.patch("access.profiling.payu_manager.YAMLParser")
-def test_ncpus(mock_yaml_parser, manager):
+def test_ncpus(mock_yaml_parser, manager, tmp_path):
     """Test the parse_ncpus method of PayuManager."""
 
     # Mock the YAMLParser to return the number of cpus
     mock_yaml_parser().load.return_value = {"ncpus": 4}
-    ncpus = manager.parse_ncpus(Path("/fake/path"))
-    mock_yaml_parser().load.assert_called_with(Path("/fake/path/config.yaml"))
+    ncpus = manager.parse_ncpus(tmp_path)
+    mock_yaml_parser().load.assert_called_with(tmp_path / "config.yaml")
     assert ncpus == 4
 
     # Mock the YAMLParser to return dictionary of submodels
     mock_yaml_parser().load.return_value = {"submodels": [{"ncpus": 2}, {"ncpus": 3}]}
-    ncpus = manager.parse_ncpus(Path("/fake/path"))
+    ncpus = manager.parse_ncpus(tmp_path)
     assert mock_yaml_parser().load.call_count == 2
     assert ncpus == 5
 
@@ -2245,11 +2245,11 @@ class TestLaboratory:
             )
         )
 
-    def test_it_is_named_after_the_model_and_the_working_directory(self, manager):
+    def test_it_is_named_after_the_model_and_the_working_directory(self, manager, tmp_path):
         """A digest of the working directory, so that one lab_dir can hold the laboratories of many studies."""
         digest = hashlib.sha256(str(manager.work_dir.resolve()).encode()).hexdigest()[:8]
 
-        assert manager.laboratory == Path(f"/fake/lab/mock-payu-model-{digest}")
+        assert manager.laboratory == (tmp_path / "lab").resolve() / f"mock-payu-model-{digest}"
 
     def test_it_is_the_same_for_the_same_working_directory_and_absolute(self, tmp_path):
         """A relative working directory or lab_dir names the same laboratory as the absolute one, which Payu needs:
@@ -2293,9 +2293,9 @@ class TestLaboratory:
         assert first.laboratory != second.laboratory
         assert first.laboratory.parent == second.laboratory.parent == (tmp_path / "lab").resolve()
 
-    def test_there_is_none_without_a_lab_dir(self):
+    def test_there_is_none_without_a_lab_dir(self, tmp_path):
         """A manager that only reads, archives or deletes experiments needs no laboratory."""
-        manager = PayuManager(Path("/fake/test_path"), Path("/fake/archive_path"), MockPayuConfiguration())
+        manager = PayuManager(tmp_path / "work", tmp_path / "archive", MockPayuConfiguration())
 
         assert manager.laboratory is None
 
@@ -2314,15 +2314,15 @@ class TestLaboratory:
         "lab_dir, environment, control_options, error, message",
         [
             (None, {}, {}, ValueError, "without a lab_dir"),
-            (Path("/fake/lab"), {"PAYU_LAB_PATH": "/scratch/tm70/elsewhere"}, {}, RuntimeError, "PAYU_LAB_PATH is set"),
+            ("lab", {"PAYU_LAB_PATH": "/scratch/tm70/elsewhere"}, {}, RuntimeError, "PAYU_LAB_PATH is set"),
             (
-                Path("/fake/lab"),
+                "lab",
                 {},
                 {"config.yaml": {"laboratory": "/elsewhere"}},
                 ValueError,
                 "name a Payu laboratory",
             ),
-            (Path("/fake/lab"), {}, {"config.yaml": {"experiment": "mine"}}, ValueError, "name a Payu experiment"),
+            ("lab", {}, {"config.yaml": {"experiment": "mine"}}, ValueError, "name a Payu experiment"),
         ],
     )
     @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
@@ -2336,7 +2336,7 @@ class TestLaboratory:
             tmp_path / "archive",
             MockPayuConfiguration(),
             MOCK_CONTROL,
-            lab_dir=lab_dir,
+            lab_dir=None if lab_dir is None else tmp_path / lab_dir,
             control_options=control_options,
         )
 

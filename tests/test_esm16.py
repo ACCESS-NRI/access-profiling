@@ -68,7 +68,7 @@ def manager(esm16, tmp_path):
         tmp_path / "archive_path",
         esm16,
         GitControlSource("https://example.com/repo", "commit"),
-        lab_dir=Path("/fake/lab"),
+        lab_dir=tmp_path / "lab",
     )
 
 

@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import tarfile
+import tempfile
 from datetime import datetime
 from importlib.metadata import PackageNotFoundError
 from pathlib import Path
@@ -48,9 +49,12 @@ class MockProfilingManager(ProfilingManager[MockApplication]):
             count that cannot be read, which parse_ncpus raises as a ValueError, as an engine does.
         datasets (list[dict[str, xr.Dataset]]): What each experiment's logs parse to, keyed by log name, for each
             path. A test that needs logs of another kind patches profiling_logs instead.
-        work_dir (Path): The working directory. A test that generates, adds or deletes experiments gives a real
-            one, since the manager writes their records and the study file into it.
-        archive_dir (Path): The archive directory.
+        work_dir (Path | None): The working directory. A test that generates, adds or deletes experiments gives one
+            under tmp_path, to read back what the manager writes there. None (the default) is an empty directory of
+            the manager's own, since a manager reads the study file and the records of its working directory as it
+            is built, and a fixed path could hold another study's.
+        archive_dir (Path | None): The archive directory, whose archives the manager reads as it is built. None (the
+            default) is an empty directory of the manager's own.
         control_options (dict | None): The study's own changes to the control.
     """
 
@@ -59,11 +63,19 @@ class MockProfilingManager(ProfilingManager[MockApplication]):
         paths: list[Path],
         ncpus: list[int] | None = None,
         datasets: list[dict[str, xr.Dataset]] | None = None,
-        work_dir: Path = Path("/fake/work_dir"),
-        archive_dir: Path = Path("/fake/archive_dir"),
+        work_dir: Path | None = None,
+        archive_dir: Path | None = None,
         control_options: dict | None = None,
     ):
-        super().__init__(work_dir, archive_dir, MockApplication(), control_options=control_options)
+        # Removed with the manager.
+        self._own_directories = tempfile.TemporaryDirectory()
+        own = Path(self._own_directories.name)
+        super().__init__(
+            own / "work" if work_dir is None else work_dir,
+            own / "archive" if archive_dir is None else archive_dir,
+            MockApplication(),
+            control_options=control_options,
+        )
 
         # Pre-generate experiments
         for path in paths:
@@ -169,18 +181,23 @@ def single_exp_manager():
     return manager
 
 
-def test_repr():
+def test_repr(tmp_path):
     """Test the __repr__ method of ProfilingManager.
 
     It holds no parsed data, which the results of parse_profiling_data hold. Parsing keeps only the count of CPUs on
     each experiment, which this manager cannot read, so its repr is the same before and after.
     """
 
-    manager = MockProfilingManager(paths=[Path("/fake/work_dir")], datasets=[make_component_dataset([1.0, 2.0])])
-    expected = """<MockProfilingManager>
+    manager = MockProfilingManager(
+        paths=[Path("/fake/work_dir")],
+        datasets=[make_component_dataset([1.0, 2.0])],
+        work_dir=tmp_path / "work",
+        archive_dir=tmp_path / "archive",
+    )
+    expected = f"""<MockProfilingManager>
     Application: mock
-    Working directory: PosixPath('/fake/work_dir')
-    Archive directory: PosixPath('/fake/archive_dir')
+    Working directory: {tmp_path / "work"!r}
+    Archive directory: {tmp_path / "archive"!r}
     Experiments:
         'work_dir': ProfilingExperiment(path=PosixPath('/fake/work_dir'), status=DONE)
 """
@@ -191,7 +208,7 @@ def test_repr():
     assert repr(manager) == expected
 
 
-def test_repr_names_the_control_the_study_perturbs():
+def test_repr_names_the_control_the_study_perturbs(tmp_path):
     """A manager profiling the same application against two releases in turn must be able to say which one.
 
     The control line is printed only when there is one - test_repr covers the manager that has none - so a repr
@@ -199,14 +216,16 @@ def test_repr_names_the_control_the_study_perturbs():
     The label is what is shown, not the repository, because that is the short identifier a control exists to give.
     """
 
-    manager = MockProfilingManager(paths=[Path("/fake/work_dir")])
+    manager = MockProfilingManager(
+        paths=[Path("/fake/work_dir")], work_dir=tmp_path / "work", archive_dir=tmp_path / "archive"
+    )
     manager.control = GitControlSource("https://example.com/configurations.git", "release-2025.01.000")
 
-    expected = """<MockProfilingManager>
+    expected = f"""<MockProfilingManager>
     Application: mock
     Control: release-2025.01.000
-    Working directory: PosixPath('/fake/work_dir')
-    Archive directory: PosixPath('/fake/archive_dir')
+    Working directory: {tmp_path / "work"!r}
+    Archive directory: {tmp_path / "archive"!r}
     Experiments:
         'work_dir': ProfilingExperiment(path=PosixPath('/fake/work_dir'), status=DONE)
 """
@@ -628,7 +647,7 @@ def test_archive_experiments(mock_archive, mock_mkdir):
     assert mock_archive.call_count == 3, "Should attempt to archive all experiments."
     for name in ("exp1", "exp2", "exp3"):
         mock_archive.assert_any_call(
-            Path("/fake/archive_dir") / name,
+            manager.archive_dir / name,
             exclude_files=None,
             exclude_dirs=None,
             follow_symlinks=False,

@@ -256,7 +256,7 @@ def test_om2_generate_scaling_experiments(mock_experiment_generator, tmp_path):
         tmp_path / "archive_path",
         OM2_1DEG,
         GitControlSource("https://example.com/repo", "release-1deg_jra55_ryf-4.1"),
-        lab_dir=Path("/fake/lab"),
+        lab_dir=tmp_path / "lab",
     )
     manager.generate(
         manager.plan_scaling_experiments(

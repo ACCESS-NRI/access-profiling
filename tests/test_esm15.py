@@ -272,7 +272,7 @@ def test_esm15_generate_scaling_experiments(mock_experiment_generator, esm15, tm
         tmp_path / "archive_path",
         esm15,
         GitControlSource("https://example.com/repo", "commit"),
-        lab_dir=Path("/fake/lab"),
+        lab_dir=tmp_path / "lab",
     )
     manager.generate(
         manager.plan_scaling_experiments(
@@ -294,7 +294,7 @@ def test_esm15_historical_refuses_the_study_of_the_preindustrial_configuration(m
     historical ones, so it is refused, from what the study file records."""
     directories = (tmp_path / "work", tmp_path / "archive")
     control = GitControlSource("https://example.com/repo", "commit")
-    study = PayuManager(*directories, ESM15_PREINDUSTRIAL, control, lab_dir=Path("/fake/lab"))
+    study = PayuManager(*directories, ESM15_PREINDUSTRIAL, control, lab_dir=tmp_path / "lab")
     study.generate(
         study.plan_scaling_experiments(
             num_nodes_list=[9.0], cores_per_node=48, walltime=2.0, allocations=PREINDUSTRIAL_ALLOCATIONS
@@ -306,7 +306,7 @@ def test_esm15_historical_refuses_the_study_of_the_preindustrial_configuration(m
         r"manager's application is ESM15Configuration 'historical\+concentrations'"
     )
     with pytest.raises(ValueError, match=message):
-        PayuManager(*directories, ESM15_HISTORICAL, control, lab_dir=Path("/fake/lab"))
+        PayuManager(*directories, ESM15_HISTORICAL, control, lab_dir=tmp_path / "lab")
 
 
 def _esm15_control(path: Path, submodels: list[tuple[str, str, int | None]], jobname: str = "pre-industrial") -> Path:
