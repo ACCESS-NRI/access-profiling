@@ -735,11 +735,13 @@ class TestSymlinksInsideTheExperiment:
             assert sorted(p.name for p in path.rglob("*") if p.is_file() and not p.is_symlink()) == ["timings.txt"]
 
     @pytest.mark.parametrize("follow_symlinks", [True, False])
-    def test_a_loop_of_links_is_archived_as_links(self, tmp_path, follow_symlinks):
-        """Before Python 3.13, `Path.resolve()` raised on such a loop, which stopped the experiment being archived.
+    def test_a_loop_of_links_is_left_out(self, tmp_path, follow_symlinks, caplog):
+        """And so is a link into the loop, and the rest of the experiment is archived.
 
-        Each link of a loop is archived as a link to itself, since it is where resolving the loop stops, and a link
-        into the loop keeps leading where it did."""
+        Before Python 3.13, `Path.resolve()` raised on such a loop, which stopped the experiment being archived. Kept,
+        the loop would stop the archive being extracted: the data filter raises on a link into a loop already
+        extracted, which happens or not with the order of the archive.
+        """
         exp = tmp_path / "exp1"
         exp.mkdir()
         (exp / "timings.txt").write_text("timings")
@@ -748,13 +750,14 @@ class TestSymlinksInsideTheExperiment:
         (exp / "c").symlink_to("a")
         experiment = self.done(exp)
 
-        experiment.archive(tmp_path / "archived", follow_symlinks=follow_symlinks)
+        with caplog.at_level(logging.INFO, logger="access.profiling.experiment"):
+            experiment.archive(tmp_path / "archived", follow_symlinks=follow_symlinks)
 
+        for name in "abc":
+            assert f"Leaving {exp / name} out of the archive: it is, or leads into, a loop of symlinks" in caplog.text
         with experiment.directory() as (path, _):
+            assert sorted(child.name for child in path.iterdir()) == ["timings.txt"]
             assert (path / "timings.txt").read_text() == "timings"
-            assert (path / "a").readlink() == Path("a")
-            assert (path / "b").readlink() == Path("b")
-            assert (path / "c").readlink() == Path("a")
 
     def test_a_link_met_outside_that_points_back_inside(self, tmp_path):
         """Payu keeps an experiment's outputs outside it, in its laboratory, behind a symlink that is followed. A
