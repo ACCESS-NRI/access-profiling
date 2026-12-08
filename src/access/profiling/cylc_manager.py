@@ -17,6 +17,7 @@ own tools read in their own ways, so it takes texts to replace.
 
 import hashlib
 import logging
+import os
 import re
 import shutil
 import sqlite3
@@ -25,7 +26,7 @@ from contextlib import closing
 from pathlib import Path, PurePosixPath
 
 import pandas as pd
-from access.config import ComponentLayout, RoseConfig, RoseConfParser
+from access.config import ComponentLayout, RoseConfig
 
 from access.profiling.control import ExistingDirectoryControlSource
 from access.profiling.cylc_parser import CylcDBReader, CylcProfilingParser
@@ -36,7 +37,13 @@ from access.profiling.experiment import (
     ProfilingLog,
 )
 from access.profiling.manager import ProfilingManager
-from access.profiling.rose_configuration import SUITE_CONF, SUITE_VARIABLES, RoseSuiteConfiguration, opt_conf_paths
+from access.profiling.rose_configuration import (
+    SUITE_CONF,
+    SUITE_VARIABLES,
+    RoseSuiteConfiguration,
+    _parse,
+    opt_conf_paths,
+)
 from access.profiling.run_length import MODEL_YEARS
 
 logger = logging.getLogger(__name__)
@@ -267,7 +274,8 @@ def _edit_conf(text: str, layers: list[dict], file: str) -> str:
     added at its end, where the file writes the header of the section in use once: `RoseConfig` adds none to a
     section written under several. A setting the file ignores is enabled where it stands, and so is given its value
     there, as is a setting with nothing after its `=`. A setting written more than once, as under several headers of
-    its section, is set where it is written last, which is where Rose reads it, and its other lines are deleted. The
+    its section, is set where it is written last, which is where Rose reads it. Its lines in another state than that
+    one, such as `!KEY` above `KEY`, are deleted, and its other lines keep their values, which that one overrides. The
     rest of the file is kept as it is, comments included.
 
     Args:
@@ -279,12 +287,12 @@ def _edit_conf(text: str, layers: list[dict], file: str) -> str:
         str: The file with the changes made.
 
     Raises:
-        ValueError: If a layer is not of that shape, if the file has no section a layer names, or ignores it where it
-            writes its header last, if a setting is named with its ignore marks, if a setting the section lacks is
-            added to a section the file writes under several headers in use, or if a value is not one line of text
-            with nothing to trim.
+        ValueError: If the file cannot be parsed, if a layer is not of that shape, if the file has no section a layer
+            names, or ignores it where it writes its header last, if a setting is named with its ignore marks, if a
+            setting the section lacks is added to a section the file writes under several headers in use, or if a
+            value is not one line of text with nothing to trim.
     """
-    conf = RoseConfParser().parse(text)
+    conf = _parse(text, Path(file))
     for layer in layers:
         for section, settings in layer.items():
             if not isinstance(settings, dict):
@@ -331,17 +339,15 @@ def _optional_configuration(opt_path: Path, file: str) -> RoseConfig:
         RoseConfig: The optional configuration.
 
     Raises:
-        ValueError: If it cannot be read.
+        ValueError: If it cannot be parsed.
     """
+    text = opt_path.read_text(encoding="utf-8")
     try:
-        return RoseConfParser().load(opt_path)
-    except Exception as error:
+        return _parse(text, opt_path)
+    except ValueError as error:
         raise ValueError(
-            f"{opt_path}, an optional configuration that the opts= of {file} names, cannot be read "
-            f"({type(error).__name__}), so whether it undoes the changes to {file} cannot be checked. Rose reads some "
-            "files that cannot be read here: an empty header [], which returns to the settings of no section, and a "
-            "header with blanks before it or inside its brackets. Write the file without them, or remove its key from "
-            "the opts= of the file, in the control."
+            f"{error} It is an optional configuration that the opts= of {file} names, so whether it undoes the changes "
+            f"to {file} cannot be checked. Or remove its key from the opts= of {file}, in the control."
         ) from error
 
 
@@ -384,8 +390,9 @@ def _refuse_undone(conf_path: Path, text: str, changes: list[dict], file: str) -
     the header written last says whether it ignores the section. One that writes it in use after one that ignores it
     keeps the settings of the file. What `import=` names undoes nothing, since Rose reads the settings of an imported
     configuration only where the file has none. The keys given when the suite or a task is run, by `rose suite-run -O`,
-    `ROSE_SUITE_OPT_CONF_KEYS` or `ROSE_APP_OPT_CONF_KEYS`, cannot be seen here. `opts=` is read as the changes leave
-    it, and the optional configurations it names are those of the suite on disk, not as the changes leave them.
+    `ROSE_SUITE_OPT_CONF_KEYS` or `ROSE_APP_OPT_CONF_KEYS`, cannot be seen here. `run_experiments` passes no `-O`, and
+    refuses to run while `ROSE_SUITE_OPT_CONF_KEYS` names any key. `opts=` is read as the changes leave it, and the
+    optional configurations it names are those of the suite on disk, not as the changes leave them.
 
     Args:
         conf_path (Path): The file, in the suite the experiment is copied from, or in its copy where it is regenerated.
@@ -395,8 +402,8 @@ def _refuse_undone(conf_path: Path, text: str, changes: list[dict], file: str) -
 
     Raises:
         FileNotFoundError: If the optional configuration of a key of `opts=` not in brackets does not exist.
-        ValueError: If `opts=` cannot be split into keys, if an optional configuration it names cannot be read, or if
-            they would undo a change.
+        ValueError: If `opts=` cannot be split into keys, if an optional configuration it names cannot be parsed, or
+            if they would undo a change.
     """
     # The value each setting is left with, which the last change to set it gives.
     values = {
@@ -571,8 +578,8 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
                 not in brackets, does not exist.
             ValueError: If the application's name cannot begin the name of a suite, if the changes are not of the
                 shape `_by_file` takes, if a plan states a walltime and the application no `walltime_variable` or the
-                plan's changes set it, if a change cannot be made, or if the optional configurations would undo one,
-                or one of them cannot be read, as `_refuse_undone` says.
+                plan's changes set it, if a Rose configuration cannot be parsed, if a change cannot be made, or if the
+                optional configurations would undo one, or one of them cannot be parsed, as `_refuse_undone` says.
         """
         if _SUITE_NAME.fullmatch(self.application.name) is None:
             raise ValueError(
@@ -680,10 +687,11 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
                 the suite, name one file in two ways or give a file anything but a mapping, if a plan states a
                 walltime and the application no `walltime_variable` or the plan's changes set it, or if a change
                 cannot be made: a file it names is not a file of the suite,
-                or is reached through a symbolic link to a directory, a section it names is not in the file, a
+                is reached through a symbolic link to a directory, or is a Rose configuration that cannot be parsed,
+                a section it names is not in the file, a
                 setting it adds is to a section written under several headers in use, a value is not one line of
                 text, a text to replace does not occur, or the optional configurations named by the `opts=` of the
-                file would undo it, or one of them cannot be read, as `_refuse_undone` says.
+                file would undo it, or one of them cannot be parsed, as `_refuse_undone` says.
             FileNotFoundError: If the optional configuration of a key that the `opts=` of a Rose configuration names,
                 not in brackets, does not exist, which Rose refuses too.
             OSError: If a copy cannot be made, as where its directory exists already.
@@ -743,9 +751,11 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
             int: Number of CPUs the experiment occupied, including any left idle to fill whole compute nodes.
 
         Raises:
-            FileNotFoundError: If neither configuration file exists.
-            ValueError: If the file that was found has no `[jinja2:suite.rc]` section, or if a variable the
-                configuration names is not set in it, but for that of an I/O server written ignored.
+            FileNotFoundError: If neither configuration file exists, or an optional configuration of the suite's own
+                file does not, as `RoseSuiteConfiguration.occupied_cpus` says.
+            ValueError: For the reasons `RoseSuiteConfiguration.occupied_cpus` gives, such as a file without a
+                `[jinja2:suite.rc]` section, or without a variable the configuration names, but for that of an I/O
+                server written ignored.
         """
         layout_cpus = self._layout_ncpus(path, run_path)
         if run_path is None:
@@ -791,9 +801,11 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
             int: Number of CPUs the layout puts to work.
 
         Raises:
-            FileNotFoundError: If neither configuration file exists.
-            ValueError: If the file that was found has no `[jinja2:suite.rc]` section, or if a variable the
-                configuration names is not set in it, but for that of an I/O server written ignored.
+            FileNotFoundError: If neither configuration file exists, or an optional configuration of the suite's own
+                file does not, as `RoseSuiteConfiguration.occupied_cpus` says.
+            ValueError: For the reasons `RoseSuiteConfiguration.occupied_cpus` gives, such as a file without a
+                `[jinja2:suite.rc]` section, or without a variable the configuration names, but for that of an I/O
+                server written ignored.
         """
         return self.application.occupied_cpus(self._suite_conf(path, run_path))
 
@@ -802,7 +814,8 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
 
         That is the configuration the run recorded, where there is one, since it says what the run used, with the
         values `rose suite-run` was given and the optional configurations it applied. Otherwise it is the suite's
-        own `rose-suite.conf`. The layout and the CPU count of a suite therefore never disagree.
+        own `rose-suite.conf`, with the optional configurations that its `opts=` names. The layout and the CPU count
+        of a suite therefore never disagree.
 
         Args:
             path (Path): Path to the experiment directory.
@@ -813,9 +826,10 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
             ComponentLayout | None: The layout, or None if the variables give no component any cores.
 
         Raises:
-            FileNotFoundError: If neither configuration file exists.
-            ValueError: If the file that was found has no `[jinja2:suite.rc]` section, or if a variable the
-                configuration names is not set in it.
+            FileNotFoundError: If neither configuration file exists, or an optional configuration of the suite's own
+                file does not, as `RoseSuiteConfiguration.read_layout` says.
+            ValueError: For the reasons `RoseSuiteConfiguration.read_layout` gives, such as a file without a
+                `[jinja2:suite.rc]` section, or without a variable the configuration names.
         """
         return self.application.read_layout(self._suite_conf(path, run_path))
 
@@ -829,12 +843,17 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
 
         Returns:
             dict[str, float | None]: The model years under `MODEL_YEARS`, or None there where the configuration names
-                no `run_length_variable`.
+                no `run_length_variable`, which reads no file.
 
         Raises:
-            FileNotFoundError: If neither configuration file exists.
+            FileNotFoundError: If the configuration names a `run_length_variable` and neither configuration file
+                exists, or an optional configuration of the suite's own file does not.
             ValueError: For the reasons `RoseSuiteConfiguration.read_model_years` gives.
         """
+        # Before the file is looked for, so that a suite without it has no model years rather than an error, as for
+        # the configurations of Payu that state no run length.
+        if self.application.run_length_variable is None:
+            return {MODEL_YEARS: None}
         return {MODEL_YEARS: self.application.read_model_years(self._suite_conf(path, run_path))}
 
     @staticmethod
@@ -842,7 +861,8 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         """Returns the file the variables of a suite are read from.
 
         Both the run and the suite state them: `log/rose-suite-run.conf`, which `rose suite-run` writes into the run
-        directory, is preferred, being what the run used.
+        directory, is preferred, being what the run used. The suite's own `rose-suite.conf` is read with the optional
+        configurations that its `opts=` names, which the run's has applied already.
 
         Args:
             path (Path): Path to the experiment directory.
@@ -870,11 +890,12 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
 
         The experiment is named after the rose, and gets a record in its directory, from which a manager built
         later finds it again. The history entry of the call records the version of the suite that `rose suite-run`
-        wrote into the run directory, where the suite has run. Where that directory or the working directory cannot
-        be written, as a colleague's may not be, the experiment is added in this session only, with a warning. It is
-        then added again in each session until it is archived, since a manager built later finds an archived suite,
-        and adding a suite under the name of an experiment the study holds is refused. Any other error writing the
-        study, such as a full disk, is raised.
+        wrote into the run directory, where the suite has run. Where the working directory, or the suite's directory in
+        it, cannot be written, as a colleague's may not be, the experiment is added in this session only, with a
+        warning. It is then added again in each session until it is archived, since a manager built later finds an
+        archived suite, and adding a suite under the name of an experiment the study holds is refused. Any other error
+        writing the study, such as a full disk, is raised, and the experiment is not added, so that it can be added
+        again once the error is fixed.
 
         The experiment takes the status the suite database in its run directory records, as parse_status reads
         it: DONE once every task has succeeded, FAILED once one has not, and RUNNING while some are still going or
@@ -885,7 +906,8 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
             run_path (Path | str | None): Path to the Cylc run directory of the suite, where its results are, or will be
                 once it runs: it does not have to exist yet. Without it, nothing the suite records can be read, so
                 the suite stays NEW, a run of it is never seen to finish, and its logs cannot be parsed. A `~` is
-                expanded to the home directory.
+                expanded to the home directory, and a relative path is taken from the current directory and recorded
+                absolute, so that a manager built later in another directory finds the same run directory.
             labels (dict | None): The study's own keys and values for this experiment, as JSON values. None (the
                 default) gives it none.
 
@@ -896,7 +918,9 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
                 when it is raised.
         """
         self._refuse_added_name(rose)
-        run_path = Path(run_path).expanduser() if run_path is not None else None
+        # Absolute, as a manager built later reads the record's run directory from wherever it runs. Not resolved, so
+        # that a link the user named is kept.
+        run_path = Path(run_path).expanduser().absolute() if run_path is not None else None
         experiment_path = self.work_dir / rose
         if not experiment_path.is_dir():
             raise ValueError(f"Experiment path '{experiment_path}' does not exist or is not a directory.")
@@ -939,6 +963,11 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         failed one usually is, since Cylc keeps it going for its failed task to be triggered again: it has to be
         stopped first, with `cylc stop --kill <suite>`, which nothing here runs.
 
+        `rose suite-run` runs in this process's environment, and applies the optional configurations of the keys that
+        `ROSE_SUITE_OPT_CONF_KEYS` names over `rose-suite.conf`, after those of its `opts=`. Generation checks only
+        the latter, so a suite would not run as its experiment records, and nothing is run while the variable names
+        any key.
+
         Args:
             retry_failed (bool): Whether to run the experiments whose suites failed as well as the new ones.
                 False (the default) runs only the new ones.
@@ -949,9 +978,21 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
                 or `skipped: its run failed (retry_failed=False)`.
 
         Raises:
+            RuntimeError: If `ROSE_SUITE_OPT_CONF_KEYS` names any key in the environment. Nothing is run when it does.
             subprocess.CalledProcessError: If `rose suite-run` fails, as for a failed suite still running, once what
                 Rose wrote is logged. The experiments after it are not run, and a later call runs them.
         """
+        # As Rose reads it: a value with no key in it applies none.
+        keys = os.environ.get("ROSE_SUITE_OPT_CONF_KEYS", "")
+        if keys.strip():
+            raise RuntimeError(
+                f"ROSE_SUITE_OPT_CONF_KEYS is set, to '{keys}'. rose suite-run would apply the optional "
+                "configurations of these keys over the rose-suite.conf of each suite, which generation does not check, "
+                "so the suites would not run as their experiments record. Unset it, for example with "
+                "`del os.environ['ROSE_SUITE_OPT_CONF_KEYS']` in a notebook, and try again. To run the suites with "
+                "these keys, add them to the opts= of rose-suite.conf, in the control or in the changes of the "
+                "experiments, where generation checks them."
+            )
 
         # An experiment is only new as far as this manager knows: a status does not outlive the session, so
         # one generated and run in an earlier session comes back NEW. Ask before deciding what to submit.

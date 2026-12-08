@@ -183,6 +183,11 @@ _PE_STATISTICS = {
 }
 _pe_statistic_metrics: dict[tuple[ProfilingMetric, str], ProfilingMetric] = {}
 
+# The units of the PEs of the minimum and the maximum, and of the imbalance. Made at import, as those of the metrics
+# are, so that a registry a notebook makes pint's application registry later does not put them in another registry
+# than the values they are combined with.
+_DIMENSIONLESS = Unit("dimensionless")
+
 
 def pe_statistic(metric: ProfilingMetric, stat: str) -> ProfilingMetric:
     """Returns the metric of a statistic across PEs of another metric, as aggregate_pe_data reports it.
@@ -211,7 +216,7 @@ def pe_statistic(metric: ProfilingMetric, stat: str) -> ProfilingMetric:
         raise ValueError(f"Unknown statistic across PEs {stat!r}. Choose one of: {', '.join(_PE_STATISTICS)}.")
     key = (metric, stat)
     if key not in _pe_statistic_metrics:
-        units = Unit("dimensionless") if stat in ("argmin", "argmax", "imbalance") else metric.units
+        units = _DIMENSIONLESS if stat in ("argmin", "argmax", "imbalance") else metric.units
         name = f"{str(metric).replace(' ', '_')}_{stat}_pe"
         _pe_statistic_metrics[key] = ProfilingMetric(name, units, f"{_PE_STATISTICS[stat]} {metric}")
     return _pe_statistic_metrics[key]

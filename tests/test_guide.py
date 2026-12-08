@@ -19,7 +19,9 @@ import access.profiling
 from access.profiling.__main__ import main
 from access.profiling.cylc_manager import CylcRoseManager
 from access.profiling.experiment import StudyPlan
+from access.profiling.model_years import model_years_per_day
 from access.profiling.models.om3 import OM3Configuration
+from access.profiling.nci import service_units_per_model_year
 from access.profiling.payu_manager import PayuManager
 from access.profiling.results import ProfilingResults
 
@@ -68,7 +70,8 @@ def finish_runs(manager, plan):
 
     Each experiment gets the job file of a run that succeeded, charged for the budget of its size, and the ESMF summary
     of the run in its first output directory. Each time comes from the layout of its experiment, so that no two
-    experiments tie.
+    experiments tie. Its directory gets the clock of the nuopc.runconfig that generation leaves there, which runs a
+    year at a time, as the release's does.
     """
     for index, ((name, experiment), budget) in enumerate(
         zip(manager.experiments.items(), plan.table["cores"], strict=True)
@@ -91,6 +94,8 @@ def finish_runs(manager, plan):
         output = experiment.path / "archive" / "output000"
         output.mkdir(parents=True)
         (output / "ESMF_Profile.summary").write_text(summary)
+        clock = "CLOCK_attributes::\n     calendar = NO_LEAP\n     stop_n = 1\n     stop_option = nyears\n::\n"
+        (experiment.path / "nuopc.runconfig").write_text(clock)
         assert name == f"exp-{index + 1:04d}", "the experiments are in the order of the plan"
 
 
@@ -180,6 +185,9 @@ class TestTheNotebookOfTheGuide:
         mock_experiment_runner.return_value.run.assert_called_once_with()
         assert namespace["ax"].get_xlabel() == "Cores of the component"
         assert len(namespace["ax"].lines) > 0
+        costed = namespace["costed"]
+        assert all(service_units_per_model_year in data["cost"] for data in costed.data.values()), "a year per run"
+        assert all(model_years_per_day in data["throughput"] for data in costed.data.values()), "the years per day"
 
     def test_the_cells_name_no_experiment(self):
         """As the guide asks: an experiment is picked out by a coordinate, never by its name."""

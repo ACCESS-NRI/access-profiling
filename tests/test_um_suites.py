@@ -346,6 +346,16 @@ class TestAM3FromControl:
         ):
             am3_from_control(suite)
 
+    @pytest.mark.parametrize("conf", ["app/um/rose-app.conf", "rose-suite.conf"])
+    def test_a_file_the_parser_cannot_read_is_refused(self, tmp_path, conf):
+        """Rose reads an empty header, which returns to the settings of no section, but the parser cannot."""
+        suite = self.suite(tmp_path, self.N96E_SIZES)
+        path = suite / conf
+        path.write_text(path.read_text() + "\n[]\nroot-dir=*=/scratch/tm70\n")
+
+        with pytest.raises(ValueError, match=rf"^{re.escape(str(path))} cannot be read \(UnexpectedCharacters: "):
+            am3_from_control(suite)
+
     def test_a_suite_that_names_no_resolution(self, tmp_path):
         """A fork may select its optional configurations otherwise: the grid is that of rose-app.conf."""
         suite = self.suite(tmp_path, self.N96E_SIZES, resolution=None, opt="[namelist:nlsizes]\nglobal_rows=768\n")

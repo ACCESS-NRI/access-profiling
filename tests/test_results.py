@@ -2500,6 +2500,13 @@ class TestWithLog:
         with pytest.raises(ValueError, match=r"The data of experiments \['slow'\] has no 'region' dimension"):
             timed_study().with_log("derived", {"fast": derived([5.0]), "slow": flat})
 
+    def test_a_dataset_with_runs_is_refused(self):
+        """Every reader would refuse the results it gave, as though the experiment had run several times."""
+        runs = derived([5.0]).expand_dims({"run": [0, 1]})
+
+        with pytest.raises(ValueError, match=r"The data of experiments \['slow'\] has a 'run' dimension, which every"):
+            timed_study().with_log("derived", {"fast": derived([5.0]), "slow": runs})
+
     def test_runs_are_refused_until_reduced(self):
         """A log without them would belong to no run, and select_best_run would leave it out."""
         study = ParsedStudy([Path("exp1")], ncpus=[4], datasets=[{"component": runs_of([[4.0, 1.0], [2.0, 1.0]])}])

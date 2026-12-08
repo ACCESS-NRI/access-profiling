@@ -1,10 +1,13 @@
 # Copyright 2025 ACCESS-NRI and contributors. See the top-level COPYRIGHT file for details.
 # SPDX-License-Identifier: Apache-2.0
 
+import importlib.util
+
 import pytest
 from pint import Unit
 
-from access.profiling.run_length import run_length_years
+from access.profiling import run_length
+from access.profiling.run_length import _define_base_unit, model_year, run_length_years
 
 
 class TestModelYear:
@@ -14,6 +17,26 @@ class TestModelYear:
         """A year of the model's calendar is not pint's year of 365.25 days, so a rate of it never cancels."""
         assert not (1 * Unit("model_year")).is_compatible_with("year")
         assert not (1 * Unit("model_year / day")).is_compatible_with("day / day")
+        assert model_year == Unit("model_year")
+
+    def test_the_module_can_be_imported_again(self):
+        """As IPython's autoreload does to a module whose file changed. It runs in a module object of its own, so that
+        the suite's module is left as it was."""
+        spec = importlib.util.spec_from_file_location("run_length_again", run_length.__file__)
+        again = importlib.util.module_from_spec(spec)
+
+        spec.loader.exec_module(again)
+
+        assert again.model_year == model_year
+
+    def test_a_unit_of_its_name_and_another_dimension_is_refused(self):
+        """Something else may have defined it first, and a model year has to convert to nothing else."""
+        with pytest.raises(
+            ValueError,
+            match=r"defines the unit 'model_year' already, as a unit of \[model_time\], but access-profiling needs "
+            r"'model_year' to be a dimension of its own, \[service_unit\]",
+        ):
+            _define_base_unit("model_year", "service_unit")
 
 
 class TestRunLengthYears:

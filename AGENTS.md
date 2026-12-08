@@ -172,7 +172,10 @@ guide with the change.
   `ProfilingLog.parse` raises it on data that contradicts its metrics (`_refuse_contradictions`): `tmin`, `tavg`
   or `tmed`, and `tmax` out of order, or a `pemin` or `pemax` outside the CPUs of the job, which
   `parse_profiling_data` reads before the logs to give it. It gives none where the logs come from jobs of several
-  sizes (`_one_job_writes_every_log`, False for `CylcRoseManager`, whose `ncpus` is the job of the layout only).
+  sizes: the tasks of a suite (`_one_job_writes_every_log`, False for `CylcRoseManager`, whose `ncpus` is the job of
+  the layout only), and runs not shown to be jobs of one size (`_runs_of_one_size`, which `PayuManager` reads from
+  the job file of each run, since its `ncpus` is the request of the latest run, and an added experiment's earlier runs
+  may have been larger).
 - **The order of `_metrics` is load-bearing** in `UMProfilingParser`, which builds its regular expression for a
   region in that order, and in `FMSProfilingParser`, which zips them with the column labels.
 - New metrics are named `<base>_<stat>_<dimension>`, as the module docstring of `metrics.py` lays out; the
@@ -200,8 +203,11 @@ guide with the change.
   of the whole job, which no component uses on its own, so don't charge a region at them. The job is named by the
   study, since no log records the walltime PBS charges: Payu's `payu_total_duration_seconds`, or the UM task's region
   of a Rose suite. `SU` (`nci.py`) and `model_year` (`run_length.py`) are dimensions of their own in pint's
-  application registry, so that a model year is never converted as a Julian year of 365.25 days. NCI charges for the
-  larger of the CPUs and the memory requested over the memory per CPU; only the CPUs are charged here, which the
+  application registry, so that a model year is never converted as a Julian year of 365.25 days. Each is defined only
+  where the registry lacks it, so that its module can be imported again, as autoreload does, and a unit of its name
+  and another dimension is refused (`_define_base_unit`). The units the two compute in are made at import, as those of
+  the metrics are, so that a registry a notebook makes pint's application registry later changes nothing. NCI charges
+  for the larger of the CPUs and the memory requested over the memory per CPU; only the CPUs are charged here, which the
   docstrings and the pages say. `with_cost` refuses a queue without a rate and an unknown `ncpus`. Both refuse a job
   that is not one `Region`, a job region that is missing or has more than one `tmax`, and, through `with_log`, data
   with runs and results with their log already. Where the application states no run length (rAM3, CM3), or the model
@@ -231,9 +237,9 @@ guide with the change.
   `attrs` under `MODEL_YEARS` and a failure as `attrs_error`, and records nothing: they are not in the record.
 - **Parsing reads what tells the experiments apart, once.** While an experiment's directory is open,
   `parse_profiling_data` reads its CPUs and, where it was given none, its layout, and keeps both on the experiment. One
-  that cannot be read, whatever the reader raises (a Rose or a YAML parser raises errors of its own), is kept as
-  `ncpus_error` or `layout_error`, as archiving keeps going past it, and raised with the experiment's name by the reader
-  that needs it, so one unreadable count stops no other analysis.
+  that cannot be read, whatever the reader raises (a YAML, a namelist or a NUOPC parser raises errors of its own), is
+  kept as `ncpus_error` or `layout_error`, as archiving keeps going past it, and raised with the experiment's name by
+  the reader that needs it, so one unreadable count stops no other analysis.
 - **`select_best_run` keeps a run that took place; `aggregate_runs` does not.** The first picks one run by one metric
   and keeps it in every log, leaving out a log only one run wrote, which may be of another run, and refusing to rank
   the runs of the other logs by such a log, or to keep a run that did not write every log that ran several times; the
@@ -316,7 +322,7 @@ guide with the change.
   Where the study cannot be written (`_cannot_write`: `PermissionError` or `EROFS`), both go on for the session only,
   with a warning that says whether a later manager finds the experiment, from its record or its archive
   (`_found_later`), so that an experiment in a colleague's study can be added and forgotten. Any other error, such as
-  a full disk, is raised.
+  a full disk, is raised, with the experiments held as they were before the call, so that it can be made again.
 - **Each of the two files states the version of its own format** (`RECORD_VERSION`, `STUDY_VERSION`), and
   `read_versioned` refuses a file that states another one, or none, naming the file. The record states its own
   because it is written once and read from an archive long after, by whatever version of the package is installed
@@ -477,7 +483,8 @@ guide with the change.
 - `CylcRoseManager` reads the `#PBS -l ncpus=` requests in the job scripts Cylc submitted, and takes the smallest
   that covers the layout; when no job asked for that many, it reports the layout's own count. Its layout is read from
   the same file (`_suite_conf`, through `_parse_layout`): the run's `log/rose-suite-run.conf`, else the suite's
-  `rose-suite.conf`, so the two never disagree. That count is
+  `rose-suite.conf`, so the two never disagree. The second is read with the optional configurations that its `opts=`
+  names, as Rose runs it, and refused where its `import=` is in use (`_suite_variables`). That count is
   `RoseSuiteConfiguration.occupied_cpus`: the components' counts added up, or the largest of them where the
   components share the cores (`CoreSharing.SHARED`, rAM3's nests, each a job of its own). A process grid counts its
   I/O server, which is never part of a layout, and none where the suite writes its variable ignored, since Rose then
@@ -506,7 +513,9 @@ guide with the change.
   included, which would overwrite each other. Rose files are read with `RoseConfParser` from access-config-utils,
   through `read_section`, which keeps what Rose uses (`RoseConfig.active`): it leaves out what Rose ignores (`!KEY`,
   `!!KEY`), and reads a setting or a section written both in use and ignored in the state written last, as Rose does.
-  A section written so holds the settings under every header of its name, in the order of the file.
+  A section written so holds the settings under every header of its name, in the order of the file. A file the parser
+  cannot read, such as one with an empty header `[]`, which Rose reads, is refused with a `ValueError` naming it
+  (`_parse`), wherever one is parsed.
 - **Presets are module-level values with a docstring on the line after**, which is what puts them in the API
   reference. A model ships a preset per distinct layout, and a control source per configuration, beside the presets
   rather than on them: at the configuration's latest release tag, at its `dev-*` branch while it has no release, or at
@@ -534,7 +543,10 @@ guide with the change.
   `subprocess.run`, and nothing calls git or the Cylc CLI. A failed suite retried is run with `rose suite-run --new`,
   which deletes its run directory first, since the database of the failed run would still read as failed. Rose refuses a
   suite still running, as a failed one usually is, so the user stops it with `cylc stop --kill` first, which
-  `run_experiments` and the Cylc Rose suites page say: running it here would be a fourth command. PBS's view of a job is
+  `run_experiments` and the Cylc Rose suites page say: running it here would be a fourth command. Nothing passes
+  `rose suite-run` an `-O`, and `CylcRoseManager.run_experiments` refuses to run while `ROSE_SUITE_OPT_CONF_KEYS` names
+  a key, as `_refuse_payu_lab_path` refuses `PAYU_LAB_PATH`: Rose would apply the optional configurations of its keys,
+  which generation never checked, over every suite, and the suites would not run as recorded. PBS's view of a job is
   the `qstat -f -F json` record Payu keeps in its job files; PBS itself is asked only about a latest run whose job file
   records no verdict, to tell a run still going from one PBS killed (`PayuManager._job_is_over`), or records success
   with more runs to come (`payu_n_runs` above 1), whose job submits the next run, and writes its job file, only after

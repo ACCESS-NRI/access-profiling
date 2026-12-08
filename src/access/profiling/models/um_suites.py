@@ -142,10 +142,11 @@ def am3_from_control(directory: Path, name: str | None = None) -> RoseSuiteConfi
     Raises:
         FileNotFoundError: If the suite has no `app/um/rose-app.conf` or no `rose-suite.conf`, or if the optional
             configuration of a key that the `opts=` of either names, not in brackets, does not exist.
-        ValueError: If the `import=` of either file is in use, if its `opts=` cannot be split into keys, if
-            `app/um/rose-app.conf`, with the optional configurations over it, has no `[namelist:nlsizes]` section in
-            use, if `rose-suite.conf` has no `[jinja2:suite.rc]` section in use or states `EXPT_HORIZ_ATM` as anything
-            but a quoted string, or if the sizes are not two positive whole numbers.
+        ValueError: If either file, or an optional configuration over it, cannot be parsed, if the `import=` of
+            either file is in use, if its `opts=` cannot be split into keys, if `app/um/rose-app.conf`, with the
+            optional configurations over it, has no `[namelist:nlsizes]` section in use, if `rose-suite.conf` has no
+            `[jinja2:suite.rc]` section in use or states `EXPT_HORIZ_ATM` as anything but a quoted string, or if the
+            sizes are not two positive whole numbers.
     """
     conf_path = directory / _UM_APP_CONF
     keys = []

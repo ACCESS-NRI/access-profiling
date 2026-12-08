@@ -78,6 +78,9 @@ A larger number of model years per day is better, unlike every other metric. A m
   than it either, which allows for PEs numbered from 0 or from 1. A missing value, NaN, is not checked.
 - The number of CPUs is not known for the logs of a Cylc suite. Each task of a suite is a job of its own, and a task
   can run in a larger job than the one that runs the layout.
+- The number of CPUs of a Payu experiment is that of the job of its latest run. Its logs are checked against it only
+  where Payu's job file of every run records that same number. Otherwise, an earlier run may have been a larger job,
+  as for an experiment added from runs of several sizes. Its logs are then checked without the number of CPUs.
 - The PEs are checked in the logs that report `pemin` and `pemax`, which are those of the UM and of ESMF. The FMS
   timers of MOM report the PE list of each clock instead, as `pelist_min` and `pelist_max`, which are not checked.
 - A log that breaks one of these rules was misread by its parser. It is refused with a `ValueError` that names the

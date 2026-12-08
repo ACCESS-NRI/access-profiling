@@ -26,7 +26,7 @@ from pint import Unit
 
 from access.profiling.metrics import ProfilingMetric, tmax
 from access.profiling.results import ProfilingResults, Region
-from access.profiling.run_length import MODEL_YEARS
+from access.profiling.run_length import MODEL_YEARS, model_year
 
 logger = logging.getLogger(__name__)
 
@@ -161,7 +161,7 @@ def with_model_years_per_day(results: ProfilingResults, *, job: Region) -> Profi
     for exp_name in results.experiments:
         throughput = times.sel(experiment=exp_name, drop=True)
         if exp_name in years:
-            throughput[model_years_per_day] = (years[exp_name] * Unit("model_year") / throughput[tmax]).pint.to(
+            throughput[model_years_per_day] = (years[exp_name] * model_year / throughput[tmax]).pint.to(
                 model_years_per_day.units
             )
         data[exp_name] = throughput

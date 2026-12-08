@@ -21,6 +21,8 @@ AI agents: follow AGENTS.md, and report only what you actually ran. A check you 
 - [ ] `pre-commit run --all-files`
 - [ ] The docstrings and pages that describe the changed behaviour are updated, or none do
 - [ ] The strict documentation build passes, or no page or docstring changed
+- [ ] `python documentation/scripts/generate_figures.py` has redrawn the figures, or no plotting function changed
+- [ ] The branch is rebased onto `main`, with no merge commit in it
 
 ## Notes for reviewers
 

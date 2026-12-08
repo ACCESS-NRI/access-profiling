@@ -199,7 +199,10 @@ that records which versions a run used overrides `_added_versions`, so that the 
 versions an experiment added from an existing run used. `PayuManager` and `CylcRoseManager` both do. The logs of a
 run are checked against the CPUs that `parse_ncpus` reports, which assumes that one job wrote them all. An engine
 whose logs come from jobs of other sizes sets `_one_job_writes_every_log` to `False`, as `CylcRoseManager` does, and
-its logs are then checked without the CPUs.
+its logs are then checked without the CPUs. The check also assumes that every run of the experiment was a job of that
+size. This need not be true of an experiment added from existing runs. An engine that records the size of the job of
+each run overrides `_runs_of_one_size`, as `PayuManager` does. The logs of an experiment whose runs it cannot show to
+be of one size are then checked without the CPUs too.
 
 An engine can also read more of an experiment's files when its logs are parsed, by overriding `_parse_attrs`. What it
 returns is kept in the `attrs` of the parsed experiment, and an error reading it in its `attrs_error`, which parsing

@@ -225,9 +225,11 @@ run. It therefore gives a smaller cost than NCI charges, and more model years pe
 Cylc Rose suite, the region is the time of the UM's task, as [Cylc Rose suites](../access/cylc-rose-suites.md) shows.
 
 The model years of a run are read from the configuration of each experiment when it is parsed.
-[ACCESS models](../access/index.md) says which setting each model states them in. Years and months are counted
-exactly. A run length in days is counted only in a calendar whose years all have the same length, such as one
-without leap years. In a calendar with leap years, how many years a number of days makes depends on the dates. For
+[ACCESS models](../access/index.md) says which setting each model states them in. A year counts as one model year,
+and a month as a twelfth of one, whatever their length. A run of one month therefore counts the same whether it runs
+the 28 days of February or the 31 of January. Its model years per day, and its cost per model year, then depend on
+which month it runs. A run length in days is counted only in a calendar whose years all have the same length, such as
+one without leap years. In a calendar with leap years, how many years a number of days makes depends on the dates. For
 ACCESS-ESM1.5 and ACCESS-ESM1.6, it depends on them in any calendar, since Payu adds the days on the Gregorian
 calendar, so a length in days is refused there too. Such an experiment is given no cost per model year and no model
 years per day, with a warning that names it and says why. A study can then give its runs a length in months or years

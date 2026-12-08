@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import errno
+import io
 import json
 import logging
 import os
@@ -952,7 +953,7 @@ def test_parse_profiling_data_errors_outside_the_swallowed_set_propagate(single_
 
 
 class GrammarError(Exception):
-    """An error of a parser's own, as lark raises on a Rose configuration it cannot read."""
+    """An error of a parser's own, as a YAML parser raises on a file it cannot read."""
 
 
 class TestParsingReadsWhatTellsTheExperimentsApart:
@@ -1281,6 +1282,17 @@ def later(manager):
     return MockProfilingManager([], work_dir=manager.work_dir, archive_dir=manager.archive_dir)
 
 
+def archive_in_another_format(archive_dir, name="release"):
+    """Writes an archive whose record states a format version that this version of the package does not read."""
+
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    data = json.dumps({"version": 99}).encode()
+    info = tarfile.TarInfo(RECORD_FILENAME)
+    info.size = len(data)
+    with tarfile.open(archive_dir / f"{name}.tar.gz", "w:gz") as tar:
+        tar.addfile(info, io.BytesIO(data))
+
+
 class TestRecords:
     """Each experiment's record in its directory, from which a manager built later finds the experiment again."""
 
@@ -1499,6 +1511,18 @@ class TestRecords:
         assert "finds it again" not in caplog.text
         assert later(manager).experiments == {}
 
+    def test_forgetting_over_an_archive_in_another_format_says_a_later_manager_does_not_find_it(self, tmp_path, caplog):
+        """A manager refuses a study holding such an archive, so it finds the experiment in neither."""
+        with mock.patch("access.profiling.manager._write_whole", side_effect=PermissionError("read-only")):
+            manager = added(tmp_path)
+            archive_in_another_format(manager.archive_dir)
+            caplog.clear()
+            with caplog.at_level(logging.WARNING):
+                manager.forget_experiment("release")
+
+        assert "release" not in manager.experiments
+        assert "since it has neither a record nor an archive that can be read" in caplog.text
+
     def test_forgetting_an_archived_experiment_says_a_later_manager_finds_it_in_its_archive(self, tmp_path, caplog):
         """As where an experiment added for the session only was archived into an archive directory of one's own."""
         with mock.patch("access.profiling.manager._write_whole", side_effect=PermissionError("read-only")):
@@ -1543,15 +1567,32 @@ class TestRecords:
         assert not (manager.work_dir / "release" / RECORD_FILENAME).exists()
         assert later(manager).experiments == {}
 
-    def test_adding_raises_an_error_other_than_the_study_not_being_writable(self, tmp_path, caplog):
-        """An exceeded quota is to be fixed in a study that can be written, rather than worked around."""
+    @pytest.mark.parametrize(
+        ("method", "error"),
+        [
+            ("_write_study", OSError(errno.EDQUOT, "Quota exceeded")),
+            ("_write_record", OSError(errno.EDQUOT, "Quota exceeded")),
+            ("_read_study", ValueError("The study file cannot be read")),
+        ],
+        ids=["history", "record", "not-an-os-error"],
+    )
+    def test_adding_raises_an_error_other_than_the_study_not_being_writable(self, tmp_path, caplog, method, error):
+        """An exceeded quota is to be fixed in a study that can be written, rather than worked around. The experiment
+        is not held, whatever failed, so that it is added once the error is fixed, as a later manager finds it."""
+        manager = MockProfilingManager([], work_dir=tmp_path / "work", archive_dir=tmp_path / "archive")
+        (manager.work_dir / "release").mkdir(parents=True)
         with (
-            mock.patch("access.profiling.manager._write_whole", side_effect=OSError(errno.EDQUOT, "Quota exceeded")),
-            pytest.raises(OSError, match="Quota exceeded"),
+            mock.patch.object(ProfilingManager, method, side_effect=error),
+            pytest.raises(type(error), match=re.escape(str(error))),
         ):
-            added(tmp_path)
+            manager.add_experiment_from_directory("release", Path("release"))
 
         assert "session only" not in caplog.text
+        assert manager.experiments == {}
+
+        manager.add_experiment_from_directory("release", Path("release"))
+
+        assert list(later(manager).experiments) == ["release"]
 
     def test_adding_over_a_record_says_a_later_manager_finds_what_was_recorded_before(self, tmp_path, caplog):
         """Where a record of the name is on disk, as another session wrote it since this manager was built, it is left
@@ -1568,6 +1609,40 @@ class TestRecords:
         assert manager.experiments["release"].labels == {"version": "2.0"}
         assert "added in this session only: a manager built later finds it as it was recorded before" in caplog.text
         assert later(manager).experiments["release"].labels == {"version": "1.0"}
+
+    def test_adding_over_an_archive_that_cannot_be_read_says_a_later_manager_does_not_find_it(self, tmp_path, caplog):
+        """A manager skips an archive it cannot read when it is built, so it does not find the experiment there."""
+        manager = MockProfilingManager([], work_dir=tmp_path / "work", archive_dir=tmp_path / "archive")
+        (manager.work_dir / "release").mkdir(parents=True)
+        manager.archive_dir.mkdir()
+        (manager.archive_dir / "release.tar.gz").write_text("not an archive")
+
+        with (
+            mock.patch("access.profiling.manager._write_whole", side_effect=PermissionError("read-only")),
+            caplog.at_level(logging.WARNING),
+        ):
+            manager.add_experiment_from_directory("release", Path("release"))
+
+        assert "added in this session only: a manager built later does not find it" in caplog.text
+        assert later(manager).experiments == {}
+
+    def test_adding_over_an_archive_in_another_format_says_a_later_manager_does_not_find_it(self, tmp_path, caplog):
+        """A manager refuses a study holding such an archive, so it does not find the experiment there either. This
+        one was built before the archive appeared, and holds the experiment for the session."""
+        manager = MockProfilingManager([], work_dir=tmp_path / "work", archive_dir=tmp_path / "archive")
+        (manager.work_dir / "release").mkdir(parents=True)
+        archive_in_another_format(manager.archive_dir)
+
+        with (
+            mock.patch("access.profiling.manager._write_whole", side_effect=PermissionError("read-only")),
+            caplog.at_level(logging.WARNING),
+        ):
+            manager.add_experiment_from_directory("release", Path("release"))
+
+        assert list(manager.experiments) == ["release"]
+        assert "added in this session only: a manager built later does not find it" in caplog.text
+        with pytest.raises(ValueError, match="states the format version 99"):
+            later(manager)
 
     def test_adding_when_the_record_cannot_be_written_holds_for_the_session(self, tmp_path, caplog):
         """As where the directory of the record is a colleague's: the call is in the history all the same."""
@@ -1881,6 +1956,24 @@ class TestStudyFile:
         manager.archive_experiments()
 
         assert (manager.archive_dir / STUDY_FILENAME).read_text() == (manager.work_dir / STUDY_FILENAME).read_text()
+
+    def test_a_copy_whose_write_fails_leaves_the_one_before_as_it_was(self, tmp_path):
+        """The copy is written whole, as the study file is, since the study is read from it once the working directory
+        is gone."""
+        manager = added(tmp_path)
+        manager.archive_experiments()
+        copy = manager.archive_dir / STUDY_FILENAME
+        before = copy.read_text()
+        manager.forget_experiment("release")
+
+        with (
+            mock.patch.object(Path, "replace", side_effect=OSError(errno.ENOSPC, "No space left on device")),
+            pytest.raises(OSError, match="No space left on device"),
+        ):
+            manager.archive_experiments()
+
+        assert copy.read_text() == before
+        assert not list(manager.archive_dir.glob(".*.tmp"))
 
     def test_it_is_read_from_the_archive_directory_once_the_working_directory_is_gone(self, tmp_path):
         manager = added(tmp_path)

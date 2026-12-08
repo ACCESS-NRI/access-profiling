@@ -147,7 +147,7 @@ class ESM15Configuration(SubmodelsConfiguration):
 
         The driver reads the years, months, days and seconds of `calendar: runtime:` in `config.yaml`. Where that
         states none, or an empty one, it reads `runtime`, in seconds, from the `coupling` group of the sea ice's
-        `ice/input_ice.nml`. The years and months are counted exactly, but days are refused. The driver adds them to
+        `ice/input_ice.nml`. A month counts as a twelfth of a year, but days are refused. The driver adds them to
         the date the run starts on the proleptic Gregorian calendar, and then leaves out each 29 February they span
         where the calendar has no leap years. How many model years a number of days makes therefore depends on the
         dates of the run, whichever the calendar. A length in seconds is added after that, and is counted in the

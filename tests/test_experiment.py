@@ -204,6 +204,20 @@ class TestDataThatContradictsItsMetrics:
         assert math.isnan(dataset[tmax].pint.magnitude[0])
         assert dataset[tmax].pint.magnitude[1] == 2.0
 
+    @pytest.mark.parametrize(
+        ("values", "pes"),
+        [
+            ({tmin: [None, 1.0], tmax: [2.0, 3.0], pemax: [None, 7]}, None),
+            ({tmin: [[1.0, None], [1.0, 1.0]], tmax: [[1.5, 2.5], [2.0, 2.0]]}, [0, 1]),
+        ],
+        ids=["flat", "per-pe"],
+    )
+    def test_a_value_left_out_as_none_contradicts_nothing(self, values, pes):
+        """A parser can leave a value out as None, which is passed over as NaN is, in a variable of objects."""
+        dataset = log_of(values, pes).parse(ncpus=8)
+
+        assert dataset[tmax].pint.magnitude.tolist() == values[tmax]
+
     def test_per_pe_data_is_checked_pe_by_pe(self):
         log = log_of({tmin: [[1.0, 1.0], [1.0, 3.0]], tmax: [[2.0, 2.0], [2.0, 2.0]]}, pes=[0, 1])
 

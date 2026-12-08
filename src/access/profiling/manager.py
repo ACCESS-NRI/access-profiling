@@ -27,7 +27,6 @@ import logging
 import math
 import os
 import re
-import shutil
 import tarfile
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Collection, Mapping
@@ -301,9 +300,9 @@ class ProfilingManager(ABC, Generic[AppT]):
     experiments: dict[str, ProfilingExperiment]
     control_options: dict
 
-    # Whether one job writes every log of a run, so that the CPUs of the experiment bound the PEs each log names. An
-    # engine whose logs come from jobs of other sizes than the one parse_ncpus reports sets it to False, and its logs
-    # are then checked without the CPUs.
+    # Whether one job writes every log of a run, so that the CPUs of the experiment bound the PEs each log names, where
+    # its runs were jobs of one size (_runs_of_one_size). An engine whose logs come from jobs of other sizes than the
+    # one parse_ncpus reports sets it to False, and its logs are then checked without the CPUs.
     _one_job_writes_every_log: bool = True
 
     def __init__(
@@ -610,7 +609,8 @@ class ProfilingManager(ABC, Generic[AppT]):
 
         Where the study cannot be written, as a colleague's may not be, the experiment is held in this session only,
         with a warning that says whether a manager built later finds it, from a record or an archive it already had.
-        Any other error is raised, with the experiment held.
+        Any other error is raised, and the experiment is not held, so that it can be added again once the error is
+        fixed.
 
         Args:
             name (str): Name of the experiment.
@@ -623,8 +623,10 @@ class ProfilingManager(ABC, Generic[AppT]):
         try:
             self._log(call, [name], engine=self._added_versions(experiment))
             self._write_record(name)
-        except OSError as error:
-            if not _cannot_write(error):
+        except BaseException as error:
+            if not isinstance(error, OSError) or not _cannot_write(error):
+                # As where its name is refused: held, it would be refused when added again, once the error is fixed.
+                del self.experiments[name]
                 raise
             later = (
                 "a manager built later finds it as it was recorded before"
@@ -643,9 +645,18 @@ class ProfilingManager(ABC, Generic[AppT]):
             name (str): Name of the experiment.
 
         Returns:
-            bool: True where its record is in the working directory or its archive in the archive directory.
+            bool: True where its record is in the working directory, or where its archive is in the archive directory
+                and can be read.
         """
-        return (self.work_dir / name / RECORD_FILENAME).is_file() or (self.archive_dir / f"{name}.tar.gz").is_file()
+        if (self.work_dir / name / RECORD_FILENAME).is_file():
+            return True
+        try:
+            read_archived_record(self.archive_dir / f"{name}.tar.gz")
+        except (tarfile.TarError, EOFError, OSError, ValueError):
+            # As where there is none: a manager skips an archive it cannot read when it is built, and refuses the
+            # study for one whose record is in another format, so it finds the experiment in neither.
+            return False
+        return True
 
     def _last_number(self) -> int:
         """Returns the highest number given to an experiment of this study so far.
@@ -1522,7 +1533,7 @@ class ProfilingManager(ABC, Generic[AppT]):
                 # The run is over, so the count can no longer change. Kept in the archive's record, it is not
                 # read out of the tarball again. A count that cannot be read now is left to be read from the
                 # tarball when the experiment is parsed, rather than stopping the other experiments being archived,
-                # whatever the reader raised: a Rose or a YAML parser raises errors of its own.
+                # whatever the reader raised: a YAML parser raises errors of its own.
                 try:
                     self._ncpus(branch)
                 except Exception as error:
@@ -1542,7 +1553,7 @@ class ProfilingManager(ABC, Generic[AppT]):
         # The study goes with its archives, so that it can still be told once the working directory is gone.
         study_file = self.work_dir / STUDY_FILENAME
         if study_file.is_file():
-            shutil.copyfile(study_file, self.archive_dir / STUDY_FILENAME)
+            _write_whole(self.archive_dir / STUDY_FILENAME, study_file.read_text())
         return self._table(outcomes)
 
     def add_experiment_from_directory(self, name: str, path: Path | str, labels: dict | None = None) -> None:
@@ -1557,7 +1568,8 @@ class ProfilingManager(ABC, Generic[AppT]):
         colleague's study may not be, the experiment is added in this session only, with a warning. It is then added
         again in each session until it is archived, since a manager built later finds an archived experiment, and
         adding an experiment under the name of one the study holds is refused. Any other error writing the study, such
-        as a full disk, is raised.
+        as a full disk, is raised, and the experiment is not added, so that it can be added again once the error is
+        fixed.
 
         Args:
             name (str): Name of the experiment: the name of a single directory, other than one of the form
@@ -1619,7 +1631,7 @@ class ProfilingManager(ABC, Generic[AppT]):
                     logger.warning(
                         f"Could not update the working directory '{self.work_dir}' ({error}), so the history does not "
                         f"say that experiment '{name}' was forgotten. A manager built later does not find it, since it "
-                        "has neither a record nor an archive."
+                        "has neither a record nor an archive that can be read."
                     )
             del self.experiments[name]
         else:
@@ -1747,15 +1759,17 @@ class ProfilingManager(ABC, Generic[AppT]):
         directly. The results' select_best_run() or aggregate_runs() reduce the 'run' dimension before plotting.
         Note that if all but one run fail to produce a log, the result has no 'run' dimension.
 
-        While the directory of an experiment is open, the number of CPUs its job occupied and the layout it ran are
-        read too, since the selections and the plots need them, unless the experiment has them already, as the record
-        of a generated or an archived experiment gives them. One that cannot be read is kept with the reason, which a
-        selection or a plot that needs it raises with the name of the experiment. Both are kept on the experiment, so
-        they are read once. The CPUs are read before the logs, and each log is checked against them, as
-        ProfilingLog.parse() describes: a log whose data contradicts its metrics is refused as one its parser cannot
-        read. The logs of an engine whose jobs are of several sizes, such as the tasks of a Cylc suite, are checked
-        without the CPUs. Whatever else the workflow engine reads out of the experiment's files, its attributes, is
-        read at every call and kept on the results only, as `ParsedExperiment.attrs`: the record does not hold them.
+        While the directory of an experiment is open, the number of CPUs its job occupied and the layout it ran are read
+        too, since the selections and the plots need them, unless the experiment has them already, as the record of an
+        archived experiment gives both, and that of one generated from a layout gives the layout. One that cannot be
+        read is kept with the reason, which a selection or a plot that needs it raises with the name of the experiment.
+        Both are kept on the experiment, so they are read once. The CPUs are read before the logs, and each log is
+        checked against them, as ProfilingLog.parse() describes: a log whose data contradicts its metrics is refused as
+        one its parser cannot read. The logs of an engine whose jobs are of several sizes, such as the tasks of a Cylc
+        suite, are checked without the CPUs. So are those of an experiment whose runs the engine cannot show were jobs
+        of one size, such as Payu runs whose job files record different requests. Whatever else the workflow engine
+        reads out of the experiment's files, its attributes, is read at every call and kept on the results only, as
+        `ParsedExperiment.attrs`: the record does not hold them.
 
         Every call parses the logs again and returns new results. Those an earlier call returned are left as they
         were.
@@ -1785,10 +1799,11 @@ class ProfilingManager(ABC, Generic[AppT]):
                 continue
             logger.info(f"Parsing profiling data for experiment '{exp_name}'.")
             with exp.directory() as (exp_path, run_path):
-                # The CPUs are read first, since a log is checked against them.
+                # The CPUs are read first, since a log is checked against them where they bound the job that wrote it.
                 ncpus_error = self._read_ncpus(exp, exp_path, run_path)
+                bound = self._one_job_writes_every_log and self._runs_of_one_size(exp_path, run_path)
                 try:
-                    data = self._parse_logs(exp_path, run_path, exp.ncpus if self._one_job_writes_every_log else None)
+                    data = self._parse_logs(exp_path, run_path, exp.ncpus if bound else None)
                 except Exception as error:
                     # The path of an archived experiment's log is gone by the time the error is read.
                     error.add_note(f"While parsing the logs of experiment '{exp_name}'.")
@@ -1851,9 +1866,10 @@ class ProfilingManager(ABC, Generic[AppT]):
         if experiment.ncpus is None:
             try:
                 experiment.ncpus = self.parse_ncpus(exp_path, run_path)
-            # Whatever the reader raises: a Rose or a YAML parser raises errors of its own, and one experiment whose
-            # count cannot be read stops no other analysis, the reason being raised by the reader that needs it. The
-            # reason names the type of the error, which its message alone, such as a KeyError's quoted key, may not.
+            # Whatever the reader raises: a YAML parser raises errors of its own, as the namelist and NUOPC parsers
+            # that read a layout do, and one experiment whose count cannot be read stops no other analysis, the reason
+            # being raised by the reader that needs it. The reason names the type of the error, which its message
+            # alone, such as a KeyError's quoted key, may not.
             except Exception as error:
                 return f"{type(error).__name__}: {error}"
         return None
@@ -1951,6 +1967,23 @@ class ProfilingManager(ABC, Generic[AppT]):
             dict[str, Any]: The attributes, keyed by name.
         """
         return {}
+
+    def _runs_of_one_size(self, path: Path, run_path: Path | None) -> bool:
+        """Returns whether every run of an experiment was a job of the size that `parse_ncpus` reports.
+
+        The logs of an experiment are checked against its CPUs only where they were, since the log of a run in a
+        larger job can name a PE beyond them. An engine that records the size of each run's job overrides this, so
+        that the logs of an experiment whose runs were jobs of other sizes are checked without the CPUs. The default
+        answers yes, as is true of the runs of a generated experiment, which all run its one layout.
+
+        Args:
+            path (Path): Path to the experiment directory.
+            run_path (Path | None): Optional path to a separate runs directory.
+
+        Returns:
+            bool: True where every run was a job of that size.
+        """
+        return True
 
     def status(self) -> pd.DataFrame:
         """Returns where every experiment of the study is, asking the workflow engine afresh.

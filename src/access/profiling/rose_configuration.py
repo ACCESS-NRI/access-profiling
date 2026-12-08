@@ -21,7 +21,8 @@ of its name. Optional configurations, such as an app's `opt/rose-app-<key>.conf`
 in the order Rose applies them, which `opt_conf_paths` gives. Rose also reads the configurations that a file's
 `import=` names, under the file, with their own optional configurations. Those are not read here, so `refuse_import`
 refuses a file whose `import=` is in use, for a reader that would otherwise read it without them, which could give
-another value than the one Rose runs with.
+another value than the one Rose runs with. Rose reads a few things that `RoseConfParser` does not, such as an empty
+header `[]`, so a file the parser cannot read is refused with a `ValueError` naming it, wherever one is parsed.
 """
 
 import re
@@ -79,20 +80,30 @@ def _head(conf_path: Path) -> str:
 
 
 def _parse(text: str, conf_path: Path) -> RoseConfig:
-    """Returns a text of a Rose configuration file parsed, an error naming the file, as `RoseConfParser.load` names it.
+    """Returns a text of a Rose configuration file parsed, refusing one the parser cannot read with an error naming it.
 
     Args:
-        text (str): Text of the file.
+        text (str): Text of the file, or of its start.
         conf_path (Path): The file, for a message.
 
     Returns:
         RoseConfig: The configuration.
+
+    Raises:
+        ValueError: If the parser cannot read the text, such as one holding an empty header `[]`, with the parser's
+            error as its cause.
     """
     try:
         return RoseConfParser().parse(text)
+    # The parser raises errors of its own, such as lark's `UnexpectedCharacters`.
     except Exception as error:
-        error.add_note(f"while reading {conf_path}")
-        raise
+        reason = str(error).partition("\n")[0]
+        raise ValueError(
+            f"{conf_path} cannot be read ({type(error).__name__}: {reason}). Rose reads some files that cannot be "
+            "read here: an empty header [], which returns to the settings of no section, a header with blanks before "
+            "it or inside its brackets, and a setting whose name starts with [, such as [a]=1. Write the file "
+            "without them."
+        ) from error
 
 
 def opt_conf_paths(conf_path: Path, opt_keys: Sequence[str] = (), text: str | None = None) -> list[Path]:
@@ -116,8 +127,8 @@ def opt_conf_paths(conf_path: Path, opt_keys: Sequence[str] = (), text: str | No
     Raises:
         FileNotFoundError: If the file does not exist, or the optional configuration of a key not in brackets does
             not, which Rose refuses too.
-        ValueError: If the file's `opts=` cannot be split into keys, such as where it leaves a quote open, which Rose
-            refuses too.
+        ValueError: If the settings above the file's first header cannot be parsed, or if its `opts=` cannot be split
+            into keys, such as where it leaves a quote open, which Rose refuses too.
     """
     head = _head(conf_path) if text is None else _HEADER.split(text, maxsplit=1)[0]
     opts = _parse(head, conf_path).active().get("opts")
@@ -156,7 +167,8 @@ def refuse_import(conf_path: Path, opt_paths: Sequence[Path]) -> None:
 
     Raises:
         FileNotFoundError: If the file, or an optional configuration, does not exist.
-        ValueError: If `import=` is in use.
+        ValueError: If the settings above the first header of the file, or of an optional configuration, cannot be
+            parsed, or if `import=` is in use.
     """
     # Each optional configuration is parsed alone first, so that an error is placed in it.
     heads = [_head(conf_path)]
@@ -199,8 +211,8 @@ def read_section(conf_path: Path, section: str, opt_paths: Sequence[Path] = ()) 
 
     Raises:
         FileNotFoundError: If the file, or an optional configuration, does not exist.
-        ValueError: If the file holds no such section, or ignores it where it writes it last, the optional
-            configurations being read after the file.
+        ValueError: If the file, or an optional configuration, cannot be parsed, or if the file holds no such section,
+            or ignores it where it writes it last, the optional configurations being read after the file.
     """
     return _read_section(conf_path, section, opt_paths)[0]
 
@@ -224,18 +236,19 @@ def _read_section(
 
     Raises:
         FileNotFoundError: If the file, or an optional configuration, does not exist.
-        ValueError: If the file holds no such section, or ignores it where it writes it last.
+        ValueError: If the file, or an optional configuration, cannot be parsed, or if the file holds no such section,
+            or ignores it where it writes it last.
     """
     if not opt_paths:
         source = str(conf_path)
-        conf = RoseConfParser().load(conf_path)
+        conf = _parse(conf_path.read_text(encoding="utf-8"), conf_path)
     else:
         source = f"{conf_path} with {', '.join(map(str, opt_paths))}"
-        # Each optional configuration is read alone first, so that `load` places an error in it at its own line and
-        # names it. The header before each starts the parser afresh, so the text of all then fails only on an error in
-        # the file, whose lines come first and keep their numbers.
+        # Each optional configuration is parsed alone first, so that an error in it is placed at its own line and
+        # named with it. The header before each starts the parser afresh, so the text of all then fails only on an
+        # error in the file, whose lines come first and keep their numbers.
         for opt_path in opt_paths:
-            RoseConfParser().load(opt_path)
+            _parse(opt_path.read_text(encoding="utf-8"), opt_path)
         text = conf_path.read_text(encoding="utf-8") + "".join(
             f"\n[{_NO_SECTION}]\n{opt_path.read_text(encoding='utf-8')}" for opt_path in opt_paths
         )
@@ -253,6 +266,30 @@ def _read_section(
         if key.startswith("!")
     }
     return active, frozenset(written_ignored - active.keys())
+
+
+def _suite_variables(conf_path: Path) -> tuple[dict[str, str], frozenset[str]]:
+    """Returns the variables of a suite as Rose runs it, and the names of those it ignores, as `_read_section` does.
+
+    The optional configurations that the file's `opts=` names are read over it, in the order Rose applies them. The
+    copy of the file that a run records, `log/rose-suite-run.conf`, has them applied already, and no `opts=`.
+
+    Args:
+        conf_path (Path): The suite's `rose-suite.conf`, or the copy of it the run recorded.
+
+    Returns:
+        tuple[dict[str, str], frozenset[str]]: The values of the variables in use, keyed by variable, and the names
+            of those ignored.
+
+    Raises:
+        FileNotFoundError: If the file does not exist, or the optional configuration of a key of its `opts=` not in
+            brackets does not.
+        ValueError: If the file, or an optional configuration, cannot be parsed, if its `opts=` cannot be split into
+            keys, if its `import=` is in use, or if it has no `[jinja2:suite.rc]` section in use.
+    """
+    opt_paths = opt_conf_paths(conf_path)
+    refuse_import(conf_path, opt_paths)
+    return _read_section(conf_path, SUITE_VARIABLES, opt_paths)
 
 
 def _integers(variables: Mapping[str, str], name: str, source: str, count: int = 1) -> tuple[int, ...]:
@@ -738,8 +775,8 @@ class RoseSuiteConfiguration(Application):
     def parse_layout(self, output_dir: Path) -> ComponentLayout | None:
         """Returns the layout a suite runs, read back out of the variables of its `rose-suite.conf`.
 
-        `CylcRoseManager` reads a suite that ran from the configuration its run recorded instead, with
-        `read_layout`.
+        The optional configurations that the `opts=` of the file names are read over it, as Rose applies them.
+        `CylcRoseManager` reads a suite that ran from the configuration its run recorded instead, with `read_layout`.
 
         Args:
             output_dir (Path): The suite directory. Must contain a `rose-suite.conf`.
@@ -748,9 +785,11 @@ class RoseSuiteConfiguration(Application):
             ComponentLayout | None: The layout, or None if the variables give no component any cores.
 
         Raises:
-            FileNotFoundError: If the suite has no `rose-suite.conf`.
-            ValueError: If the file has no `[jinja2:suite.rc]` section, or if a variable a component names is not
-                set in it or does not hold whole numbers.
+            FileNotFoundError: If the suite has no `rose-suite.conf`, or the optional configuration of a key of its
+                `opts=` not in brackets does not exist.
+            ValueError: If the file, or an optional configuration, cannot be parsed, if its `opts=` cannot be split
+                into keys, if its `import=` is in use, if it has no `[jinja2:suite.rc]` section, or if a variable a
+                component names is not set in it or does not hold whole numbers.
         """
         return self.read_layout(output_dir / SUITE_CONF)
 
@@ -760,7 +799,8 @@ class RoseSuiteConfiguration(Application):
         A process grid whose component states its grid comes back with its decomposition, so that a layout written
         with `config_changes` is read back as it was, the cores of its root aside: what the root held beyond what its
         components were given is not in the file. A component the variables give no cores is left out. The manager
-        finds the file, as for `occupied_cpus`.
+        finds the file, as for `occupied_cpus`. The optional configurations that the `opts=` of the file names are
+        read over it, as Rose applies them.
 
         Args:
             conf_path (Path): The suite's `rose-suite.conf`, or the copy of it the run recorded.
@@ -769,11 +809,13 @@ class RoseSuiteConfiguration(Application):
             ComponentLayout | None: The layout, or None if the variables give no component any cores.
 
         Raises:
-            FileNotFoundError: If the file does not exist.
-            ValueError: If the file has no `[jinja2:suite.rc]` section, or if a variable a component names is not
-                set in it or does not hold whole numbers.
+            FileNotFoundError: If the file does not exist, or the optional configuration of a key of its `opts=` not in
+                brackets does not.
+            ValueError: If the file, or an optional configuration, cannot be parsed, if its `opts=` cannot be split
+                into keys, if its `import=` is in use, if it has no `[jinja2:suite.rc]` section, or if a variable a
+                component names is not set in it or does not hold whole numbers.
         """
-        variables = read_section(conf_path, SUITE_VARIABLES)
+        variables = _suite_variables(conf_path)[0]
         sub_layouts = tuple(
             sub_layout
             for component in self.components
@@ -802,7 +844,8 @@ class RoseSuiteConfiguration(Application):
         where its years differ in length, as in the gregorian, or where the configuration names no calendar.
 
         `CylcRoseManager` reads them when an experiment is parsed, from the configuration its run recorded, and keeps
-        them in the experiment's attributes, under `access.profiling.run_length.MODEL_YEARS`.
+        them in the experiment's attributes, under `access.profiling.run_length.MODEL_YEARS`. The optional
+        configurations that the `opts=` of the file names are read over it, as Rose applies them.
 
         Args:
             conf_path (Path): The suite's `rose-suite.conf`, or the copy of it the run recorded.
@@ -811,15 +854,17 @@ class RoseSuiteConfiguration(Application):
             float | None: The model years, or None if this configuration names no `run_length_variable`.
 
         Raises:
-            FileNotFoundError: If the file does not exist.
-            ValueError: If the file has no `[jinja2:suite.rc]` section, if a variable the configuration names is not
-                set in it or is not a quoted string, if the run length is not an ISO 8601 duration of whole numbers,
-                if the calendar is not one of those above where it is needed, or if the length cannot be turned into
-                model years exactly.
+            FileNotFoundError: If the file does not exist, or the optional configuration of a key of its `opts=` not in
+                brackets does not.
+            ValueError: If the file, or an optional configuration, cannot be parsed, if its `opts=` cannot be split
+                into keys, if its `import=` is in use, if it has no `[jinja2:suite.rc]` section, if a variable the
+                configuration names is not set in it or is not a quoted string, if the run length is not an ISO 8601
+                duration of whole numbers, if the calendar is not one of those above where it is needed, or if the
+                length cannot be turned into model years exactly.
         """
         if self.run_length_variable is None:
             return None
-        variables = read_section(conf_path, SUITE_VARIABLES)
+        variables = _suite_variables(conf_path)[0]
         source = str(conf_path)
         duration = _string(variables, self.run_length_variable, source)
         parts = _DURATION.fullmatch(duration)
@@ -853,7 +898,8 @@ class RoseSuiteConfiguration(Application):
 
         The manager finds the file, since where it is and how it is written is the runner's business; what its
         variables are called, and so what they mean, is the suite's. Components that divide the cores add up, and
-        components that share them occupy as many as the largest of them.
+        components that share them occupy as many as the largest of them. The optional configurations that the
+        `opts=` of the file names are read over it, as Rose applies them.
 
         Args:
             conf_path (Path): The suite's `rose-suite.conf`, or the copy of it the run recorded.
@@ -862,10 +908,13 @@ class RoseSuiteConfiguration(Application):
             int: The number of CPUs.
 
         Raises:
-            FileNotFoundError: If the file does not exist.
-            ValueError: If the file has no `[jinja2:suite.rc]` section, if a variable a component names is not set in
-                it, but for that of an I/O server written ignored, or if a variable does not hold whole numbers.
+            FileNotFoundError: If the file does not exist, or the optional configuration of a key of its `opts=` not in
+                brackets does not.
+            ValueError: If the file, or an optional configuration, cannot be parsed, if its `opts=` cannot be split
+                into keys, if its `import=` is in use, if it has no `[jinja2:suite.rc]` section, if a variable a
+                component names is not set in it, but for that of an I/O server written ignored, or if a variable
+                does not hold whole numbers.
         """
-        variables, ignored = _read_section(conf_path, SUITE_VARIABLES)
+        variables, ignored = _suite_variables(conf_path)
         counts = [component.occupied_cpus(variables, str(conf_path), ignored) for component in self.components]
         return max(counts) if self.core_sharing is CoreSharing.SHARED else sum(counts)

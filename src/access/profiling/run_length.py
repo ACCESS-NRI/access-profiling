@@ -12,13 +12,44 @@ it from there.
 
 A model year is a dimension of its own here. pint's `year` is a Julian year of 365.25 days, so a model year counted
 in it would convert to days, or cancel against a day, in whatever calendar the model ran. This module therefore
-defines `model_year` in pint's application registry, which `pint.Unit` reads.
+defines `model_year` in pint's application registry, which `pint.Unit` reads, and makes the unit `model_year` of it.
+
+The registry refuses to define a unit twice, so this module defines `model_year` only where the registry lacks it. It
+can then be imported again, as IPython's autoreload does with a module whose file changed. A `model_year` that
+something else defined first is refused, unless it is of the same dimension. The unit is made once, at import, as the
+units of the metrics are. The cost and the model years per day are then computed in the registry that the parsed data
+is in, even after a notebook makes another registry pint's application registry.
 """
 
-from pint import get_application_registry
+from pint import Unit, get_application_registry
+
+
+def _define_base_unit(name: str, dimension: str) -> None:
+    """Defines a unit of a dimension of its own in pint's application registry, unless the registry has it already.
+
+    Args:
+        name (str): The name of the unit, which is also its symbol.
+        dimension (str): The name of its dimension, without the brackets pint writes around it.
+
+    Raises:
+        ValueError: If the registry has a unit of that name already, of another dimension.
+    """
+    registry = get_application_registry()
+    if name not in registry:
+        registry.define(f"{name} = [{dimension}]")
+    elif (defined := registry.get_dimensionality(name)) != {f"[{dimension}]": 1}:
+        raise ValueError(
+            f"pint's application registry defines the unit {name!r} already, as a unit of {defined}, but "
+            f"access-profiling needs {name!r} to be a dimension of its own, [{dimension}]. Make a registry without "
+            "it pint's application registry before importing access-profiling."
+        )
+
 
 # A year of the model's calendar: the module docstring says why it is a dimension of its own.
-get_application_registry().define("model_year = [model_time]")
+_define_base_unit("model_year", "model_time")
+
+model_year: Unit = Unit("model_year")
+"""A year of the model's calendar, as a pint unit of a dimension of its own, which converts to no time."""
 
 MODEL_YEARS: str = "model_years"
 """The key of the attributes of a parsed experiment that holds the model years one run of it simulates."""

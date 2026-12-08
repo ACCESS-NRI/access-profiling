@@ -454,6 +454,23 @@ class TestAddRoseExperiment:
         assert manager.experiments[self.ROSE].run_path == run_path
         assert manager.experiments[self.ROSE].status == ProfilingExperimentStatus.DONE
 
+    def test_a_relative_run_directory_is_recorded_absolute(self, manager, tmp_path):
+        """Taken from the current directory, so that a manager built later in another one finds the suite DONE, rather
+        than NEW and to be run again. It is kept as named: a run directory Rose makes a link to its root-dir is deleted
+        through the link."""
+        notebooks = tmp_path / "notebooks"
+        TestParseStatus._suite_db(tmp_path / "scratch" / self.ROSE, [0])
+        (notebooks / "cylc-run").mkdir(parents=True)
+        (notebooks / "cylc-run" / self.ROSE).symlink_to(tmp_path / "scratch" / self.ROSE)
+
+        with mock.patch("os.getcwd", return_value=str(notebooks)):
+            manager.add_rose_experiment(self.ROSE, run_path=f"cylc-run/{self.ROSE}")
+
+        found = mock_manager(manager.work_dir, manager.archive_dir)
+        found.update_statuses()
+        assert found.experiments[self.ROSE].run_path == notebooks / "cylc-run" / self.ROSE
+        assert found.experiments[self.ROSE].status == ProfilingExperimentStatus.DONE
+
     def test_without_a_run_directory(self, manager):
         manager.add_rose_experiment(self.ROSE)
 
@@ -616,6 +633,32 @@ def test_run_experiments_calls_rose_suite_run(mock_subprocess, manager):
     mock_subprocess.assert_called_once_with(
         ["rose", "suite-run"], cwd=exp_path, check=True, capture_output=True, text=True
     )
+
+
+@mock.patch.dict(os.environ, {"ROSE_SUITE_OPT_CONF_KEYS": "hires (amip)"})
+@mock.patch("access.profiling.cylc_manager.subprocess.run")
+def test_running_is_refused_with_rose_suite_opt_conf_keys_set(mock_subprocess, manager, tmp_path):
+    """rose suite-run would apply their optional configurations over every suite, which generation never checked, so
+    the suites would not run as their experiments record. Nothing is run."""
+    manager.experiments["u-aa123"] = ProfilingExperiment(path=tmp_path / "u-aa123")
+
+    with pytest.raises(RuntimeError, match=r"^ROSE_SUITE_OPT_CONF_KEYS is set, to 'hires \(amip\)'\. rose suite-run"):
+        manager.run_experiments()
+
+    mock_subprocess.assert_not_called()
+    assert manager.experiments["u-aa123"].status == ProfilingExperimentStatus.NEW
+
+
+@pytest.mark.parametrize("keys", ["", "  "], ids=["empty", "blank"])
+@mock.patch("access.profiling.cylc_manager.subprocess.run")
+def test_running_is_not_refused_with_rose_suite_opt_conf_keys_naming_none(mock_subprocess, manager, tmp_path, keys):
+    """Rose applies no optional configuration for such a value."""
+    manager.experiments["u-aa123"] = ProfilingExperiment(path=tmp_path / "u-aa123")
+
+    with mock.patch.dict(os.environ, {"ROSE_SUITE_OPT_CONF_KEYS": keys}):
+        manager.run_experiments()
+
+    mock_subprocess.assert_called_once()
 
 
 @mock.patch("access.profiling.cylc_manager.subprocess.run")
@@ -1278,6 +1321,21 @@ class TestRefusedBeforeANumberIsTaken:
 
         self.assert_nothing_was_written(manager)
 
+    def test_a_rose_configuration_the_parser_cannot_read_is_refused(self, tmp_path, home):
+        """Rose reads an empty header, which returns to the settings of no section, but the parser cannot: the file
+        is named, with the line, as an optional configuration is, rather than the parser's own error raised alone."""
+        manager = generating_manager(tmp_path)
+        conf = manager.work_dir / "config/rose-suite.conf"
+        conf.write_text(conf.read_text() + "\n[]\nroot-dir=*=/scratch/tm70\n")
+        changes = {"rose-suite.conf": {"jinja2:suite.rc": {"CLOCK": "'PT2H'"}}}
+
+        with pytest.raises(
+            ValueError, match=r"^rose-suite.conf cannot be read \(UnexpectedCharacters: .* at line 9 col 2\)\. Rose"
+        ):
+            manager.generate(manager.plan_experiments([ConfigurationChoice(changes)]))
+
+        self.assert_nothing_was_written(manager)
+
     def test_a_control_option_that_cannot_be_made(self, tmp_path, home):
         manager = generating_manager(tmp_path)
 
@@ -1636,8 +1694,18 @@ class TestChangesAnOptionalConfigurationWouldUndo:
 
     @pytest.mark.parametrize(
         "text",
-        ["[jinja2:suite.rc]\nCLOCK='PT6H'\n[]\nroot-dir=x\n", " [jinja2:suite.rc]\n", "[ jinja2:suite.rc ]\n"],
-        ids=["an empty header", "a header with blanks before it", "a header with blanks inside its brackets"],
+        [
+            "[jinja2:suite.rc]\nCLOCK='PT6H'\n[]\nroot-dir=x\n",
+            " [jinja2:suite.rc]\n",
+            "[ jinja2:suite.rc ]\n",
+            "[jinja2:suite.rc]\n[a]=1\n",
+        ],
+        ids=[
+            "an empty header",
+            "a header with blanks before it",
+            "a header with blanks inside its brackets",
+            "a setting whose name starts with a bracket",
+        ],
     )
     def test_one_that_cannot_be_read_is_refused(self, tmp_path, home, text):
         """Rose reads it, but whether it undoes a change cannot be told."""
@@ -1647,8 +1715,9 @@ class TestChangesAnOptionalConfigurationWouldUndo:
 
         with pytest.raises(
             ValueError,
-            match=rf"^{re.escape(str(paths['hires']))}, an optional configuration that the opts= of rose-suite.conf "
-            r"names, cannot be read \(UnexpectedCharacters\), so whether it undoes the changes to rose-suite.conf",
+            match=rf"^{re.escape(str(paths['hires']))} cannot be read \(UnexpectedCharacters: .*\)\. Rose reads .* "
+            r"It is an optional configuration that the opts= of rose-suite.conf names, so whether it undoes the "
+            r"changes to rose-suite.conf cannot be checked\. Or remove its key",
         ):
             manager.generate(manager.plan_experiments([ConfigurationChoice(changes)]))
 
@@ -1880,6 +1949,32 @@ class TestLayoutsOfAddedSuites:
         results = self.parsed(manager, {"u-aa123": 10.0})
 
         assert results.experiments["u-aa123"].attrs[MODEL_YEARS] == pytest.approx(1 / 12)
+
+    def test_a_configuration_naming_no_run_length_reads_no_file_for_the_model_years(self, tmp_path):
+        """So a suite without its file has none, as an rAM3 or a CM3 suite has, rather than an error saying that they
+        could not be read."""
+        manager = mock_manager(tmp_path / "work", tmp_path / "archive")
+        (manager.work_dir / "u-aa123").mkdir(parents=True)
+        manager.add_rose_experiment("u-aa123")
+
+        parsed = self.parsed(manager, {"u-aa123": 10.0}).experiments["u-aa123"]
+
+        assert (dict(parsed.attrs), parsed.attrs_error) == ({MODEL_YEARS: None}, None)
+
+    def test_the_suite_s_own_file_is_read_with_its_optional_configurations(self, tmp_path):
+        """Where the run recorded no file, as for a suite not run yet: Rose runs it with those that its `opts=` names,
+        here a 4 by 2 grid rather than the 2 by 2 of the file."""
+        manager = mock_manager(tmp_path / "work", tmp_path / "archive")
+        conf = write_suite_conf(manager.work_dir / "u-aa123", {"um_layout": "2,2"})
+        conf.write_text("opts=hires\n" + conf.read_text())
+        (conf.parent / "opt").mkdir()
+        (conf.parent / "opt/rose-suite-hires.conf").write_text("[jinja2:suite.rc]\num_layout=4,2\n")
+        manager.add_rose_experiment("u-aa123", run_path=tmp_path / "cylc-run" / "u-aa123")
+
+        results = self.parsed(manager, {"u-aa123": 10.0})
+
+        assert results.experiments["u-aa123"].layout.n_cores == 8
+        assert results.experiments["u-aa123"].ncpus == 8
 
     def test_its_cores_are_a_coordinate(self, tmp_path):
         _, results = self.added(tmp_path, {(4, 2): 10.0, (2, 2): 18.0})

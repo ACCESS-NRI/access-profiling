@@ -25,6 +25,8 @@ from conftest import grid_of
 from access.profiling.control import GitControlSource
 from access.profiling.experiment import RECORD_FILENAME, ConfigurationChoice, ProfilingLog
 from access.profiling.manager import STUDY_FILENAME, ProfilingManager
+from access.profiling.metrics import pemax
+from access.profiling.parser import ProfilingParser
 from access.profiling.payu_configuration import PayuConfiguration
 from access.profiling.payu_manager import (
     PayuManager,
@@ -775,6 +777,67 @@ class TestArchivedNcpus:
         assert all(exp.status == ProfilingExperimentStatus.ARCHIVED for exp in rediscovered.experiments.values())
         # Archiving worked the counts out, the runs being over, and each archive's record carries its own.
         assert {name: exp.ncpus for name, exp in rediscovered.experiments.items()} == {"full": 104, "idle": 104}
+
+
+class TestLogsOfRunsOfOtherSizes:
+    """The PEs a log names are checked against the CPUs of the experiment, the request of its latest run, only where the
+    job file of every run records that request. An experiment added from existing runs may have run earlier ones in
+    larger jobs, whose correct logs name PEs beyond it."""
+
+    @staticmethod
+    def parse(tmp_path, runs):
+        """Adds an experiment whose config.yaml asks for 240 CPUs, from runs given as the job file of each, or None for
+        none, and the PE its log names, and parses it."""
+        path = tmp_path / "work" / "production"
+        path.mkdir(parents=True)
+        (path / "config.yaml").write_text("ncpus: 240\n")
+        for run, (job_info, pe) in enumerate(runs):
+            output = path / "archive" / f"output{run:03d}"
+            output.mkdir(parents=True)
+            (output / "timers.log").write_text(str(pe))
+            if job_info is not None:
+                write_job_file(path, run, {**job_info, "payu_run_status": 0})
+        parser = mock.Mock(spec=ProfilingParser)
+        parser.metrics = [pemax]
+        parser.parse.side_effect = lambda log: {"region": ["Region 1"], pemax: [int(log.read_text())]}
+        manager = PayuManager(tmp_path / "work", tmp_path / "archive", MockPayuConfiguration())
+        manager.add_experiment_from_directory("production", "production")
+
+        with mock.patch.object(
+            MockPayuConfiguration,
+            "component_logs",
+            lambda self, output_dir: {"timers": ProfilingLog(output_dir / "timers.log", parser)},
+        ):
+            return manager.parse_profiling_data()
+
+    def test_a_log_of_an_earlier_larger_run_is_kept(self, tmp_path):
+        """Run 0 was a job of 384 CPUs, and its log names PE 300, beyond the 240 of run 1."""
+        results = self.parse(tmp_path, [(pbs_job_info(384), 300), (pbs_job_info(240), 200)])
+
+        assert results.experiments["production"].ncpus == 240, "the request of the latest run, which the study charges"
+        assert results.experiments["production"].data["timers"][pemax].pint.magnitude.flatten().tolist() == [300, 200]
+
+    @pytest.mark.parametrize(
+        "runs",
+        [
+            [(None, 300), (pbs_job_info(240), 200)],
+            [({"timings": {"payu_total_duration_seconds": 1.0}}, 300)],
+        ],
+        ids=["no-job-file", "no-request-recorded"],
+    )
+    def test_a_run_of_no_recorded_size_leaves_the_logs_unchecked(self, tmp_path, runs):
+        """It may have been a larger job than the 240 CPUs the experiment is read to have, from the latest job file or
+        from config.yaml."""
+        results = self.parse(tmp_path, runs)
+
+        assert results.experiments["production"].ncpus == 240
+        assert 300 in results.experiments["production"].data["timers"][pemax].pint.magnitude.flatten().tolist()
+
+    @pytest.mark.parametrize("runs", [[300], [100, 300]], ids=["one-run", "two-runs"])
+    def test_a_log_naming_a_pe_beyond_runs_of_one_size_is_refused(self, tmp_path, runs):
+        """As the runs of a generated experiment are, all running its one layout."""
+        with pytest.raises(ValueError, match=r"read a maximum PE that is not one of the 240 CPUs of its job"):
+            self.parse(tmp_path, [(pbs_job_info(240), pe) for pe in runs])
 
 
 def test_select_layouts(manager):
