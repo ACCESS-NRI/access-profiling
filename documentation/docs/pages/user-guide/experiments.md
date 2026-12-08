@@ -268,11 +268,11 @@ the plan first:
     ```text
     <StudyPlan of plan_scaling_experiments: 810 new experiments, 0 to regenerate, 0 already held>
          nodes  cores                                              layout  walltime (hours)
-    0        1    104      esm1p6-layout_piControl_atm_10x5_mom_7x7_ice_4             10.00
-    1        1    104      esm1p6-layout_piControl_atm_10x5_mom_8x6_ice_4             10.00
-    2        1    104      esm1p6-layout_piControl_atm_10x5_mom_7x7_ice_3             10.00
-    3        1    104      esm1p6-layout_piControl_atm_10x5_mom_8x6_ice_3             10.00
-    4        1    104      esm1p6-layout_piControl_atm_10x5_mom_7x7_ice_2             10.00
+    0        1    104      esm1p6-layout_piControl_atm_10x5_mom_7x7_ice_4              10.0
+    1        1    104      esm1p6-layout_piControl_atm_10x5_mom_8x6_ice_4              10.0
+    2        1    104      esm1p6-layout_piControl_atm_10x5_mom_7x7_ice_3              10.0
+    3        1    104      esm1p6-layout_piControl_atm_10x5_mom_8x6_ice_3              10.0
+    4        1    104      esm1p6-layout_piControl_atm_10x5_mom_7x7_ice_2              10.0
     ..     ...    ...                                                 ...               ...
     805      8    832  esm1p6-layout_piControl_atm_20x20_mom_18x21_ice_15              1.25
     806      8    832  esm1p6-layout_piControl_atm_20x20_mom_21x18_ice_15              1.25
@@ -303,23 +303,23 @@ the plan first:
     ```text
     <StudyPlan of plan_scaling_experiments: 17 new experiments, 0 to regenerate, 0 already held>
         nodes  cores                                                       layout  walltime (hours)
-    0       1    104        om3-layout_MC-25km_atm_10_cpl_10_ice_10_ocn_94_rof_10         24.000000
-    1       2    208       om3-layout_MC-25km_atm_20_cpl_20_ice_20_ocn_188_rof_20         24.000000
-    2       2    208       om3-layout_MC-25km_atm_20_cpl_20_ice_20_ocn_186_rof_20         24.000000
-    3       4    416       om3-layout_MC-25km_atm_40_cpl_40_ice_40_ocn_375_rof_40         13.500000
-    4       8    832       om3-layout_MC-25km_atm_80_cpl_80_ice_80_ocn_750_rof_80          6.750000
-    5       8    832       om3-layout_MC-25km_atm_75_cpl_75_ice_75_ocn_750_rof_75          6.750000
-    6       8    832       om3-layout_MC-25km_atm_80_cpl_80_ice_80_ocn_745_rof_80          6.750000
-    7      16   1664  om3-layout_MC-25km_atm_150_cpl_150_ice_150_ocn_1500_rof_150          3.375000
-    8      16   1664  om3-layout_MC-25km_atm_165_cpl_165_ice_165_ocn_1485_rof_165          3.375000
+    0       1    104        om3-layout_MC-25km_atm_10_cpl_10_ice_10_ocn_94_rof_10              24.0
+    1       2    208       om3-layout_MC-25km_atm_20_cpl_20_ice_20_ocn_188_rof_20              24.0
+    2       2    208       om3-layout_MC-25km_atm_20_cpl_20_ice_20_ocn_186_rof_20              24.0
+    3       4    416       om3-layout_MC-25km_atm_40_cpl_40_ice_40_ocn_375_rof_40              13.5
+    4       8    832       om3-layout_MC-25km_atm_80_cpl_80_ice_80_ocn_750_rof_80              6.75
+    5       8    832       om3-layout_MC-25km_atm_75_cpl_75_ice_75_ocn_750_rof_75              6.75
+    6       8    832       om3-layout_MC-25km_atm_80_cpl_80_ice_80_ocn_745_rof_80              6.75
+    7      16   1664  om3-layout_MC-25km_atm_150_cpl_150_ice_150_ocn_1500_rof_150             3.375
+    8      16   1664  om3-layout_MC-25km_atm_165_cpl_165_ice_165_ocn_1485_rof_165             3.375
     9      26   2704  om3-layout_MC-25km_atm_255_cpl_255_ice_255_ocn_2445_rof_255          2.076923
     10     26   2704  om3-layout_MC-25km_atm_270_cpl_270_ice_270_ocn_2430_rof_270          2.076923
     11     26   2704  om3-layout_MC-25km_atm_255_cpl_255_ice_255_ocn_2430_rof_255          2.076923
-    12     32   3328  om3-layout_MC-25km_atm_315_cpl_315_ice_315_ocn_3000_rof_315          1.687500
-    13     32   3328  om3-layout_MC-25km_atm_330_cpl_330_ice_330_ocn_2985_rof_330          1.687500
-    14     32   3328  om3-layout_MC-25km_atm_300_cpl_300_ice_300_ocn_3000_rof_300          1.687500
-    15     32   3328  om3-layout_MC-25km_atm_315_cpl_315_ice_315_ocn_2985_rof_315          1.687500
-    16     32   3328  om3-layout_MC-25km_atm_330_cpl_330_ice_330_ocn_2970_rof_330          1.687500
+    12     32   3328  om3-layout_MC-25km_atm_315_cpl_315_ice_315_ocn_3000_rof_315            1.6875
+    13     32   3328  om3-layout_MC-25km_atm_330_cpl_330_ice_330_ocn_2985_rof_330            1.6875
+    14     32   3328  om3-layout_MC-25km_atm_300_cpl_300_ice_300_ocn_3000_rof_300            1.6875
+    15     32   3328  om3-layout_MC-25km_atm_315_cpl_315_ice_315_ocn_2985_rof_315            1.6875
+    16     32   3328  om3-layout_MC-25km_atm_330_cpl_330_ice_330_ocn_2970_rof_330            1.6875
     ```
 
 The arguments are:

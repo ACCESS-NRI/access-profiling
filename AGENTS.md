@@ -303,7 +303,7 @@ guide with the change.
   when it is created or added and put first in its archive, so that it is read without extracting the rest. Beside
   the version of its format, it holds only what differs between experiments: `path`, `run_path`, `complete`,
   `layout`, `changes`, `labels` and `ncpus`. What is true of the whole study goes in the study file instead
-  (`STUDY_FILENAME`): the highest number given, and one history entry per call that created, added or deleted
+  (`STUDY_FILENAME`): the highest number given, and one history entry per call that created, added, deleted or forgot
   experiments. Don't add to the record what is the same for every experiment of a call. Labels are JSON values:
   `ProfilingExperiment` refuses those a record would not give back as they were, NaN included. A label of a key
   reserved since its record was written (`RESERVED_LABELS`) is read under `"<key> (label)"`, with a warning
@@ -485,8 +485,9 @@ guide with the change.
 ### Applications
 
 - **An application is a frozen, keyword-only dataclass that validates on construction**, in `__post_init__`.
-  `name` is required and an empty one is rejected; every other field has a default, but for the `model_name` and
-  the `components` of a `RoseSuiteConfiguration`, which are what a suite is. A variant is made with
+  `name` is required and an empty one is rejected. Every other field has a default, but for what a configuration
+  is: the `model_name` and the `components` of a `RoseSuiteConfiguration`, the `ocean` and the `sea_ice` of an
+  `OM2Configuration`, either of which may be None, and the `sea_ice` of an `OM3Configuration`. A variant is made with
   `dataclasses.replace`, which validates it again.
 - **A Payu model is put together from components** (`PayuComponent`): a component states what its own code
   decomposes, writes and logs, once, in `models/components.py`, and a configuration arranges components, deriving
@@ -519,8 +520,10 @@ guide with the change.
 - **`CICEPartitioning` must stay hashable**: `_choose_blocks` is cached on it with `functools.cache`, so
   `__post_init__` keeps its pairs as tuples, whatever sequence they are given as.
 - **`config_changes` returns what experiment-generator merges into the control, in its format**: a list is wrapped
-  in another list, and `"PRESERVE"` holds a position, because the generator merges lists by position and truncates
-  them. [Adding an application](documentation/docs/pages/developer-guide/adding-an-application.md) has the details.
+  in another list, because the generator reads a plain list as one value for each branch, and `"PRESERVE"` holds a
+  position, because it merges the inner list into the control's by position, keeping the control's items past its
+  end and raising on a `"PRESERVE"` past the end of the control's.
+  [Adding an application](documentation/docs/pages/developer-guide/adding-an-application.md) has the details.
   The keys of the generator's and the runner's configurations, `model_type`, `submodels` and the keys of Payu's
   `config.yaml` are other libraries' words: don't rename them.
 

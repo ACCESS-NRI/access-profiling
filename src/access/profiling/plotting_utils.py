@@ -4,7 +4,7 @@
 """The parts of the plots that are not about scaling.
 
 The bar chart and the line plot that the plotting methods of the results draw, and the helper that sizes the columns
-of the table beside a scaling plot. The regions a plot shows are named with `access.profiling.results.Region`.
+of the table beneath a scaling plot. The regions a plot shows are named with `access.profiling.results.Region`.
 
 Every plot returns the axes it drew on and shows nothing itself. The figure is made with pyplot, so a notebook shows
 it once, at the end of the cell, and the axes are what a caller customises, as `ax.set(xscale="log")` does. A plot

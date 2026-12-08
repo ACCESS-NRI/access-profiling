@@ -791,8 +791,8 @@ class TestESM16FromControl:
             ESM16Configuration.from_control(control)
 
 
-def test_esm16_ships_a_control_for_every_released_configuration():
-    """Eighteen, each at a release tag of the configurations repository, and none for a branch."""
+def test_esm16_ships_a_control_for_eighteen_released_configurations():
+    """Each at a release tag of the configurations repository, and none for a branch. The repository releases more."""
 
     from access.profiling.models import esm16
 

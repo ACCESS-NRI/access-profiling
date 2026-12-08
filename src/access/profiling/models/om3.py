@@ -113,8 +113,10 @@ class OM3Configuration(PayuConfiguration):
     it is given, under AUTO_MASKTABLE, so the search chooses its cores alone, and config_changes sets
     AUTO_MASKTABLE in MOM_input and removes any LAYOUT and MASKTABLE a control pins there. Every experiment writes
     the ESMF profiling summary, which `control_changes` turns on in the control. Another arrangement - a
-    pinned MOM6 layout, a data sea ice, a shared realm starting at an offset - is a subclass returning the
-    components it wants from `shared` and `concurrent`.
+    pinned MOM6 layout or a data sea ice - is a subclass returning the components it wants from `shared` and
+    `concurrent`. The search starts every component sharing the range at its first core, since the components
+    become leaves with no offset. A layout built by hand may start one at an offset, which `config_changes` writes,
+    but `layout_key` leaves the offsets out, so it gives such a layout the key of the one without them.
 
     Args:
         name (str): Identifies the configuration in the names of the experiments generated for it.
@@ -632,8 +634,9 @@ CICE6's, as of every ACCESS-OM3 partitioning, so it is written out with them.
 OM3_MC_25KM: OM3Configuration = OM3Configuration(name="MC-25km", sea_ice=OM3_25KM_CICE6)
 """ACCESS-OM3 with MOM6 and CICE6 at 25 km, every component on the same tripolar grid.
 
-Every ACCESS-OM3 configuration released so far is this one. The releases differ in their forcing, their
-biogeochemistry and the core counts they were run with, none of which changes how the model is parallelised.
+Every ACCESS-OM3 configuration released so far is this one, but for the beta release of `MCW_100km_era_iaf` at
+100 km. The releases of this one differ in their forcing, their biogeochemistry and the core counts they were run
+with, none of which changes how the model is parallelised.
 
 Note what the mask table costs this configuration. Its controls, `OM3_MC_25KM_JRA_RYF_SOURCE` and the other 25 km
 releases, pin MOM6's decomposition in
@@ -692,7 +695,9 @@ OM3_MCW_100KM_CICE6: CICEPartitioning = CICEPartitioning(
 OM3_MCW_100KM: OM3Configuration = OM3Configuration(name="MCW-100km", sea_ice=OM3_MCW_100KM_CICE6, waves=True)
 """ACCESS-OM3 with MOM6, CICE6 and WW3 at 100 km: the dev-MCW_100km_era_iaf configuration, as of November 2026.
 
-MOM_input sets AUTO_MASKTABLE, so a generated ocean core count runs as it is.
+MOM_input sets AUTO_MASKTABLE, so a generated ocean core count runs as it is. The configuration has since been
+released as `release-MCW_100km_era_iaf-1.0-beta`, the start point of `OM3_MCW_100KM_ERA_IAF_SOURCE`, which this
+preset has not been checked against.
 """
 OM3_MCW_100KM_CORES: dict[str, int] = {
     OM3_MEDIATOR_NAME: 56,
@@ -814,9 +819,13 @@ OM3_MC_100KM_JRA_IAF_WOMBATLITE_SOURCE: GitControlSource = GitControlSource(
 """The development branch of `MC_100km_jra_iaf+wombatlite`, which has no release yet, which `OM3_MC_100KM` describes."""
 OM3_MCW_100KM_ERA_IAF_SOURCE: GitControlSource = GitControlSource(
     repository=OM3_CONFIGS_REPOSITORY,
-    start_point="dev-MCW_100km_era_iaf",
+    start_point="release-MCW_100km_era_iaf-1.0-beta",
 )
-"""The development branch of `MCW_100km_era_iaf`, which has no release yet, which `OM3_MCW_100KM` describes."""
+"""The latest release of `MCW_100km_era_iaf`, a beta, whose configuration `OM3_MCW_100KM` describes.
+
+`OM3_MCW_100KM` was read from the configuration's development branch as of November 2026, and has not been checked
+against this release.
+"""
 OM3_MC_8KM_JRA_RYF_SOURCE: GitControlSource = GitControlSource(
     repository=OM3_CONFIGS_REPOSITORY,
     start_point="dev-MC_8km_jra_ryf",

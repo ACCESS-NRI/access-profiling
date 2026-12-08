@@ -853,8 +853,8 @@ class TestOM3FromControl:
 
 
 def test_om3_ships_a_control_for_every_configuration():
-    """The four 25 km releases at their tags, the seven configurations under development at their branches, and the
-    archived one at its archive tag."""
+    """The five releases at their tags, the six configurations under development at their branches, and the archived
+    one at its archive tag."""
 
     from access.profiling.models import om3
 
@@ -868,6 +868,7 @@ def test_om3_ships_a_control_for_every_configuration():
         "OM3_MC_25KM_JRA_IAF_SOURCE",
         "OM3_MC_25KM_JRA_RYF_WOMBATLITE_SOURCE",
         "OM3_MC_25KM_JRA_IAF_WOMBATLITE_SOURCE",
+        "OM3_MCW_100KM_ERA_IAF_SOURCE",
     }
     archived = {name for name, source in sources.items() if source.start_point.startswith("archive-")}
     assert archived == {"OM3_MC_PANAN4KM_JRA_RYF_ISF_SOURCE"}

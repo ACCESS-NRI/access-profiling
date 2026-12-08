@@ -468,10 +468,12 @@ class SubmodelsConfiguration(PayuConfiguration):
     declares and which component runs in each, as a frozen dataclass whose fields are what varies between the
     configurations of the model; everything else follows from that.
 
-    The experiment generator merges a list positionally and then truncates it to the length of the edit, so the
-    submodels are written with a slot for every one the control declares: a shorter list would silently delete
-    whatever the control declared after it, the OASIS coupler for one. A submodel this package sets nothing in
-    is marked PRESERVE.
+    The experiment generator merges a list by position: each item of the edit changes the control's item in the
+    same position, and the control's items past the end of the edit are kept as they are. The submodels are
+    therefore written with a slot for every one the control declares, in its order, so that each component's cores
+    reach its own submodel. A submodel this package sets nothing in, the OASIS coupler for one, is marked PRESERVE,
+    which keeps the control's item. The generator raises on a PRESERVE past the end of the control's list, so a
+    control without a last submodel marked so, such as a coupled control without its coupler, is refused there.
     """
 
     @property

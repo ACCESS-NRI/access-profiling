@@ -71,7 +71,9 @@ class LogSpec:
         component (str | None): The component of the layout whose cores this log's regions ran on, named as
             the component tree names it. None when the log is not one component's alone - a coupled profile
             covering several - in which case a caller naming regions says which component each group is.
-        optional (bool): Whether a run may legitimately not produce this log.
+        optional (bool): Whether a log that its parser cannot read is passed over rather than raising, as a run
+            may legitimately write it in another form. A log that is not there is passed over whatever this says,
+            since `resolve` returns None for it.
     """
 
     name: str
@@ -189,10 +191,12 @@ class Application(ABC):
     def control_changes(self) -> dict:
         """Returns the changes the control needs for any experiment of this application to be profiled.
 
-        They are made to the control before any experiment is created from it, keyed by file, in the words of the
-        workflow engine, as the changes of a `ConfigurationChoice` are. A study's own control options are merged
-        over them, and win where both change one setting. What a generated layout needs of the files is not here
-        but in `config_changes`, since an experiment that keeps the control's layout needs none of it.
+        They are made before any experiment's own changes, keyed by file, in the words of the workflow engine, as a
+        study's control options are. An engine may make them once, to the control, or to each experiment's copy of
+        it, and may write them differently from the changes of a `ConfigurationChoice`: the manager of the engine
+        says how. A study's own control options are merged over them, and win where both change one setting. What a
+        generated layout needs of the files is not here but in `config_changes`, since an experiment that keeps the
+        control's layout needs none of it.
 
         Returns:
             dict: The changes. The default is none, an empty dict.

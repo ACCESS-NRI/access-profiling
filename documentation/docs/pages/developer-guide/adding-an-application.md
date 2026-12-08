@@ -81,7 +81,9 @@ A log spec has four parts. The first is the name of the log, which is the name y
 log, and the fourth is the component that the log belongs to. [`log_at`][access.profiling.application.log_at] locates a
 file at a fixed path in the output directory, and
 [`payu_model_stdout`][access.profiling.payu_configuration.payu_model_stdout], particular to Payu, locates the
-standard output Payu captured from the run. Mark a log `optional=True` if a run may legitimately not write it.
+standard output Payu captured from the run. Mark a log `optional=True` if a run may legitimately write it in a form that
+its parser cannot read. Such a log is then skipped rather than stopping the parsing. A log that a run does not write is
+skipped whatever its `optional` says.
 
 `config_changes` returns the changes to make to the files of the component in order to run a layout. The changes
 are given for each file, with its path relative to the control directory, in the format of
@@ -156,10 +158,12 @@ to Payu. It is the name that Payu gives to the model, and the experiment generat
 A [`PayuSubmodel`][access.profiling.payu_configuration.PayuSubmodel] has the name and the Payu model type of the
 submodel, as they are in `config.yaml`, and the component. It can also name the executable to run the submodel
 with, if the configuration uses one other than the control's. A submodel in which the package changes nothing,
-such as a coupler, has no component. Its slot is then written as `"PRESERVE"`. This is needed because the
-experiment generator merges the list of submodels item by item, and cuts it to the length of the new list, so
-every slot has to be there. [`ESM16Configuration`][access.profiling.models.esm16.ESM16Configuration] does this
-for OASIS.
+such as a coupler, has no component. Its slot is then written as `"PRESERVE"`, which keeps the submodel of the
+control as it is. [`ESM16Configuration`][access.profiling.models.esm16.ESM16Configuration] does this for OASIS.
+The slots are needed because the experiment generator merges the list of submodels item by item. Each item changes
+the submodel in the same position in `config.yaml`, and the submodels after the end of the list are kept. A slot for
+every submodel makes sure that each component's cores go to its own submodel. The generator raises an error for a
+`"PRESERVE"` that has no submodel in its position, so an ACCESS-ESM1.6 control without its coupler is refused.
 
 Everything else follows from the submodels. The component tree puts the components side by side. The logs are
 those of the components. The key of a layout is made of the tokens of the components and of what each one

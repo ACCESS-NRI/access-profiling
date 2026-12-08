@@ -36,8 +36,8 @@ class ControlSource(ABC):
     label: str
     """A short human-readable identifier for this control.
 
-    Used where a study has to say what it was run against: in a plot, in an archive path, or in a record written
-    beside the results.
+    Used where a manager says what its study is run against: in the summary that printing the manager gives, and in
+    its messages. The history of the study records the control's `provenance` instead.
     """
 
     @property

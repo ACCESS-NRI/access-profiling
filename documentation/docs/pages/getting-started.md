@@ -7,7 +7,7 @@ can follow it on any machine.
 
 ## Installation
 
-access-profiling needs Python 3.11 or later. Install it with pip, with conda, or from the sources:
+access-profiling needs Python 3.11.4 or later. Install it with pip, with conda, or from the sources:
 
 === "pip"
 
@@ -80,8 +80,9 @@ print(manager)
 ```
 
 The three directories are only examples, so adapt them to your own setup, replacing `tm70` with your own project.
-Creating a manager does not write anything to disk. It only looks in the archive directory, to see if there are
-experiments from an earlier study, and here there are none. With the directories above, the output should be:
+Creating a manager does not write anything to disk. It only looks in the working directory and the archive
+directory, to see if there are experiments from an earlier study, and here there are none. With the directories
+above, the output should be:
 
 ```text
 <PayuManager>

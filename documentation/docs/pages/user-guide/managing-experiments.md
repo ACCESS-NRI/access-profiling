@@ -83,8 +83,8 @@ next:
 | `run_path` | Where its runs are, when they are kept somewhere else, as the runs of a Cylc suite are. |
 | `complete` | Whether the experiment was added as one that had already finished. |
 | `layout` | The layout the experiment was created with, process grids included. |
-| `changes` | What the study changed in the control beyond the layout: the changes of a [configuration choice](configuration-choices.md). A scaling study changes nothing more. |
-| `labels` | Keys and values of your own, which you can give in a configuration choice or when you add an experiment. |
+| `changes` | What the study changed in the control beyond the layout: the changes of a [configuration choice](configuration-choices.md), or those given to `plan_scaling_experiments`, which are none by default. |
+| `labels` | Keys and values of your own, which you can give in a configuration choice, to `plan_scaling_experiments`, or when you add an experiment. |
 | `ncpus` | The number of CPUs the job was charged for. It stays `null` in the working directory, and is filled in only in the copy of the record that goes into the archive. |
 
 An entry that is not known is `null`. This is the case for the layout and the changes of an experiment that you
@@ -92,7 +92,7 @@ added yourself.
 
 The second is the study file, `<work_dir>/access-profiling-study.json`. It holds the version of its format, the
 highest number given to an experiment so far, and the history of the study. The history has one entry for each call
-that created, added or deleted experiments:
+that created, added, deleted or forgot experiments:
 
 | Entry | What it holds |
 |---|---|
@@ -100,9 +100,9 @@ that created, added or deleted experiments:
 | `call` | The method that was called. |
 | `access_profiling_version` | The version of the package that made the call. |
 | `manager`, `application` | The class of the manager, and the class and the name of the application. |
-| `control` | The control that the experiments were created from. It is `null` for a call that added or deleted experiments. |
+| `control` | The control that the experiments were created from. It is `null` for a call that added, deleted or forgot experiments. |
 | `engine` | What the workflow engine adds. For Payu, this is the laboratory and the control options, and for Cylc, the control options. For an experiment that was added, it is the versions that its runs used, as the engine recorded them. |
-| `experiments` | The names of the experiments that the call created, added or deleted. |
+| `experiments` | The names of the experiments that the call created, added, deleted or forgot. |
 
 Note that neither file holds a status. The status of an experiment changes, so the manager always reads it from the
 workflow engine.
@@ -121,7 +121,8 @@ A study often takes longer than one Python session. When you create the manager 
 your experiments by itself. It registers every experiment of the working directory that has a record, and every
 archive of the archive directory. The statuses are only kept in memory, so the experiments of the working directory
 come back with the status NEW, and the manager then checks how their runs went. This is done by `update_statuses`,
-which `run_experiments` and `parse_profiling_data` also call first.
+which `run_experiments` and `parse_profiling_data` also call first. The exception is an experiment that you added as
+a finished run, which comes back DONE, as its record says.
 
 You can also plan and generate the study again with the same arguments. Do not worry, nothing is created or
 submitted twice. The manager recognises the layouts and the configuration choices that
@@ -303,8 +304,8 @@ and what they mean:
 | `The labels of an experiment must be JSON values...` | The labels of an experiment that you are adding hold something a record cannot, such as a tuple, a path or NaN. Use lists, strings and finite numbers. The experiment is not added. |
 | `The study of the working directory '<work_dir>' and the archive directory '<archive_dir>' was made with <class> '<name>', ...` | The manager was created with another application than the one the study was made with. Create the manager with that application, or give it directories of its own. |
 | `Experiment '<name>' was given a layout that is not a layout of '<application>', ...` | The manager was created with another application than the one its experiments were generated with, and the study file does not say so, for example because it is missing. Printing the manager shows `Layout: not a layout of <application>` for them. Create the manager with their application, or give it directories of its own. |
-| `The record '<file>' states the format version <N>, and this version of access-profiling reads version <M>. ...` | A record or the study file was written in a format that the installed version of the package does not read. Update the package if a later version of it wrote the file. |
-| `The record '<file>' cannot be read, since ...` | A record or the study file is damaged, or was not written by the package. Restore the file. Without its record, an experiment is no longer known to the manager, so it has to be added or generated again. Do not remove the study file: the highest number it records is what keeps the numbers of deleted experiments from being given again. |
+| `The record '<file>' states the format version <N>, and this version of access-profiling reads version <M>. ...` | A record or the study file was written in a format that the installed version of the package does not read. Update the package if a later version of it wrote the file. The message begins `The study file` for the study file, and `The record in the archive` for the record of an archive. |
+| `The record '<file>' cannot be read, since ...` | A record or the study file is damaged, or was not written by the package. The message begins `The study file` for the study file, and `The record in the archive` for the record of an archive. Restore the file. Without its record, an experiment is no longer known to the manager, so it has to be added or generated again. Do not remove the study file: the highest number it records is what keeps the numbers of deleted experiments from being given again. |
 | `The archive directory '<archive_dir>' is the working directory '<work_dir>'. ...` | The manager was created with one directory as both. Nothing is archived. Create the manager with an archive directory of its own. |
 | `Skipping the archive '<file>', which cannot be read: ...` | An archive is damaged, for example because an archiving with an earlier version of the package stopped part way. Archive the experiment again with `overwrite=True`, or remove the file. |
 | `The number of CPUs of experiment '<name>' could not be read (...), ...` | The experiment was archived without its number of CPUs. The manager reads it from the archive when the experiment is parsed. |
@@ -312,7 +313,7 @@ and what they mean:
 | `The layout of experiment '<name>' could not be read: ...` | The layout could not be read back when the experiment was parsed, for the reason given. A table or a plot that needs it raises this. |
 | `These results hold no experiments. ...` | No experiment had finished when the logs were parsed, or a selection matched none of them. The message lists the experiments that were passed over, with their statuses. |
 | `These results hold no experiment named [...]. ...` | `select_experiments("experiment", ...)`, or the `experiment_relabel_map` of `plot_bar_chart`, was given a name the results do not hold, such as a misspelt name, or an experiment that was not parsed, whose reason the message gives. For `select_experiments`, give each name as a value of its own, not a list of them. |
-| `The record of the experiment at '<path>' has a label '<key>', which is now the name of a coordinate ...` | The record was written before `run`, `ncpus` and `experiment` were reserved for coordinates. The label is read under the key `<key> (label)`. |
+| `The record of the experiment at '<path>' has a label '<key>', which is now a coordinate every experiment has. ...` | The record was written before `ncpus` and `experiment` were reserved for coordinates. A label `run` gives the same message, saying that `run` is now the label `split_runs` gives each run. The label is read under the key `<key> (label)`. |
 | `Could not update the working directory '<work_dir>' (...), so experiment '<name>' is forgotten in this session only, ...` | `forget_experiment` could not write the history or remove the record, because you cannot write to the study. A manager created later finds the experiment again, from its record or its archive. |
 | `Could not update the working directory '<work_dir>' (...), so the history does not say that experiment '<name>' was forgotten. ...` | `forget_experiment` could not write the history, because you cannot write to the study. The experiment has neither a record nor an archive, as one added in this session only has neither, so a manager created later does not find it. |
 | `Could not update the working directory '<work_dir>' (...), so experiment '<name>' is added in this session only, ...` | `add_experiment_from_directory` or `add_rose_experiment` could not write the history or the record, because you cannot write to the study. Add the experiment again in each session, until you archive it. Where it already had a record or an archive, a manager created later finds it as that states it. |

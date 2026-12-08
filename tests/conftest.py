@@ -94,9 +94,9 @@ def write_suite_conf(directory: Path, variables: dict[str, str], file: str = "ro
 class MockApplication(Application):
     """The application axis these tests do not exercise, with the one member they do.
 
-    What the manager's own tests cover - parsing, archiving, bookkeeping, plotting - takes an application
-    only to read a layout back and to say which component a log belongs to. The rest raises, so a test that
-    reached the layout search by accident would say so.
+    What the tests of the manager and of the results cover - parsing, archiving, bookkeeping, plotting - takes an
+    application only to read a layout back and to say which component a log belongs to. The rest raises, so a test
+    that reached the layout search by accident would say so.
 
     Args:
         layouts (dict[str, ComponentLayout]): What parse_layout reports, keyed by the name of the directory

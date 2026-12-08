@@ -56,8 +56,8 @@ the `sea_ice_executable` of the configuration, and gets its grid, its blocks and
 There are other released configurations of ACCESS-ESM1.6, such as historical, esm-piControl and the scenario
 runs. They have the same grids, the same components and the same numbers of cores as the pre-industrial control,
 so you can profile them without writing any code. Only two things change: the name, so that the experiments of
-different configurations have different names, and the control. The package has a control source for each of
-them, at its latest release:
+different configurations have different names, and the control. The package has a control source for eighteen
+released configurations, at their latest release:
 
 | Configuration | Control | Release |
 |---|---|---|
@@ -196,12 +196,12 @@ configuration, at its latest release:
 
 | | |
 |---|---|
-| Presets | [`OM3_MC_25KM`][access.profiling.models.om3.OM3_MC_25KM], MOM6 and CICE6 at 25 km. Every release so far runs this configuration. The others are under development: [`OM3_MC_100KM`][access.profiling.models.om3.OM3_MC_100KM] and [`OM3_MCW_100KM`][access.profiling.models.om3.OM3_MCW_100KM] at 100 km, without and with WW3; [`OM3_MC_8KM`][access.profiling.models.om3.OM3_MC_8KM] at 8 km; and the pan-Antarctic regional configuration at 4 km, [`OM3_MC_PANAN4KM`][access.profiling.models.om3.OM3_MC_PANAN4KM]. [`OM3_MC_PANAN4KM_ISF`][access.profiling.models.om3.OM3_MC_PANAN4KM_ISF] adds ice shelves to it, and its configuration has been archived |
+| Presets | [`OM3_MC_25KM`][access.profiling.models.om3.OM3_MC_25KM], MOM6 and CICE6 at 25 km. Every release so far runs this configuration, but for a beta release of `MCW_100km_era_iaf`. The others are [`OM3_MC_100KM`][access.profiling.models.om3.OM3_MC_100KM] and [`OM3_MCW_100KM`][access.profiling.models.om3.OM3_MCW_100KM] at 100 km, without and with WW3, as their development branches were in November 2026; [`OM3_MC_8KM`][access.profiling.models.om3.OM3_MC_8KM] at 8 km; and the pan-Antarctic regional configuration at 4 km, [`OM3_MC_PANAN4KM`][access.profiling.models.om3.OM3_MC_PANAN4KM]. [`OM3_MC_PANAN4KM_ISF`][access.profiling.models.om3.OM3_MC_PANAN4KM_ISF] adds ice shelves to it, and its configuration has been archived |
 | Controls | One per released configuration, at its latest release, one per configuration under development, at its `dev-*` branch, and one at its `archive-*` tag for the archived `MC_panan4km_jra_ryf+isf`: [`OM3_MC_25KM_JRA_RYF_SOURCE`][access.profiling.models.om3.OM3_MC_25KM_JRA_RYF_SOURCE] and the others in the table below |
 | Manager | `PayuManager` |
 | Components | `shared`, the range of cores `cpl`, `atm`, `ice` and `rof` take turns on, `ocn` beside it, and `wav` beside that where there are waves; all on the configuration's grid, 1440 × 1152 at 25 km |
 | Whole model | `ACCESS-OM3 MC-25km`, `ACCESS-OM3 MC-100km`, and so on |
-| Release cores | 275 for each of `cpl`, `atm`, `ice` and `rof`, and 2429 for `ocn`, on 26 nodes of 104 cores ([`OM3_MC_25KM_CORES`][access.profiling.models.om3.OM3_MC_25KM_CORES]). The cores of each configuration under development are in a constant named after its preset, such as [`OM3_MC_100KM_CORES`][access.profiling.models.om3.OM3_MC_100KM_CORES] |
+| Release cores | 275 for each of `cpl`, `atm`, `ice` and `rof`, and 2429 for `ocn`, on 26 nodes of 104 cores ([`OM3_MC_25KM_CORES`][access.profiling.models.om3.OM3_MC_25KM_CORES]). The cores of each other configuration are in a constant named after its preset, such as [`OM3_MC_100KM_CORES`][access.profiling.models.om3.OM3_MC_100KM_CORES] |
 | Model time | `stop_n` and `stop_option` in the `CLOCK_attributes` of `nuopc.runconfig`. Days and shorter units are counted in its `calendar`, and refused in `GREGORIAN` |
 
 In ACCESS-OM3, the mediator (`cpl`), the data atmosphere (`atm`), the sea ice (`ice`) and the data runoff (`rof`)
@@ -225,13 +225,15 @@ have changes nothing. The application also turns on the ESMF profiling summary i
 | `ESMF` | `ESMFSummaryProfilingParser` | | `ESMF_Profile.summary`, written only when `ESMF_RUNTIME_PROFILE` is `on` and `ESMF_RUNTIME_PROFILE_OUTPUT` is `SUMMARY` |
 | `payu` | `PayuJSONProfilingParser` | | Payu's job file of each run |
 
-The three model logs are optional, which means that a run is still parsed if one of them is missing. The ESMF
+The three model logs are optional, which means that a run is still parsed if one of them cannot be read. The ESMF
 summary covers the whole coupled model. When you plot its regions against the cores of a component, you therefore
 have to give each `Region` of it its `component`.
 
-Every release so far is the 25 km configuration. The other configurations are under development on `dev-*`
-branches, but for `MC_panan4km_jra_ryf+isf`. That one has been archived: its development branch is gone, and an
-`archive-*` tag holds its last state. The package has a control source for each of them as well:
+Every release so far is the 25 km configuration, but for a beta release of `MCW_100km_era_iaf` at 100 km. Its preset,
+`OM3_MCW_100KM`, describes the development branch as it was in November 2026, and has not been checked against the
+release. The other configurations are under development on `dev-*` branches, but for `MC_panan4km_jra_ryf+isf`. That one
+has been archived: its development branch is gone, and an `archive-*` tag holds its last state. The package has a
+control source for each of them as well:
 
 | Configuration | Control | Release |
 |---|---|---|
@@ -243,7 +245,7 @@ branches, but for `MC_panan4km_jra_ryf+isf`. That one has been archived: its dev
 | `MC_100km_jra_iaf` | `OM3_MC_100KM_JRA_IAF_SOURCE` | `dev-MC_100km_jra_iaf` |
 | `MC_100km_jra_ryf+wombatlite` | `OM3_MC_100KM_JRA_RYF_WOMBATLITE_SOURCE` | `dev-MC_100km_jra_ryf+wombatlite` |
 | `MC_100km_jra_iaf+wombatlite` | `OM3_MC_100KM_JRA_IAF_WOMBATLITE_SOURCE` | `dev-MC_100km_jra_iaf+wombatlite` |
-| `MCW_100km_era_iaf` | `OM3_MCW_100KM_ERA_IAF_SOURCE` | `dev-MCW_100km_era_iaf` |
+| `MCW_100km_era_iaf` | `OM3_MCW_100KM_ERA_IAF_SOURCE` | `release-MCW_100km_era_iaf-1.0-beta` |
 | `MC_8km_jra_ryf` | `OM3_MC_8KM_JRA_RYF_SOURCE` | `dev-MC_8km_jra_ryf` |
 | `MC_panan4km_jra_ryf` | `OM3_MC_PANAN4KM_JRA_RYF_SOURCE` | `dev-MC_panan4km_jra_ryf` |
 | `MC_panan4km_jra_ryf+isf` | `OM3_MC_PANAN4KM_JRA_RYF_ISF_SOURCE` | `archive-MC_panan4km_jra_ryf+isf` |
@@ -251,12 +253,14 @@ branches, but for `MC_panan4km_jra_ryf+isf`. That one has been archived: its dev
 You do not need to write any code for a configuration on another grid, or for one whose sea ice distributes its
 blocks differently. Such a configuration is an [`OM3Configuration`][access.profiling.models.om3.OM3Configuration]
 with a `CICEPartitioning` of its own, like the presets. Other arrangements need a subclass of `OM3Configuration`.
-This is the case for a process grid of MOM6 that the search chooses and writes into `MOM_input`, for a data sea
-ice, or for a component that starts at an offset within the shared range of cores. The subclass returns the
-components that it wants from `shared` and `concurrent`. It builds them from the
+This is the case for a process grid of MOM6 that the search chooses and writes into `MOM_input`, or for a data sea
+ice. The subclass returns the components that it wants from `shared` and `concurrent`. It builds them from the
 [`CICEComponent`][access.profiling.models.components.CICEComponent] and the
-[`PlainComponent`][access.profiling.payu_configuration.PlainComponent] of the package. The base class still writes
-the `PELAYOUT_attributes` and reads them back.
+[`PlainComponent`][access.profiling.payu_configuration.PlainComponent] of the package. The search starts each
+component that shares the range of cores at the first core of the range. A layout built by hand can start one at an
+offset, which is written into `nuopc.runconfig`. The key of the layout leaves the offset out, so the study cannot
+tell such a layout from the one without it. The base class still writes the `PELAYOUT_attributes` and reads them
+back.
 
 ## ACCESS-AM3, ACCESS-rAM3 and ACCESS-CM3
 

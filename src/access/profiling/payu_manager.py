@@ -272,10 +272,12 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
             directory. None (the default) is enough to read, plot, archive and delete experiments that already
             exist, but not to generate any.
         control_options (dict | None): Changes made to the control before any experiment is branched from it, in
-            the experiment generator's format and keyed by file, such as `{"config.yaml": {"umask": 0o2}}`. They are
-            merged over the control changes of the application, and may not name a `laboratory`, which is the
-            study's own, nor an `experiment`, which the manager gives the control. None (the default) makes none
-            beyond the application's.
+            the experiment generator's format and keyed by file, such as `{"config.yaml": {"umask": 0o2}}`. The
+            generator applies them as they are rather than branch by branch, so a list is given as it is to be
+            merged: wrapped in another list, as in the changes of a configuration choice, it would become the
+            control's first item. They are merged over the control changes of the application, and may not name a
+            `laboratory`, which is the study's own, nor an `experiment`, which the manager gives the control. None
+            (the default) makes none beyond the application's.
     """
 
     def __init__(
@@ -626,9 +628,9 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
 
         Every experiment this manager holds as NEW is submitted, and only those that the runner returned
         from having submitted are marked RUNNING. A submission that fails therefore leaves them all NEW,
-        which is what lets this method be called again to submit them: the runner leaves a branch it has
-        already cloned alone, refuses to submit an experiment whose job is still live, and tops each one up
-        to nruns rather than starting it afresh.
+        which is what lets this method be called again to submit them: the runner updates a branch it has
+        already cloned from its origin rather than cloning it again, refuses to submit an experiment whose job is
+        still live, and tops each one up to nruns rather than starting it afresh.
 
         An experiment that failed is submitted too where retry_failed asks for it, which is what runs it
         again after whatever went wrong has been put right - by hand on its branch, or by generating the plan of
@@ -695,11 +697,11 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         ExperimentRunner(runner_config).run()
 
         # Only a runner that returned has submitted anything. An experiment left NEW by a failed submission
-        # is one this method offers the runner again, which is safe: the runner leaves a branch it has
-        # already cloned alone, its PBS job manager refuses to submit an experiment that already has a job
-        # neither finished nor suspended, and it only tops the run count up to nruns. RUNNING, by contrast,
-        # sticks - parse_status reports nothing about an experiment that never ran, so update_statuses
-        # leaves it be and this method would never offer it again.
+        # is one this method offers the runner again, which is safe: the runner updates a branch it has
+        # already cloned from its origin rather than cloning it again, its PBS job manager refuses to submit an
+        # experiment that already has a job neither finished nor suspended, and it only tops the run count up to
+        # nruns. RUNNING, by contrast, sticks - parse_status reports nothing about an experiment that never ran,
+        # so update_statuses leaves it be and this method would never offer it again.
         for branch in runner_config["running_branches"]:
             self.experiments[branch].status = ProfilingExperimentStatus.RUNNING
             outcomes[branch] = "submitted"
@@ -939,7 +941,7 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         after the time the run started where there was no scheduler to name it, as in "20260924120000".
         Both count up with every attempt, so the number each name starts with is what tells them apart.
 
-        A name that starts with no number at all is ordered by when the file was last written, and after
+        A name that starts with no number at all is ordered by when the file was last written, and before
         every name that does, since there is nothing in it to order by and no reason to prefer it. A file
         that has gone by the time it is asked about sorts first: Payu removes the job file of a queued job
         it finds has already exited, so a listing can outlive what it lists.

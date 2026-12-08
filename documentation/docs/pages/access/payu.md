@@ -42,13 +42,27 @@ The releases of ACCESS-OM2 need two more options. The first one concerns the oce
 parallelisation layout with a mask. A mask table, which is one of the inputs of the ocean submodel, lists the ranks
 that only hold land, so that they are not run. The table is named after the process grid it was made for, and MOM5
 refuses to run any other process grid with it. The generated layouts run without a mask, so the table has to be
-removed from the inputs. The `input` list of a submodel is merged item by item. The option therefore gives the inputs
-of the ocean again, without the table, in the position of the ocean among the submodels. In this example, `...`
-stands for those inputs, and the dictionary is the one you give the manager as `control_options`:
+removed from the inputs.
+
+experiment-generator merges a list of the control options into the list of the control by position. The first item
+changes the first item of the control, the second item changes the second, and so on. The items of the control after
+the end of the list are kept. Two words have a meaning of their own as items. `"PRESERVE"` keeps the item of the
+control in that position, and `"REMOVE"` deletes it. In the control options, a list is given as it is, and not
+wrapped in another list as in [the changes of a choice](#the-changes-of-a-choice).
+
+The option therefore names the position of the table among the inputs of the ocean, which is the second submodel. In
+`release-1deg_jra55_ryf-4.1`, the table is the seventh input of the ocean. The option keeps the atmosphere and the
+first six inputs, and removes the seventh. This is the dictionary that you give the manager as `control_options`:
 
 ```python
-control_options = {"config.yaml": {"submodels": ["PRESERVE", {"input": [...]}, "PRESERVE"]}}
+control_options = {"config.yaml": {"submodels": ["PRESERVE", {"input": ["PRESERVE"] * 6 + ["REMOVE"]}]}}
 ```
+
+Check the position of the table in the `config.yaml` of your control first. The table is the seventh input in the
+`-4.1` and `+wombatlite-3.0` releases of every resolution, but the 13th in `release-1deg_jra55_ryf_bgc-3.0`. Note
+that giving the inputs again without the table is not enough. That list is one item shorter than the list of
+the control, so the last input of the control is kept after it. The last input then appears twice, and a table that
+is the last input stays.
 
 The alternative is the `mask: true` option of Payu on the ocean submodel. It needs a reference table,
 `mask_table.<masked>.<nx>x<ny>`, among the inputs for every layout of the study.
@@ -79,9 +93,9 @@ generator that you need most often:
 |---|---|
 | A mapping | It is merged into the file key by key. The keys you do not name keep the value of the control. |
 | A number or a string | It replaces the value of the control. |
-| `"REMOVE"` | It deletes the key. |
-| A list inside another list, such as `[["a", "b"]]` | The inner list is merged into the list of the control, item by item. A list that is not wrapped is read as one value for each experiment. |
-| `"PRESERVE"` as an item of such a list | It keeps the item that the control has in that position. |
+| `"REMOVE"` | It deletes the key. As an item of a list inside another list, it deletes the item that the control has in that position. |
+| A list inside another list, such as `[["a", "b"]]` | The inner list is merged into the list of the control, item by item. The items of the control after its end are kept. A list that is not wrapped is read as one value for each experiment. |
+| `"PRESERVE"` as an item of such a list | It keeps the item that the control has in that position. The generator raises an error if the control has no item there. |
 | A string with its own quotes, such as `"'roundrobin'"` | It is written with its quotes. A string of a Fortran namelist needs them, since the generator adds none. |
 
 For example, this choice sets a walltime, changes a string of CICE6's namelist and removes a key of `MOM_input`:
@@ -146,7 +160,9 @@ of the study is written into the control. Payu leaves a few empty directories th
 `archive/config-ctrl-<id>`. This is why the manager names the experiment of `ctrl`. Every later call of the generator
 checks `ctrl` out again. Without a name, Payu would look for its archive in the laboratory of the study, find none,
 and refuse. The control options and the control changes of the application cannot name an `experiment`, since the
-manager's own name would replace it.
+manager's own name would replace it. Each experiment is branched from `ctrl` before its own name is written into it,
+so Payu also leaves a `metadata.yaml` under `archive/ctrl` in the laboratory of the study. Deleting experiments
+does not remove it.
 
 ## Reading a configuration from its control
 

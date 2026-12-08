@@ -10,10 +10,10 @@ parsers for the logs of the ACCESS models are listed in [Log formats](../access/
 Each application knows which logs its runs write, and which parser reads each of them. The manager looks for
 these logs in the output of every run. Each log is then read into a dataset with the metrics of every region, and
 the regions have the same names as in the log. You can see an example of such a dataset in
-[Concepts](index.md#profiling-data). Some logs are optional, which means that it is fine if a run does not write
-them. If you want to know how an application lists its logs, see
-[Adding an application](../developer-guide/adding-an-application.md#the-component), and to read a new log format,
-see [Adding a parser](../developer-guide/adding-a-parser.md).
+[Concepts](index.md#profiling-data). A log that a run does not write is skipped. Some logs are also optional, which
+means that one that its parser cannot read is skipped too, rather than stopping the parsing. If you want to know how an
+application lists its logs, see [Adding an application](../developer-guide/adding-an-application.md#the-component), and
+to read a new log format, see [Adding a parser](../developer-guide/adding-a-parser.md).
 
 ## Metrics
 
