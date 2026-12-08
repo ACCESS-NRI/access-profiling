@@ -400,17 +400,6 @@ class TestSelectBestRun:
 
         assert run_data.data["exp1"]["component"].sizes["run"] == 3
 
-    def test_what_the_results_say_of_each_experiment_is_kept(self):
-        study = ParsedStudy([Path("exp1")], ncpus=[4], datasets=[{"component": runs_of([[4.0, 1.0], [2.0, 1.0]])}])
-        study.experiments["exp1"].labels = {"blocks": 4}
-        study.experiments["exp1"].layout = layout_with(component=4)
-
-        best = study.select_best_run(Region("component", "Region 1"), metric=tavg)
-
-        assert best.experiments["exp1"].labels == {"blocks": 4}
-        assert best.experiments["exp1"].layout == layout_with(component=4)
-        assert best.experiments["exp1"].ncpus == 4
-
     def test_data_without_runs_is_kept_as_it_is(self, layout_scaling_data):
         paths, ncpus, datasets = layout_scaling_data
         results = ParsedStudy(paths, ncpus, datasets).results()
@@ -1391,12 +1380,6 @@ class TestSelectExperiments:
 
         assert list(selected.experiments) == ["exp-0002"]
 
-    def test_what_the_results_say_of_each_experiment_is_kept(self, block_study):
-        selected = block_study.select_experiments("blocks", 8)
-
-        assert selected.experiments["exp-0003"].labels == {"blocks": 8}
-        assert selected.experiments["exp-0003"].ncpus == 240
-
     def test_a_value_no_experiment_has(self, block_study):
         assert dict(block_study.select_experiments("blocks", 16).experiments) == {}
 
@@ -2234,6 +2217,49 @@ class TestSplitRuns:
         assert list(run_data.experiments) == ["exp1"]
 
 
+class TestWhatTheResultsSayIsKept:
+    """A selection, a reduction and a split keep what the results say of each experiment, and of those not parsed."""
+
+    @pytest.mark.parametrize("ran", ["once", "twice"])
+    @pytest.mark.parametrize(
+        "select",
+        [
+            lambda results: results.select_experiments("blocks", 4, 8),
+            lambda results: results.select_best_run(Region("component", "Region 1"), metric=tavg),
+            lambda results: results.aggregate_runs("mean"),
+            lambda results: results.split_runs(),
+        ],
+        ids=["select_experiments", "select_best_run", "aggregate_runs", "split_runs"],
+    )
+    def test_each_experiment_keeps_its_labels_layout_cpus_and_attributes(self, select, ran):
+        """The two experiments differ in every part, and the second has a reason for each part it could not read.
+
+        So a part dropped, swapped with another or taken from the other experiment shows. Whether the experiments ran
+        several times decides whether split_runs makes an experiment of each run or copies each as it is.
+        """
+        data = runs_of([[4.0, 1.0], [2.0, 1.0]]) if ran == "twice" else make_component_dataset([4.0, 1.0])["component"]
+        study = ParsedStudy([Path("exp1"), Path("exp2")], ncpus=[4, None], datasets=[{"component": data}] * 2)
+        study.experiments["exp1"].labels = {"blocks": 4}
+        study.experiments["exp1"].layout = layout_with(component=4)
+        study.experiments["exp1"].attrs = {"steps": [10, 20]}
+        study.experiments["exp2"].labels = {"blocks": 8}
+        study.experiments["exp2"].layout_error = "no rose-suite.conf"
+        study.experiments["exp2"].ncpus_error = "no job file"
+        study.experiments["exp2"].attrs_error = "ValueError: steps"
+        made = study.results()
+        results = ProfilingResults(made.application, made.experiments, {"exp3": "Its status is RUNNING."})
+
+        selected = select(results)
+
+        assert dict(selected.skipped) == {"exp3": "Its status is RUNNING."}
+        assert {name.split(" run ")[0] for name in selected.experiments} == {"exp1", "exp2"}
+        for name, experiment in selected.experiments.items():
+            source = results.experiments[name.split(" run ")[0]]
+            assert {key: value for key, value in experiment.labels.items() if key != "run"} == source.labels
+            for part in ("layout", "ncpus", "layout_error", "ncpus_error", "attrs", "attrs_error"):
+                assert getattr(experiment, part) == getattr(source, part), f"the {part} of '{name}'"
+
+
 class TestScalingSeries:
     """One curve for each region and each value of a coordinate, as for a setting the study varied."""
 
@@ -2502,25 +2528,6 @@ class TestGatherOneMetric:
 
 class TestAttrs:
     """What the workflow engine read of an experiment besides its layout and CPUs is kept as the results change."""
-
-    def test_they_are_kept_by_every_selection_and_reduction(self, run_data):
-        """A run, a reduction, a selection and a copy keep them, so a function can compute from them after any."""
-        study = ParsedStudy([Path("exp1")], ncpus=[4], datasets=[dict(run_data.data["exp1"])])
-        study.experiments["exp1"].attrs = {"steps": [10, 20]}
-        study.experiments["exp1"].attrs_error = "ValueError: steps"
-        results = study.results()
-
-        kept = [
-            results.select_best_run(Region("component", "Region 1"), metric=tavg),
-            results.aggregate_runs("mean"),
-            results.split_runs().select_experiments("run", 3),
-            results.select_experiments("ncpus", 4),
-            copy.deepcopy(results),
-        ]
-
-        for each in kept:
-            experiment = next(iter(each.experiments.values()))
-            assert (experiment.attrs, experiment.attrs_error) == ({"steps": [10, 20]}, "ValueError: steps")
 
     def test_they_cannot_be_changed_through_the_results(self):
         """They are copied whole into a read-only mapping, so neither the caller nor a reader changes them."""
