@@ -5,11 +5,13 @@ import os
 from pathlib import Path
 
 import numpy as np
+import pint
+import pint_xarray
 import pytest
 import xarray as xr
 from pint import Unit
 
-from access.profiling.metrics import count, tavg, tmax, tmin
+from access.profiling.metrics import ProfilingMetric, count, tavg, tmax, tmin
 from access.profiling.parser import (
     ProfilingParser,
     _convert_from_string,
@@ -203,6 +205,26 @@ def test_pe_statistic_is_one_metric_per_statistic():
     assert pe_statistic(tmin, "min") is not tmin_max
     assert str(tmin_max) == "minimum_time_max_pe"
     assert tmin_max.description == "Maximum across PEs of minimum time"
+
+
+def test_pe_statistic_in_a_registry_made_pints_after_the_import():
+    """A notebook may make a registry of its own pint's application registry after importing the package. The
+    statistics of a metric first asked for after it are in the registry of the metric's own values, as the metrics
+    are, so that they can be combined with them."""
+    metric = ProfilingMetric("wait time", Unit("second"), "Time spent waiting")
+    ds = xr.Dataset(
+        {metric: xr.DataArray([[1.0, 3.0]], dims=["region", "pe"]).pint.quantify(metric.units)},
+        coords={"region": ["r1"], "pe": [0, 1]},
+    )
+    previous = pint.get_application_registry().get()
+    pint.set_application_registry(pint_xarray.setup_registry(pint.UnitRegistry()))
+    try:
+        result = aggregate_pe_data(ds)
+    finally:
+        pint.set_application_registry(previous)
+
+    weighted = result[pe_statistic(metric, "max")] * result[pe_statistic(metric, "imbalance")]
+    assert weighted.sel(region="r1").pint.magnitude == pytest.approx(3.0)
 
 
 def test_pe_statistic_unknown():
