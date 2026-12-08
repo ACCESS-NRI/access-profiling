@@ -1789,13 +1789,65 @@ class TestChangesTheOptionalConfigurationOfAnAppWouldUndo:
         with pytest.raises(
             ValueError,
             match=rf"^The changes to app/um/rose-app.conf set \[namelist:prnt_param\]ltimer, which "
-            rf"{re.escape(str(opt))} writes ignored or with another value\. Rose applies the optional configurations "
-            r"that the opts= of the file names over it, in that order, and then any that the suite has the task of its "
-            r"app apply,",
+            rf"{re.escape(str(opt))} \(selected by RES\) writes ignored or with another value\. Rose applies the "
+            r"optional configurations that the opts= of the file names over it, in that order, and then any that the "
+            r"suite has the task of its app apply, so the experiment would not run with the values written\. Make each "
+            r"change in the optional configuration named, the last to write the setting or the header of its section, "
+            r"instead, in the control\.$",
         ):
             manager.generate(manager.plan_experiments([ConfigurationChoice(self.CHANGES)]))
 
         TestRefusedBeforeANumberIsTaken.assert_nothing_was_written(manager)
+
+    def test_a_key_of_opts_is_offered_for_removal_only_where_opts_names_what_undoes_the_change(self, tmp_path, home):
+        """The key of the optional configuration that the variable selects is not in `opts=`, so it cannot be removed
+        from there. Here the app's own `opts=` names the one that undoes the change, and that of n512e writes none."""
+        manager = self.manager(tmp_path, "'n512e'")
+        app = manager.work_dir / "config/app/um"
+        (app / "rose-app.conf").write_text("opts=site\n" + (app / "rose-app.conf").read_text())
+        (app / "opt/rose-app-site.conf").write_text("[namelist:prnt_param]\nprnt_writers=2\n")
+        changes = {self.APP: {"namelist:prnt_param": {"prnt_writers": "1"}}}
+
+        with pytest.raises(
+            ValueError,
+            match=r"^The changes to app/um/rose-app.conf set \[namelist:prnt_param\]prnt_writers, which "
+            rf"{re.escape(str(app / 'opt/rose-app-site.conf'))} writes ignored .* instead, or remove its key from the "
+            r"opts= of the file, in the control\.$",
+        ):
+            manager.generate(manager.plan_experiments([ConfigurationChoice(changes)]))
+
+    @pytest.mark.parametrize(
+        ("key", "said"),
+        [
+            (
+                "n512e",
+                r"It is the optional configuration of app/um/rose-app.conf that the variable RES of the suite selects, "
+                r"so whether it undoes the changes to app/um/rose-app.conf cannot be checked\.$",
+            ),
+            (
+                "site",
+                r"It is an optional configuration that the opts= of app/um/rose-app.conf names, so whether it undoes "
+                r"the changes to app/um/rose-app.conf cannot be checked\. Or remove its key from the opts= of "
+                r"app/um/rose-app.conf, in the control\.$",
+            ),
+        ],
+        ids=["the one the variable selects", "one that opts= names"],
+    )
+    def test_one_that_cannot_be_read_is_refused(self, tmp_path, home, key, said):
+        """Whether it undoes the change cannot be told. Only the key of one that `opts=` names can be removed from
+        there."""
+        manager = self.manager(tmp_path, "'n512e'")
+        app = manager.work_dir / "config/app/um"
+        (app / "rose-app.conf").write_text("opts=site\n" + (app / "rose-app.conf").read_text())
+        (app / "opt/rose-app-site.conf").write_text("[namelist:prnt_param]\nprnt_writers=2\n")
+        opt = app / f"opt/rose-app-{key}.conf"
+        opt.write_text("[]\n" + opt.read_text())
+
+        with pytest.raises(
+            ValueError,
+            match=rf"^{re.escape(str(opt))} cannot be read \(.*\)\. Rose reads .* Write the file without them\. {said}",
+        ):
+            manager.generate(manager.plan_experiments([ConfigurationChoice(self.CHANGES)]))
 
     @pytest.mark.parametrize(
         ("resolution", "kwargs"),

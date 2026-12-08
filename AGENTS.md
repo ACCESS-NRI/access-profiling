@@ -513,13 +513,13 @@ guide with the change.
   `RoseSuiteConfiguration` writes and reads the layout of every suite from them, so a suite is a value, never a
   class. Its `parse_layout` is a true inverse of `config_changes`, process grids included, where a component states
   its `grid`; one without a grid is read but not searched for (CM3). A component lists every variable it reads
-  (`suite_variables`), and a configuration refuses a variable used for two settings, its `walltime_variable`
-  included, which would overwrite each other. Rose files are read with `RoseConfParser` from access-config-utils,
-  through `read_section`, which keeps what Rose uses (`RoseConfig.active`): it leaves out what Rose ignores (`!KEY`,
-  `!!KEY`), and reads a setting or a section written both in use and ignored in the state written last, as Rose does.
-  A section written so holds the settings under every header of its name, in the order of the file. A file the parser
-  cannot read, such as one with an empty header `[]`, which Rose reads, is refused with a `ValueError` naming it
-  (`_parse`), wherever one is parsed.
+  (`suite_variables`), and a configuration refuses a variable used for two settings, its `walltime_variable` and the
+  variables of `app_opt_conf_variables` included, which would overwrite each other. Rose files are read with
+  `RoseConfParser` from access-config-utils, through `read_section`, which keeps what Rose uses (`RoseConfig.active`):
+  it leaves out what Rose ignores (`!KEY`, `!!KEY`), and reads a setting or a section written both in use and ignored in
+  the state written last, as Rose does. A section written so holds the settings under every header of its name, in the
+  order of the file. A file the parser cannot read, such as one with an empty header `[]`, which Rose reads, is refused
+  with a `ValueError` naming it (`_parse`), wherever one is parsed.
 - **Presets are module-level values with a docstring on the line after**, which is what puts them in the API
   reference. A model ships a preset per distinct layout, and a control source per configuration, beside the presets
   rather than on them: at the configuration's latest release tag, at its `dev-*` branch while it has no release, or at

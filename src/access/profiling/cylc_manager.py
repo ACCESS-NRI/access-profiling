@@ -329,12 +329,14 @@ def _edit_conf(text: str, layers: list[dict], file: str) -> str:
     return str(conf)
 
 
-def _optional_configuration(opt_path: Path, file: str) -> RoseConfig:
-    """Returns an optional configuration that the `opts=` of a Rose configuration names, read.
+def _optional_configuration(opt_path: Path, file: str, selected_by: str | None = None) -> RoseConfig:
+    """Returns an optional configuration that Rose applies over a Rose configuration, read.
 
     Args:
         opt_path (Path): The optional configuration.
         file (str): The file's path in the suite, for a message.
+        selected_by (str | None): The variable of the suite that selects it, for a message, or None (the default)
+            where the `opts=` of the file names it.
 
     Returns:
         RoseConfig: The optional configuration.
@@ -346,9 +348,14 @@ def _optional_configuration(opt_path: Path, file: str) -> RoseConfig:
     try:
         return _parse(text, opt_path)
     except ValueError as error:
+        if selected_by is None:
+            raise ValueError(
+                f"{error} It is an optional configuration that the opts= of {file} names, so whether it undoes the "
+                f"changes to {file} cannot be checked. Or remove its key from the opts= of {file}, in the control."
+            ) from error
         raise ValueError(
-            f"{error} It is an optional configuration that the opts= of {file} names, so whether it undoes the changes "
-            f"to {file} cannot be checked. Or remove its key from the opts= of {file}, in the control."
+            f"{error} It is the optional configuration of {file} that the variable {selected_by} of the suite selects, "
+            f"so whether it undoes the changes to {file} cannot be checked."
         ) from error
 
 
@@ -381,7 +388,14 @@ def _undoes(opt: RoseConfig, section: str, key: str, value: str) -> bool | None:
     return key not in settings or settings[key] != value
 
 
-def _refuse_undone(conf_path: Path, text: str, changes: list[dict], file: str, opt_keys: Sequence[str] = ()) -> None:
+def _refuse_undone(
+    conf_path: Path,
+    text: str,
+    changes: list[dict],
+    file: str,
+    opt_keys: Sequence[str] = (),
+    selected_by: str | None = None,
+) -> None:
     """Refuses changes to a Rose configuration that the optional configurations Rose applies over it would undo.
 
     These are those that its `opts=` names, then those of the keys that the suite has the task of an app apply, which
@@ -405,6 +419,8 @@ def _refuse_undone(conf_path: Path, text: str, changes: list[dict], file: str, o
         file (str): The file's path in the suite, for a message.
         opt_keys (Sequence[str]): The keys of the optional configurations that the suite has the task of the file's
             app apply, after those of `opts=`. None are, by default.
+        selected_by (str | None): The variable of the suite that selects the optional configurations of `opt_keys`,
+            for a message. None (the default) where there are none.
 
     Raises:
         FileNotFoundError: If the optional configuration of a key of `opts=` not in brackets does not exist.
@@ -421,8 +437,12 @@ def _refuse_undone(conf_path: Path, text: str, changes: list[dict], file: str, o
     # The optional configuration that undoes each setting, and that ignores each section, or None, where one decides.
     undoing: dict[tuple[str, str], Path | None] = {}
     ignoring: dict[str, Path | None] = {}
-    for opt_path in opt_conf_paths(conf_path, opt_keys, text=text):
-        opt = _optional_configuration(opt_path, file)
+    paths = opt_conf_paths(conf_path, opt_keys, text=text)
+    # Those after the optional configurations of opts= are those that the variable selects.
+    from_opts = len(opt_conf_paths(conf_path, text=text))
+    selected = paths[from_opts:]
+    for index, opt_path in enumerate(paths):
+        opt = _optional_configuration(opt_path, file, selected_by if index >= from_opts else None)
         for section in {section for section, _ in values if section}:
             ignores = _ignores(opt, section)
             if ignores is not None:
@@ -431,20 +451,27 @@ def _refuse_undone(conf_path: Path, text: str, changes: list[dict], file: str, o
             undoes = _undoes(opt, section, key, value)
             if undoes is not None:
                 undoing[(section, key)] = opt_path if undoes else None
+    named = {path: f"{path} (selected by {selected_by})" if path in selected else str(path) for path in paths}
     undone = []
     for section, key in values:
         name = f"[{section}]{key}" if section else key
         if ignoring.get(section):
-            undone.append(f"{name}, whose section {ignoring[section]} ignores")
+            undone.append(f"{name}, whose section {named[ignoring[section]]} ignores")
         elif undoing.get((section, key)):
-            undone.append(f"{name}, which {undoing[(section, key)]} writes ignored or with another value")
+            undone.append(f"{name}, which {named[undoing[(section, key)]]} writes ignored or with another value")
     if undone:
+        # A key can be removed from opts= only where opts= names every optional configuration that undoes a change.
+        undoers = {ignoring.get(section) or undoing.get((section, key)) for section, key in values}
+        remedy = (
+            ", in the control."
+            if undoers & set(selected)
+            else ", or remove its key from the opts= of the file, in the control."
+        )
         raise ValueError(
             f"The changes to {file} set {'; '.join(undone)}. Rose applies the optional configurations that the opts= "
             "of the file names over it, in that order, and then any that the suite has the task of its app apply, so "
             "the experiment would not run with the values written. Make each change in the optional configuration "
-            "named, the last to write the setting or the header of its section, instead, or remove its key from the "
-            "opts= of the file, in the control."
+            f"named, the last to write the setting or the header of its section, instead{remedy}"
         )
 
 
@@ -700,7 +727,8 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
             opt_keys = self.application.app_opt_conf_keys(file, conf_dir / SUITE_CONF, files.get(SUITE_CONF))
             check = (conf_dir / file, repr(changes), tuple(opt_keys))
             if check not in checked:
-                _refuse_undone(conf_dir / file, files[file], changes, file, opt_keys)
+                selected_by = self.application.app_opt_conf_variables.get(file)
+                _refuse_undone(conf_dir / file, files[file], changes, file, opt_keys, selected_by)
                 checked.add(check)
 
     def _refuse_plans(self, plans: list[ExperimentPlan]) -> None:

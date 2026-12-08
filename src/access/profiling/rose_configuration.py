@@ -31,7 +31,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from access.config import (
     ComponentLayout,
@@ -618,6 +618,51 @@ class RoseRanks(RoseComponent):
         return _integers(variables, self.variable, source)[0]
 
 
+def _app_variables(variables: Mapping[str, str], configuration: str) -> dict[str, str]:
+    """Returns the variables that select an optional configuration of an app, each app's file keyed in one spelling.
+
+    A file is keyed by its path as `PurePosixPath` writes it, as the manager keys the files that changes name, so that
+    `./app/um/rose-app.conf` and `app/um/rose-app.conf` are one file. Keyed otherwise, it would match no changes.
+
+    Args:
+        variables (Mapping[str, str]): The variables, keyed by the `rose-app.conf` of each app.
+        configuration (str): The configuration, for a message.
+
+    Returns:
+        dict[str, str]: The same variables, keyed by each file's path in its one spelling.
+
+    Raises:
+        ValueError: If they are not a mapping, if a key is not the `rose-app.conf` of an app as a path inside the
+            suite, if two keys name one file, or if a variable is empty or not a string.
+    """
+    if not isinstance(variables, Mapping):
+        raise ValueError(
+            f"The app_opt_conf_variables of {configuration} are not a mapping. Key each variable by the rose-app.conf "
+            "of its app, such as {'app/um/rose-app.conf': 'EXPT_HORIZ_ATM'}."
+        )
+    by_app: dict[str, str] = {}
+    for file, variable in variables.items():
+        path = PurePosixPath(file)
+        if path.is_absolute() or ".." in path.parts or path.name != "rose-app.conf":
+            raise ValueError(
+                f"The app_opt_conf_variables of {configuration} name the file {file!r}, which is not the "
+                "rose-app.conf of an app of the suite. Name it by its path relative to the suite directory, such as "
+                "'app/um/rose-app.conf'."
+            )
+        if not isinstance(variable, str) or not variable:
+            raise ValueError(
+                f"The app_opt_conf_variables of {configuration} give {path} the variable {variable!r}. Give it the "
+                "name of a variable of [jinja2:suite.rc], such as 'EXPT_HORIZ_ATM'."
+            )
+        if str(path) in by_app:
+            raise ValueError(
+                f"The app_opt_conf_variables of {configuration} name the file {path} in two ways, so which of their "
+                "variables selects its optional configuration cannot be told. Name it once."
+            )
+        by_app[str(path)] = variable
+    return by_app
+
+
 @dataclass(frozen=True, kw_only=True)
 class RoseSuiteConfiguration(Application):
     """A configuration of a model driven by a Cylc Rose suite: the codes it runs, and which parsers read its logs.
@@ -645,14 +690,16 @@ class RoseSuiteConfiguration(Application):
             such as `EXPT_CALENDAR` in ACCESS-AM3: `'360day'`, `'365day'`, `'366day'` or `'gregorian'`. It is read
             only for a run length in days or shorter units. None (the default) for a suite where it is not known.
         app_opt_conf_variables (Mapping[str, str]): The variable of `[jinja2:suite.rc]` naming the key of an optional
-            configuration that the suite has the task of an app apply, keyed by the app's `rose-app.conf` as a path in
-            the suite, such as `EXPT_HORIZ_ATM` for `app/um/rose-app.conf` in ACCESS-AM3. Generation checks the
-            changes to that file against that optional configuration too. Empty (the default) for a suite that names
-            none, or where it is not known.
+            configuration that the suite has the task of an app apply, keyed by the app's `rose-app.conf` as a path
+            relative to the suite directory, such as `EXPT_HORIZ_ATM` for `app/um/rose-app.conf` in ACCESS-AM3. A path
+            is kept in one spelling, so `./app/um/rose-app.conf` is kept as `app/um/rose-app.conf`. Generation checks
+            the changes to that file against that optional configuration too. Empty (the default) for a suite that
+            names none, or where it is not known.
 
     Raises:
-        ValueError: If the name is empty, if the configuration runs no component, or if it uses one variable for
-            two settings.
+        ValueError: If the name is empty, if the configuration runs no component, if it uses one variable for
+            two settings, or if `app_opt_conf_variables` is not a mapping, names a file that is not the
+            `rose-app.conf` of an app inside the suite, names one file twice, or gives a file no variable's name.
     """
 
     name: str
@@ -673,14 +720,20 @@ class RoseSuiteConfiguration(Application):
             raise ValueError(
                 f"{self.model_name} configuration {self.name!r} runs no component. There is nothing to profile."
             )
+        object.__setattr__(
+            self,
+            "app_opt_conf_variables",
+            _app_variables(self.app_opt_conf_variables, f"{self.model_name} configuration {self.name!r}"),
+        )
         # A variable states one setting: two settings written into it would overwrite each other, and the layout
-        # read back would not be the one written.
+        # read back would not be the one written. Two apps may apply the optional configuration of one variable.
         names = [name for component in self.components for name in component.suite_variables]
         names += [
             name
             for name in (self.walltime_variable, self.run_length_variable, self.calendar_variable)
             if name is not None
         ]
+        names += sorted(set(self.app_opt_conf_variables.values()))
         shared = sorted({name for name in names if names.count(name) > 1})
         if shared:
             raise ValueError(

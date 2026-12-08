@@ -602,6 +602,91 @@ class TestRoseSuiteConfiguration:
                 **{setting: "NPROC"},
             )
 
+    @pytest.mark.parametrize("variable", ["NPROC", "MAIN_CLOCK"], ids=["a variable of the layout", "the walltime"])
+    def test_a_variable_selecting_an_optional_configuration_is_a_setting_too(self, variable):
+        """Generation would write a core count or a walltime into it, and read it back as the key of the optional
+        configuration."""
+        with pytest.raises(ValueError, match=rf"uses the variables \['{variable}'\] for more than one setting"):
+            RoseSuiteConfiguration(
+                name="mock",
+                model_name="Mock",
+                components=(RoseProcessGrid(name="UM", token="atm", variables=("NPROC",)),),
+                walltime_variable="MAIN_CLOCK",
+                app_opt_conf_variables={"app/um/rose-app.conf": variable},
+            )
+
+    def test_two_apps_may_apply_the_optional_configuration_of_one_variable(self):
+        """Each reads the key from it, and applies the optional configuration of its own file."""
+        variables = {"app/um/rose-app.conf": "RES", "app/recon/rose-app.conf": "RES"}
+
+        configuration = RoseSuiteConfiguration(
+            name="mock", model_name="Mock", components=(UM,), app_opt_conf_variables=variables
+        )
+
+        assert configuration.app_opt_conf_variables == variables
+
+    def test_the_file_of_an_app_is_kept_in_one_spelling(self):
+        """As the manager keys the files that changes name, which a key in another spelling would never match."""
+        configuration = RoseSuiteConfiguration(
+            name="mock", model_name="Mock", components=(UM,), app_opt_conf_variables={"./app/um/rose-app.conf": "RES"}
+        )
+
+        assert configuration.app_opt_conf_variables == {"app/um/rose-app.conf": "RES"}
+
+    @pytest.mark.parametrize(
+        "file",
+        ["rose-suite.conf", "app/um/opt/rose-app-n512e.conf", "/suite/app/um/rose-app.conf", "../app/rose-app.conf"],
+        ids=["the suite's", "an optional configuration", "absolute", "outside the suite"],
+    )
+    def test_a_file_that_is_not_the_rose_app_conf_of_an_app_is_refused(self, file):
+        """Rose applies the optional configuration of a key to the `rose-app.conf` of an app only, and a change can
+        name no file outside the suite."""
+        with pytest.raises(
+            ValueError,
+            match=rf"^The app_opt_conf_variables of Mock configuration 'mock' name the file {re.escape(repr(file))}, "
+            r"which is not the rose-app.conf of an app of the suite\.",
+        ):
+            RoseSuiteConfiguration(
+                name="mock", model_name="Mock", components=(UM,), app_opt_conf_variables={file: "RES"}
+            )
+
+    @pytest.mark.parametrize("variable", ["", ("RES",)], ids=["empty", "not a string"])
+    def test_a_file_given_no_variable_s_name_is_refused(self, variable):
+        """A variable that is not a string would never be found among those of the suite, and nothing be checked."""
+        with pytest.raises(
+            ValueError,
+            match=rf"^The app_opt_conf_variables of Mock configuration 'mock' give app/um/rose-app.conf the variable "
+            rf"{re.escape(repr(variable))}\.",
+        ):
+            RoseSuiteConfiguration(
+                name="mock",
+                model_name="Mock",
+                components=(UM,),
+                app_opt_conf_variables={"app/um/rose-app.conf": variable},
+            )
+
+    def test_a_file_named_in_two_ways_is_refused(self):
+        """Which of the two variables selects its optional configuration cannot be told."""
+        with pytest.raises(ValueError, match=r"name the file app/um/rose-app.conf in two ways"):
+            RoseSuiteConfiguration(
+                name="mock",
+                model_name="Mock",
+                components=(UM,),
+                app_opt_conf_variables={"app/um/rose-app.conf": "RES", "./app/um/rose-app.conf": "RES"},
+            )
+
+    def test_variables_not_in_a_mapping_are_refused(self):
+        """Rather than generation failing on them."""
+        with pytest.raises(
+            ValueError, match=r"The app_opt_conf_variables of Mock configuration 'mock' are not a mapping"
+        ):
+            RoseSuiteConfiguration(
+                name="mock",
+                model_name="Mock",
+                components=(UM,),
+                app_opt_conf_variables=[("app/um/rose-app.conf", "RES")],
+            )
+
     def test_a_rose_suite_declares_no_logs_in_an_output_directory(self, tmp_path):
         """Its logs are one per task per cycle, so they are found by walking the run directory, not named here."""
 
@@ -928,6 +1013,24 @@ class TestAppOptConfKeys:
         (tmp_path / "opt/rose-suite-hires.conf").write_text("[jinja2:suite.rc]\nRES='n512e'\n")
 
         assert self.NAMING.app_opt_conf_keys(self.APP, conf, text="opts=hires\n" + conf.read_text()) == ["(n512e)"]
+
+    def test_the_text_given_is_read_under_the_optional_configurations_of_the_suite(self, tmp_path):
+        """As where the changes set the variable of a suite whose `opts=` names an optional configuration."""
+        conf = write_suite_conf(tmp_path, {"RES": "'n96e'"})
+        conf.write_text("opts=site\n" + conf.read_text())
+        (tmp_path / "opt").mkdir()
+        (tmp_path / "opt/rose-suite-site.conf").write_text("[jinja2:suite.rc]\nOTHER=1\n")
+
+        text = conf.read_text().replace("'n96e'", "'n512e'")
+
+        assert self.NAMING.app_opt_conf_keys(self.APP, conf, text=text) == ["(n512e)"]
+
+    def test_an_import_the_text_given_states_is_refused(self, tmp_path):
+        """As where the changes add an `import=` to `rose-suite.conf`."""
+        conf = write_suite_conf(tmp_path, {"RES": "'n96e'"})
+
+        with pytest.raises(ValueError, match=r"states import as base\."):
+            self.NAMING.app_opt_conf_keys(self.APP, conf, text="import=base\n" + conf.read_text())
 
     def test_an_expression_is_refused(self, tmp_path):
         """Which optional configuration it names cannot be told."""
