@@ -237,9 +237,9 @@ guide with the change.
   `attrs` under `MODEL_YEARS` and a failure as `attrs_error`, and records nothing: they are not in the record.
 - **Parsing reads what tells the experiments apart, once.** While an experiment's directory is open,
   `parse_profiling_data` reads its CPUs and, where it was given none, its layout, and keeps both on the experiment. One
-  that cannot be read, whatever the reader raises (a YAML parser raises errors of its own), is kept as
-  `ncpus_error` or `layout_error`, as archiving keeps going past it, and raised with the experiment's name by the reader
-  that needs it, so one unreadable count stops no other analysis.
+  that cannot be read, whatever the reader raises (a YAML, a namelist or a NUOPC parser raises errors of its own), is
+  kept as `ncpus_error` or `layout_error`, as archiving keeps going past it, and raised with the experiment's name by
+  the reader that needs it, so one unreadable count stops no other analysis.
 - **`select_best_run` keeps a run that took place; `aggregate_runs` does not.** The first picks one run by one metric
   and keeps it in every log, leaving out a log only one run wrote, which may be of another run, and refusing to rank
   the runs of the other logs by such a log, or to keep a run that did not write every log that ran several times; the

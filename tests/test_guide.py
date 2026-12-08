@@ -19,6 +19,7 @@ import access.profiling
 from access.profiling.__main__ import main
 from access.profiling.cylc_manager import CylcRoseManager
 from access.profiling.experiment import StudyPlan
+from access.profiling.model_years import model_years_per_day
 from access.profiling.models.om3 import OM3Configuration
 from access.profiling.nci import service_units_per_model_year
 from access.profiling.payu_manager import PayuManager
@@ -186,6 +187,7 @@ class TestTheNotebookOfTheGuide:
         assert len(namespace["ax"].lines) > 0
         costed = namespace["costed"]
         assert all(service_units_per_model_year in data["cost"] for data in costed.data.values()), "a year per run"
+        assert all(model_years_per_day in data["throughput"] for data in costed.data.values()), "the years per day"
 
     def test_the_cells_name_no_experiment(self):
         """As the guide asks: an experiment is picked out by a coordinate, never by its name."""

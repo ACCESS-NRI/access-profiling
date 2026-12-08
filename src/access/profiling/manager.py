@@ -652,8 +652,9 @@ class ProfilingManager(ABC, Generic[AppT]):
             return True
         try:
             read_archived_record(self.archive_dir / f"{name}.tar.gz")
-        except (tarfile.TarError, EOFError, OSError):
-            # As where there is none: a manager skips an archive it cannot read when it is built.
+        except (tarfile.TarError, EOFError, OSError, ValueError):
+            # As where there is none: a manager skips an archive it cannot read when it is built, and refuses the
+            # study for one whose record is in another format, so it finds the experiment in neither.
             return False
         return True
 
@@ -1630,7 +1631,7 @@ class ProfilingManager(ABC, Generic[AppT]):
                     logger.warning(
                         f"Could not update the working directory '{self.work_dir}' ({error}), so the history does not "
                         f"say that experiment '{name}' was forgotten. A manager built later does not find it, since it "
-                        "has neither a record nor an archive."
+                        "has neither a record nor an archive that can be read."
                     )
             del self.experiments[name]
         else:
@@ -1865,9 +1866,10 @@ class ProfilingManager(ABC, Generic[AppT]):
         if experiment.ncpus is None:
             try:
                 experiment.ncpus = self.parse_ncpus(exp_path, run_path)
-            # Whatever the reader raises: a YAML parser raises errors of its own, and one experiment whose
-            # count cannot be read stops no other analysis, the reason being raised by the reader that needs it. The
-            # reason names the type of the error, which its message alone, such as a KeyError's quoted key, may not.
+            # Whatever the reader raises: a YAML parser raises errors of its own, as the namelist and NUOPC parsers
+            # that read a layout do, and one experiment whose count cannot be read stops no other analysis, the reason
+            # being raised by the reader that needs it. The reason names the type of the error, which its message
+            # alone, such as a KeyError's quoted key, may not.
             except Exception as error:
                 return f"{type(error).__name__}: {error}"
         return None

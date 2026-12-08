@@ -789,23 +789,25 @@ class TestOM3ParseLayout:
         with pytest.raises(ValueError, match=rf"{match}, so 24 core\(s\) belong to nothing"):
             om3.parse_layout(path)
 
-    def test_a_range_that_overlaps_the_one_before_it(self, om3, tmp_path):
-        """The ocean starts at core 12, inside the shared range, which ends at 24, so 12 cores would run both."""
+    @pytest.mark.parametrize(("ocn_ntasks", "last"), [(192, 23), (4, 15)], ids=["past-it", "inside-it"])
+    def test_a_range_that_overlaps_the_one_before_it(self, om3, tmp_path, ocn_ntasks, last):
+        """The ocean starts at core 12, inside the shared range, which ends at 24. The cores they would share end
+        where the first of the two ranges ends."""
         shared = ("cpl", "atm", "ice", "rof")
         path = _write_runconfig(
             tmp_path,
             {
                 **{f"{realm}_ntasks": 24 for realm in shared},
                 **{f"{realm}_rootpe": 0 for realm in shared},
-                "ocn_ntasks": 192,
+                "ocn_ntasks": ocn_ntasks,
                 "ocn_rootpe": 12,
             },
         )
 
         with pytest.raises(
             ValueError,
-            match=r"'ocn' starts at core 12, but the components before it end at 24, so it would share cores 12 to 23 "
-            r"with them\.$",
+            match=rf"'ocn' starts at core 12, but the components before it end at 24, so it would share cores 12 to "
+            rf"{last} with them\.$",
         ):
             om3.parse_layout(path)
 
