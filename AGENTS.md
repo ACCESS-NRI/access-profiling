@@ -659,7 +659,8 @@ the reply. It needs the repository secret `ANTHROPIC_API_KEY`. A review on a pul
 one, a reply to a review thread included, is not answered, since GitHub runs it on the pull request's merge ref,
 without secrets and with a read-only token. A mention in a new comment at the foot of the pull request's conversation
 is answered, since GitHub runs it on the default branch, with the secrets. `CLAUDE.md` imports this file, which is
-how Claude Code reads it.
+how Claude Code reads it. `.claude/skills/steward/SKILL.md` holds what a session watching a pull request needs beyond
+this file.
 
 ## Documentation pages
 
