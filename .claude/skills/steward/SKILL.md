@@ -20,7 +20,7 @@ The first five are jobs of `ci.yml`:
 | `Conda Build` | `conda/meta.yaml`, or the channels (below) | none: read the log |
 | `build (3.11\|3.12\|3.13)` | a test, or a difference between versions | `python -m pytest`, on that Python |
 | `Documentation` | an unreadable docstring, a broken reference, a page not in `nav` | the strict build of AGENTS.md |
-| `check-links / check-links` | a broken link, or the known failure below | none |
+| `check-links / check-links` | a broken link, or a false positive (below) | none |
 | `check-semi-linear` | a merge commit (`semi_linear_history.yml`) | `git rev-list --merges origin/main..` |
 | `codecov/patch`, `codecov/project` | a line the tests do not run | the coverage command of AGENTS.md |
 | `check-links / check-build-status` | the Read the Docs build, or a commit not among its 10 latest builds | its log |
@@ -31,35 +31,17 @@ too; read its log when they fail.
 `ci.yml` and `semi_linear_history.yml` run for pull requests into `main`, and for a pull request in a GitHub stack,
 whatever its base: `gh api repos/{owner}/{repo}/pulls/{n}` gives such a pull request a `stack` field whose base is
 `main`. A pull request based on another's branch with no `stack` field shows `check-links` alone until it is
-retargeted. `pr_preview_message.yml` fails at startup on every run since 2 December, so the preview link is in the
-comment of `read-the-docs-community[bot]`, not in the description. `cd.yml` runs only on `v*` tags.
+retargeted. `cd.yml` runs only on `v*` tags.
 
 `claude.yml` answers a mention of Claude by someone with write access, which includes the login this session posts
 under. It makes a paid Messages API request and posts the answer as `github-actions[bot]`, in the review thread where
 the mention is a reply inside one. Never write the mention in a comment or a reply, quoted or in backticks: the
 workflow matches the text alone. Its skipped `reply` jobs are normal.
 
-### `check-links`: a failure outside this repository
+### `check-links`
 
-While it fails this way, `check-links` fails on every pull request. `check_links.yml` calls
-`access-nri/documentation-infra/.github/workflows/check_links_workflow.yml@v0.3` with no `lychee_config`, so that
-workflow downloads the default lychee config from documentation-infra's `main`. That config sets
-`include_fragments = "full"`, which the lychee pinned by v0.3 (v0.23.0) reads only as a boolean. lychee stops before it
-checks any link, with:
-
-```
-TOML parse error at line 74, column 21
-   |
-74 | include_fragments = "full"
-   |                     ^^^^^^
-invalid type: string "full", expected a boolean
-```
-
-Confirm that this is the error in the job's log. If it is, post one comment saying so on a pull request that has none
-yet. Never re-run the job or change `check_links.yml` for it: the fault is in documentation-infra, whose default config
-the repository chose to follow again in 2d44688. Once the job passes on some pull request, this section no longer
-applies. Any other `check-links` error is a broken link or a false positive, as every error was before 42d89ab: open the
-link before changing it, and report a false positive in a comment.
+An error is a broken link or a false positive, as every error was before 42d89ab: open the link before changing it,
+and report a false positive in a comment.
 
 ### `Conda Build`
 
@@ -117,9 +99,10 @@ documentation follows the code" in AGENTS.md). A fix to a finding comes with a t
 
 ## Bots
 
-Codecov and Read the Docs (`read-the-docs-community[bot]`) edit their own comments in place at every push. Those
-edits need no action, unless Codecov reports coverage under 100%. A `github-actions[bot]` reply whose footer reads
-"Answered by `<model>` for" a maintainer's login is `claude.yml` answering that maintainer: weigh it as theirs.
+Codecov and Read the Docs (`read-the-docs-community[bot]`, whose comment holds the docs preview link) edit their own
+comments in place at every push. Those edits need no action, unless Codecov reports coverage under 100%. A
+`github-actions[bot]` reply whose footer reads "Answered by `<model>` for" a maintainer's login is `claude.yml`
+answering that maintainer: weigh it as theirs.
 
 ## Commits
 
