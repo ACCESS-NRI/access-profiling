@@ -116,7 +116,7 @@ class OM3Configuration(PayuConfiguration):
     pinned MOM6 layout or a data sea ice - is a subclass returning the components it wants from `shared` and
     `concurrent`. The search starts every component sharing the range at its first core, since the components
     become leaves with no offset. A layout built by hand may start one at an offset, which `config_changes` writes,
-    but `layout_key` leaves the offsets out, so it gives such a layout the key of the one without them.
+    and `layout_key` adds to that component's part of the key.
 
     Args:
         name (str): Identifies the configuration in the names of the experiments generated for it.
@@ -318,7 +318,9 @@ class OM3Configuration(PayuConfiguration):
 
         The key records the configuration and then what each component received: its process grid where it
         decomposes one, and its cores otherwise. A grid says both, since its product is the component's rank
-        count and so its core count too, every component running one thread per rank. The key is therefore
+        count and so its core count too, every component running one thread per rank. A component sharing the
+        range of cores at an offset from its first core, as only a layout built by hand does, has the offset added
+        after an `@`, so the key of every layout the search finds is the same as without it. The key is therefore
         distinct for every distinct layout - including two that divide the cores the same way and decompose
         them differently - and the same layout always produces the same key. This is what lets a manager tell
         whether it already has an experiment for a layout before building one.
@@ -333,13 +335,17 @@ class OM3Configuration(PayuConfiguration):
             ValueError: If the layout is not a layout of this configuration.
         """
         realms = self._realm_layouts(layout)
+        shared = {component.name for component in self.shared}
         components = []
         for realm in sorted(realms):
             decomposition = realms[realm].decomposition
             if decomposition is None:
-                components.append(f"{realm}_{realms[realm].n_cores}")
+                component = f"{realm}_{realms[realm].n_cores}"
             else:
-                components.append(f"{realm}_" + "x".join(str(ranks) for ranks in decomposition.grid))
+                component = f"{realm}_" + "x".join(str(ranks) for ranks in decomposition.grid)
+            # config_changes writes the offsets of the shared components alone: the others follow from the sizes before.
+            offset = realms[realm].core_offset
+            components.append(f"{component}@{offset}" if realm in shared and offset else component)
         return f"{self.experiment_prefix}_{self.name}_{'_'.join(components)}"
 
     def config_changes(self, layout: ComponentLayout) -> dict:

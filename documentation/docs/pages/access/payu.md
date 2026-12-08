@@ -244,9 +244,16 @@ resolution instead.
 
 [`run_experiments`][access.profiling.payu_manager.PayuManager.run_experiments] submits every NEW experiment with
 experiment-runner. The branch of each experiment is cloned into its own directory,
-`<work_dir>/<experiment>/config`. Payu runs the experiment from there, and `payu run` submits the PBS job. Payu
-keeps the outputs of each run in the archive of the experiment, under `archive/outputNNN`, and the records of its
-jobs under `archive/payu_jobs`.
+`<work_dir>/<experiment>/<directory>`, where `<directory>` is the name of the clone of the control, `config` by
+default. Payu runs the experiment from there, and `payu run` submits the PBS job. Payu keeps the outputs of each run
+in the archive of the experiment, under `archive/outputNNN`, and the records of its jobs under `archive/payu_jobs`.
+
+A manager created without a control reads `<directory>` from the records of the experiments it submits, since a study
+can clone its control under any name. experiment-runner takes one name for the whole call, so the manager takes it
+from the first experiment the study generated among them, or from the first experiment where it generated none. This
+is because an added experiment can be anywhere. Where another experiment is not at
+`<work_dir>/<experiment>/<directory>`, the call is refused with a `ValueError`, and nothing is submitted. Create the
+manager with the control the experiments were generated from instead.
 
 By default, the experiments start from the initial conditions of the control. It is also possible to start them
 from the restart files of another experiment. To do this, run them with `startfrom_restart` set to
@@ -363,7 +370,7 @@ experiment that has no job file.
 ## Running failed experiments again
 
 To find out why a run failed, look at its outputs. They are in the directory of the experiment,
-`<work_dir>/<experiment>/config`, and in its PBS output files. When you create a failed experiment again, its
+`<work_dir>/<experiment>/<directory>`, and in its PBS output files. When you create a failed experiment again, its
 changes are applied to its branch once more. If the failed experiment had already archived some output, it is
 cleaned with `payu sweep --hard` before it is submitted again. This removes everything that its earlier runs
 archived, so the experiment starts again from the beginning. It then has as many runs as `nruns` asks for, which is 1
@@ -430,4 +437,5 @@ These are the messages of Payu and of experiment-runner you may see, and what th
 | `The changes made to the control name the file './input.nml'. ...` | The control options, or the control changes of the application, name a file by a path that is absolute or not normalised. Write the key as the path of the file relative to the control, such as `input.nml`. |
 | `The changes of a scaling study set the walltime in config.yaml, ...` | The `changes` of `plan_scaling_experiments` set the walltime, which its `walltime` argument gives. Remove it from the changes. |
 | `The size of a node of the queue '<queue>' is not known, and config.yaml states no platform.nodesize. ...` | Payu's job files do not record the number of CPUs of the experiment, so the manager works it out from its `config.yaml`, as Payu does under PBS. It knows the size of the nodes of the queues that Payu knows on Gadi, and the queue named is not one of them. Add `platform.nodesize` to that `config.yaml`. |
+| `Experiments [...] are not where experiment-runner would run the experiments of this call from, ...` | `run_experiments`, on a manager created without a control, was to submit experiments that are not all in `<work_dir>/<experiment>/<directory>`, for the directory of the first generated one, or of the first one where none was generated. Nothing was submitted. Create the manager with the control the experiments were generated from. See [Running the experiments](#running-the-experiments). |
 | `Experiments [...] are not where experiment-runner deletes the experiments of this call from, ...` | `delete_experiments` was given an experiment that is not in `<work_dir>/<experiment>/<directory>`, or whose `<work_dir>/<experiment>` holds something else, which experiment-runner would delete with it. The first is the case for one added from another directory, or one created from a control cloned under another name. Nothing was deleted. See [Deleting experiments](#deleting-experiments). |

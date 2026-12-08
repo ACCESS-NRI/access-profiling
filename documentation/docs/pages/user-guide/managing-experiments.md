@@ -237,6 +237,7 @@ Archiving also leaves out, with an INFO message, what it could not keep or extra
 - a symlink whose target does not exist
 - a symlink that points to a directory holding it, or holding a symlink followed on the way to it, since it would be
   followed for ever. Only the parts of that directory that the archive reaches another way are archived.
+- a symlink in a loop of symlinks, such as `a` linking to `b` and `b` to `a`, or a symlink that leads into one
 - anything that is not a file, a directory or a symlink, such as a named pipe
 
 The archive still holds the directory of the experiment when every file in it is left out. Each manager has its own

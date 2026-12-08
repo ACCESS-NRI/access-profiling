@@ -90,16 +90,6 @@ def manager(tmp_path):
     )
 
 
-def test_the_control_decides_the_clone_directory():
-    """Both the generator and the runner are told the control's own directory name."""
-    manager = PayuManager(Path("/fake/test_path"), Path("/fake/archive_path"), MockPayuConfiguration())
-
-    assert manager._repository_directory == "config", "the Payu default, with no control to say otherwise"
-
-    manager.control = GitControlSource("https://example.com/repo", "commit", directory="ctrl-clone")
-    assert manager._repository_directory == "ctrl-clone"
-
-
 def test_a_configuration_stating_no_run_length_gives_an_experiment_no_model_years():
     """The default of PayuConfiguration.parse_model_years, which a configuration written before it keeps."""
     manager = PayuManager(Path("/fake/test_path"), Path("/fake/archive_path"), MockPayuConfiguration())
@@ -416,10 +406,19 @@ class TestKilledJobs:
 
     @pytest.mark.parametrize(
         "job_info",
-        [{"stage": "model-run", "scheduler_job_id": JOB, "scheduler_type": "slurm"}, {"stage": "model-run"}],
+        [
+            {"stage": "model-run", "scheduler_job_id": JOB, "scheduler_type": "slurm"},
+            {"stage": "model-run"},
+            *(
+                {"stage": "model-run", "scheduler_job_id": job_id, "scheduler_type": "pbs"}
+                for job_id in [149764665, [JOB], {"id": JOB}]
+            ),
+        ],
     )
     @mock.patch("access.profiling.payu_manager.subprocess.run")
     def test_only_a_pbs_job_is_asked_about(self, mock_run, manager, tmp_path, job_info):
+        """A job file of another scheduler, or naming no job, or naming it with anything but a string, names no PBS
+        job, and parse_status never raises."""
         write_job_file(tmp_path, 0, job_info)
 
         assert manager.parse_status(tmp_path) == ProfilingExperimentStatus.RUNNING
@@ -621,6 +620,16 @@ class TestAddedVersions:
 
         assert self.engine_of_added(manager) == {
             "runs": [{"run": 0, "repository": None, "commit": None, "modules": None, "payu_version": None}]
+        }
+
+    @pytest.mark.parametrize("held", [None, [], "metadata"])
+    def test_what_is_held_in_something_other_than_a_json_object_is_null(self, manager, held):
+        """The rest of the job file is still read, rather than adding the experiment raising AttributeError."""
+        job_info = {**self.job_info("1f0c3a9"), "experiment_metadata": held, "payu_config": held}
+        write_job_file(manager.work_dir / "release", 0, job_info)
+
+        assert self.engine_of_added(manager) == {
+            "runs": [{"run": 0, "repository": None, "commit": "1f0c3a9", "modules": None, "payu_version": "1.1.6"}]
         }
 
     def test_a_job_file_that_cannot_be_read_is_left_out(self, manager, caplog):
@@ -1351,6 +1360,97 @@ def test_run_experiments(mock_experiment_runner, manager):
     ):
         mock_experiment_runner.reset_mock()
         manager.run_experiments()
+        mock_experiment_runner.assert_not_called()
+
+
+class TestTheCloneDirectory:
+    """Each experiment is cloned into `<work_dir>/<name>/<directory>`, and the runner takes one directory per call."""
+
+    CLONE = GitControlSource("https://example.com/repo", "commit", directory="ctrl-clone")
+
+    @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
+    def test_generation_clones_into_the_control_s_directory(self, mock_experiment_generator, manager):
+        manager.control = self.CLONE
+
+        manager.generate(manager.plan_experiments([ConfigurationChoice()]))
+
+        assert mock_experiment_generator.call_args[0][0]["repository_directory"] == "ctrl-clone"
+        assert manager.experiments["exp-0001"].path == manager.work_dir / "exp-0001" / "ctrl-clone"
+
+    @mock.patch("access.profiling.payu_manager.ExperimentRunner")
+    def test_running_with_a_control_names_the_control_s_directory(self, mock_experiment_runner, manager):
+        manager.control = self.CLONE
+        with mock.patch.dict(manager.experiments, {"exp-0001": _experiment(Path("x"), ProfilingExperimentStatus.NEW)}):
+            manager.run_experiments()
+
+        assert mock_experiment_runner.call_args[0][0]["repository_directory"] == "ctrl-clone"
+
+    @mock.patch("access.profiling.payu_manager.ExperimentRunner")
+    def test_running_without_a_control_reads_the_directory_from_the_records(self, mock_experiment_runner, tmp_path):
+        """A study can clone its control under any name, so a manager without one does not assume `config`."""
+        manager = PayuManager(tmp_path / "work", tmp_path / "archive", MockPayuConfiguration())
+        experiments = {
+            name: _experiment(manager.work_dir / name / "ctrl-clone", ProfilingExperimentStatus.NEW)
+            for name in ("exp-0001", "exp-0002")
+        }
+        with mock.patch.dict(manager.experiments, experiments):
+            manager.run_experiments()
+
+        assert mock_experiment_runner.call_args[0][0]["repository_directory"] == "ctrl-clone"
+        assert mock_experiment_runner.call_args[0][0]["running_branches"] == ["exp-0001", "exp-0002"]
+
+    @mock.patch("access.profiling.payu_manager.subprocess.run")
+    @mock.patch("access.profiling.payu_manager.ExperimentRunner")
+    def test_running_without_a_control_refuses_experiments_in_other_directories(
+        self, mock_experiment_runner, mock_run, tmp_path
+    ):
+        """The runner would run one of them from where it is not, so nothing is swept or submitted."""
+        manager = PayuManager(tmp_path / "work", tmp_path / "archive", MockPayuConfiguration())
+        failed = manager.work_dir / "exp-0001" / "ctrl-clone"
+        (failed / "archive" / "output000").mkdir(parents=True)
+        experiments = {
+            "exp-0001": _experiment(failed, ProfilingExperimentStatus.FAILED),
+            "exp-0002": _experiment(manager.work_dir / "exp-0002" / "config", ProfilingExperimentStatus.NEW),
+            "exp-0003": _experiment(tmp_path / "elsewhere" / "ctrl-clone", ProfilingExperimentStatus.NEW),
+        }
+        with mock.patch.dict(manager.experiments, experiments):
+            with pytest.raises(
+                ValueError,
+                match=r"Experiments \['exp-0002', 'exp-0003'\] are not where experiment-runner would run the "
+                r"experiments of this call from, '.*/work/<name>/ctrl-clone', so nothing was submitted",
+            ):
+                manager.run_experiments(retry_failed=True)
+
+            assert [exp.status for exp in manager.experiments.values()] == [
+                ProfilingExperimentStatus.FAILED,
+                ProfilingExperimentStatus.NEW,
+                ProfilingExperimentStatus.NEW,
+            ]
+        mock_run.assert_not_called()
+        mock_experiment_runner.assert_not_called()
+
+    @mock.patch("access.profiling.payu_manager.subprocess.run")
+    @mock.patch("access.profiling.payu_manager.ExperimentRunner")
+    def test_running_without_a_control_reads_the_directory_from_a_generated_experiment(
+        self, mock_experiment_runner, mock_run, tmp_path
+    ):
+        """An added experiment can be anywhere, so it is the one named, even where it comes first."""
+        manager = PayuManager(tmp_path / "work", tmp_path / "archive", MockPayuConfiguration())
+        experiments = {
+            "a-added": _experiment(manager.work_dir / "a-added" / "config", ProfilingExperimentStatus.FAILED),
+            "exp-0001": _experiment(manager.work_dir / "exp-0001" / "ctrl-clone", ProfilingExperimentStatus.NEW),
+        }
+        experiments["exp-0001"].changes = {}
+        with (
+            mock.patch.dict(manager.experiments, experiments),
+            pytest.raises(
+                ValueError,
+                match=r"Experiments \['a-added'\] are not where experiment-runner would run the experiments of this "
+                r"call from, '.*/work/<name>/ctrl-clone'",
+            ),
+        ):
+            manager.run_experiments(retry_failed=True)
+        mock_run.assert_not_called()
         mock_experiment_runner.assert_not_called()
 
 

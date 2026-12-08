@@ -734,6 +734,31 @@ class TestSymlinksInsideTheExperiment:
             assert (path / "archive/timings.txt").read_text() == "timings"
             assert sorted(p.name for p in path.rglob("*") if p.is_file() and not p.is_symlink()) == ["timings.txt"]
 
+    @pytest.mark.parametrize("follow_symlinks", [True, False])
+    def test_a_loop_of_links_is_left_out(self, tmp_path, follow_symlinks, caplog):
+        """And so is a link into the loop, and the rest of the experiment is archived.
+
+        Before Python 3.13, `Path.resolve()` raised on such a loop, which stopped the experiment being archived. Kept,
+        the loop would stop the archive being extracted: the data filter raises on a link into a loop already
+        extracted, which happens or not with the order of the archive.
+        """
+        exp = tmp_path / "exp1"
+        exp.mkdir()
+        (exp / "timings.txt").write_text("timings")
+        (exp / "a").symlink_to("b")
+        (exp / "b").symlink_to("a")
+        (exp / "c").symlink_to("a")
+        experiment = self.done(exp)
+
+        with caplog.at_level(logging.INFO, logger="access.profiling.experiment"):
+            experiment.archive(tmp_path / "archived", follow_symlinks=follow_symlinks)
+
+        for name in "abc":
+            assert f"Leaving {exp / name} out of the archive: it is, or leads into, a loop of symlinks" in caplog.text
+        with experiment.directory() as (path, _):
+            assert sorted(child.name for child in path.iterdir()) == ["timings.txt"]
+            assert (path / "timings.txt").read_text() == "timings"
+
     def test_a_link_met_outside_that_points_back_inside(self, tmp_path):
         """Payu keeps an experiment's outputs outside it, in its laboratory, behind a symlink that is followed. A
         link there to a file of the experiment is kept relative to where it lands in the archive."""

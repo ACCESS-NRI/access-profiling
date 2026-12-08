@@ -258,9 +258,9 @@ ice. The subclass returns the components that it wants from `shared` and `concur
 [`CICEComponent`][access.profiling.models.components.CICEComponent] and the
 [`PlainComponent`][access.profiling.payu_configuration.PlainComponent] of the package. The search starts each
 component that shares the range of cores at the first core of the range. A layout built by hand can start one at an
-offset, which is written into `nuopc.runconfig`. The key of the layout leaves the offset out, so the study cannot
-tell such a layout from the one without it. The base class still writes the `PELAYOUT_attributes` and reads them
-back.
+offset, which is written into `nuopc.runconfig`. The key of the layout adds the offset to that component's part, such
+as `ice_24@24`, so the study tells such a layout from the one without it. The base class still writes the
+`PELAYOUT_attributes` and reads them back.
 
 ## ACCESS-AM3, ACCESS-rAM3 and ACCESS-CM3
 

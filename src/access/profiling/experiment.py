@@ -24,6 +24,7 @@ archive years later, by a later version of this package, so the file itself has 
 """
 
 import copy
+import errno
 import io
 import json
 import logging
@@ -461,6 +462,26 @@ class ProfilingExperimentStatus(Enum):
     ARCHIVED = 5
 
 
+def _leads_into_a_loop(link: Path) -> bool:
+    """Returns whether resolving a symlink never ends, as for a link in a loop of symlinks or a link into one.
+
+    Such a link is left out of the archive. The data filter resolves the target of each link it extracts, and raises
+    where that target is a link of a loop already extracted, whatever the order of the archive. Leaving it out also
+    keeps `Path.resolve()` from meeting a loop, on which it raises `RuntimeError` before Python 3.13.
+
+    Args:
+        link (Path): The symlink.
+
+    Returns:
+        bool: True if the link is, or leads into, a loop of symlinks.
+    """
+    try:
+        link.stat()
+    except OSError as error:
+        return error.errno == errno.ELOOP
+    return False
+
+
 def _target_inside(link: Path, root: Path) -> Path | None:
     """Returns where a symlink points relative to the directory being archived, if it points inside it.
 
@@ -518,6 +539,8 @@ def experiment_directory_walker(
       A target that does not exist, or that is not a regular file, is left out
     - if follow_symlinks is False and the target is outside the experiment directory, then the symlink is left out:
       kept as a link, it could not be extracted, since the data filter refuses links that point outside the archive
+    - a symlink in a loop of symlinks, or leading into one, is left out, since the archive could not be extracted
+      with it (`_leads_into_a_loop`)
 
     A directory is walked through rather than returned, and anything else, such as a named pipe, is left out, since
     the data filter refuses to extract it.
@@ -535,7 +558,12 @@ def experiment_directory_walker(
         Tuple[Path, Path]: A tuple containing the file path and its archive name.
     """
     if path.is_symlink():
-        if _target_inside(path, root) is not None:
+        if _leads_into_a_loop(path):
+            logger.info(
+                f"Leaving {path} out of the archive: it is, or leads into, a loop of symlinks, which the archive could "
+                "not extract."
+            )
+        elif _target_inside(path, root) is not None:
             # Add symlink itself without following: what a symlink inside the experiment points to is archived
             # where it is
             yield path, arcname
