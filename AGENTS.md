@@ -172,7 +172,10 @@ guide with the change.
   `ProfilingLog.parse` raises it on data that contradicts its metrics (`_refuse_contradictions`): `tmin`, `tavg`
   or `tmed`, and `tmax` out of order, or a `pemin` or `pemax` outside the CPUs of the job, which
   `parse_profiling_data` reads before the logs to give it. It gives none where the logs come from jobs of several
-  sizes (`_one_job_writes_every_log`, False for `CylcRoseManager`, whose `ncpus` is the job of the layout only).
+  sizes: the tasks of a suite (`_one_job_writes_every_log`, False for `CylcRoseManager`, whose `ncpus` is the job of
+  the layout only), and runs not shown to be jobs of one size (`_runs_of_one_size`, which `PayuManager` reads from
+  the job file of each run, since its `ncpus` is the request of the latest run, and an added experiment's earlier runs
+  may have been larger).
 - **The order of `_metrics` is load-bearing** in `UMProfilingParser`, which builds its regular expression for a
   region in that order, and in `FMSProfilingParser`, which zips them with the column labels.
 - New metrics are named `<base>_<stat>_<dimension>`, as the module docstring of `metrics.py` lays out; the
@@ -319,7 +322,7 @@ guide with the change.
   Where the study cannot be written (`_cannot_write`: `PermissionError` or `EROFS`), both go on for the session only,
   with a warning that says whether a later manager finds the experiment, from its record or its archive
   (`_found_later`), so that an experiment in a colleague's study can be added and forgotten. Any other error, such as
-  a full disk, is raised.
+  a full disk, is raised, with the experiments held as they were before the call, so that it can be made again.
 - **Each of the two files states the version of its own format** (`RECORD_VERSION`, `STUDY_VERSION`), and
   `read_versioned` refuses a file that states another one, or none, naming the file. The record states its own
   because it is written once and read from an archive long after, by whatever version of the package is installed

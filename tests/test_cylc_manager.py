@@ -454,6 +454,23 @@ class TestAddRoseExperiment:
         assert manager.experiments[self.ROSE].run_path == run_path
         assert manager.experiments[self.ROSE].status == ProfilingExperimentStatus.DONE
 
+    def test_a_relative_run_directory_is_recorded_absolute(self, manager, tmp_path):
+        """Taken from the current directory, so that a manager built later in another one finds the suite DONE, rather
+        than NEW and to be run again. It is kept as named: a run directory Rose makes a link to its root-dir is deleted
+        through the link."""
+        notebooks = tmp_path / "notebooks"
+        TestParseStatus._suite_db(tmp_path / "scratch" / self.ROSE, [0])
+        (notebooks / "cylc-run").mkdir(parents=True)
+        (notebooks / "cylc-run" / self.ROSE).symlink_to(tmp_path / "scratch" / self.ROSE)
+
+        with mock.patch("os.getcwd", return_value=str(notebooks)):
+            manager.add_rose_experiment(self.ROSE, run_path=f"cylc-run/{self.ROSE}")
+
+        found = mock_manager(manager.work_dir, manager.archive_dir)
+        found.update_statuses()
+        assert found.experiments[self.ROSE].run_path == notebooks / "cylc-run" / self.ROSE
+        assert found.experiments[self.ROSE].status == ProfilingExperimentStatus.DONE
+
     def test_without_a_run_directory(self, manager):
         manager.add_rose_experiment(self.ROSE)
 

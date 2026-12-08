@@ -870,11 +870,12 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
 
         The experiment is named after the rose, and gets a record in its directory, from which a manager built
         later finds it again. The history entry of the call records the version of the suite that `rose suite-run`
-        wrote into the run directory, where the suite has run. Where that directory or the working directory cannot
-        be written, as a colleague's may not be, the experiment is added in this session only, with a warning. It is
-        then added again in each session until it is archived, since a manager built later finds an archived suite,
-        and adding a suite under the name of an experiment the study holds is refused. Any other error writing the
-        study, such as a full disk, is raised.
+        wrote into the run directory, where the suite has run. Where the working directory, or the suite's directory in
+        it, cannot be written, as a colleague's may not be, the experiment is added in this session only, with a
+        warning. It is then added again in each session until it is archived, since a manager built later finds an
+        archived suite, and adding a suite under the name of an experiment the study holds is refused. Any other error
+        writing the study, such as a full disk, is raised, and the experiment is not added, so that it can be added
+        again once the error is fixed.
 
         The experiment takes the status the suite database in its run directory records, as parse_status reads
         it: DONE once every task has succeeded, FAILED once one has not, and RUNNING while some are still going or
@@ -885,7 +886,8 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
             run_path (Path | str | None): Path to the Cylc run directory of the suite, where its results are, or will be
                 once it runs: it does not have to exist yet. Without it, nothing the suite records can be read, so
                 the suite stays NEW, a run of it is never seen to finish, and its logs cannot be parsed. A `~` is
-                expanded to the home directory.
+                expanded to the home directory, and a relative path is taken from the current directory and recorded
+                absolute, so that a manager built later in another directory finds the same run directory.
             labels (dict | None): The study's own keys and values for this experiment, as JSON values. None (the
                 default) gives it none.
 
@@ -896,7 +898,9 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
                 when it is raised.
         """
         self._refuse_added_name(rose)
-        run_path = Path(run_path).expanduser() if run_path is not None else None
+        # Absolute, as a manager built later reads the record's run directory from wherever it runs. Not resolved, so
+        # that a link the user named is kept.
+        run_path = Path(run_path).expanduser().absolute() if run_path is not None else None
         experiment_path = self.work_dir / rose
         if not experiment_path.is_dir():
             raise ValueError(f"Experiment path '{experiment_path}' does not exist or is not a directory.")

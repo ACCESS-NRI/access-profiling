@@ -132,8 +132,11 @@ class ProfilingLog:
            xr.Dataset: Parsed profiling data.
 
         Raises:
-            ValueError: If the data contradicts its metrics, naming the regions where it does, since the parser cannot
-                have read the log correctly.
+            FileNotFoundError: If the log is not there, as the parser raises it.
+            ValueError: If the parser cannot read the log, as it raises for one not in its format, or if the data
+                contradicts its metrics, naming the regions where it does, since the parser cannot have read the log
+                correctly.
+            KeyError: If a flat or a per-PE result lacks one of the metrics the parser declares.
         """
         data = self.parser.parse(self.filepath)
 

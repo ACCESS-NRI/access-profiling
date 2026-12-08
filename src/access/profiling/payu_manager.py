@@ -921,10 +921,6 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
     def _recorded_ncpus(path: Path) -> int | None:
         """Returns the number of CPUs the scheduler recorded for the most recent run, if it recorded any.
 
-        Payu writes one job file per run, holding the job information it read back from the scheduler. Under PBS
-        that is the output of `qstat -f -F json`, whose Resource_List.ncpus is the request the job was charged
-        for - the whole-node figure, not the sum over the submodels.
-
         Every way of not finding it is a missing answer rather than an error: experiments archived before Payu
         recorded job information, runs under a scheduler that reports none, and jobs whose scheduler query
         failed all fall back to reading the configuration instead. The reason is logged at DEBUG level.
@@ -935,20 +931,57 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         Returns:
             int | None: Recorded number of CPUs, or None if no job file records one.
         """
-        job_info = PayuManager._latest_run_job(path)
+        return PayuManager._job_ncpus(PayuManager._latest_run_job(path))
+
+    @staticmethod
+    def _job_ncpus(job_info: dict | None) -> int | None:
+        """Returns the number of CPUs the scheduler recorded in one Payu job file, if it recorded any.
+
+        Payu writes one job file per run, holding the job information it read back from the scheduler. Under PBS
+        that is the output of `qstat -f -F json`, whose Resource_List.ncpus is the request the job was charged
+        for - the whole-node figure, not the sum over the submodels. Where there is none, the reason is logged at
+        DEBUG level.
+
+        Args:
+            job_info (dict | None): What the job file records, or None where it could not be read.
+
+        Returns:
+            int | None: Recorded number of CPUs, or None if the job file records none.
+        """
         if job_info is None:
             return None
 
         if job_info.get("scheduler_type") != "pbs":
-            logger.debug(f"The most recent Payu job file for {path} records no PBS job information.")
+            logger.debug("A Payu job file records no PBS job information.")
             return None
 
         try:
             job_id = job_info["scheduler_job_id"]
             return int(job_info["scheduler_job_info"]["Jobs"][job_id]["Resource_List"]["ncpus"])
         except (KeyError, TypeError, ValueError) as error:
-            logger.debug(f"The most recent Payu job file has no usable Resource_List.ncpus: {error}.")
+            logger.debug(f"A Payu job file has no usable Resource_List.ncpus: {error}.")
             return None
+
+    def _runs_of_one_size(self, path: Path, run_path: Path | None) -> bool:
+        """Returns whether every run of a Payu experiment was a job of one size, as the job files record.
+
+        `parse_ncpus` reads the request of the latest run only, and an experiment added from existing runs may have
+        run earlier ones in jobs of other sizes. Each run is read from the job file of its latest attempt, as
+        `_run_job_files` finds it. The runs were of one size where every run that archived output has a job file, and
+        all of them record the same request. Otherwise a run may have been a larger job than the latest, so the logs
+        are checked without the CPUs. Checking every log against the largest request instead would also need every
+        run to record one, and would name in a refusal CPUs that need not be those of the job of the log.
+
+        Args:
+            path (Path): Path to the Payu experiment directory.
+            run_path (Path | None): Optional path to a separate runs directory. Unused for Payu experiments.
+
+        Returns:
+            bool: True where the job file of every run records the same request.
+        """
+        job_files = self._run_job_files(path)
+        requests = {self._job_ncpus(self._read_job_file(job_file)) for job_file in job_files.values()}
+        return self._output_dirs(path).keys() <= job_files.keys() and len(requests) == 1 and None not in requests
 
     @staticmethod
     def _attempt_order(job_file: Path) -> tuple[int, float]:
