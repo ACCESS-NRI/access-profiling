@@ -142,9 +142,9 @@ class TestMOM6Component:
     """MOM6, working its own decomposition out from the ranks it is given, under AUTO_MASKTABLE."""
 
     def test_it_is_named_and_abbreviated_as_it_is_given(self):
-        mom6 = MOM6Component(name="ocn", token="ocn")
+        mom6 = MOM6Component(name="ocean", token="ocn")
 
-        assert (mom6.name, mom6.token) == ("ocn", "ocn")
+        assert (mom6.name, mom6.token) == ("ocean", "ocn")
 
     def test_it_has_no_process_grid_to_choose(self):
         mom6 = MOM6Component(name="ocn", token="ocn")
@@ -156,9 +156,9 @@ class TestMOM6Component:
         """A run may be configured not to write them."""
         (tmp_path / "config.yaml").write_text("model: access-om3\n")
 
-        (spec,) = MOM6Component(name="ocn", token="ocn").logs
+        (spec,) = MOM6Component(name="ocean", token="ocn").logs
 
-        assert (spec.name, spec.component, spec.optional) == ("MOM6", "ocn", True)
+        assert (spec.name, spec.component, spec.optional) == ("MOM6", "ocean", True)
         assert isinstance(spec.parser, FMSProfilingParser)
         assert spec.parser.has_hits
         assert spec.locator(tmp_path) == tmp_path / "access-om3.out"

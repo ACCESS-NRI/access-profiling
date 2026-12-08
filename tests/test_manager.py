@@ -2001,11 +2001,18 @@ class TestPlanExperiments:
         assert (plan.name, plan.changes) == ("exp-0002", ROUNDROBIN)
 
     def test_changes_are_the_same_whatever_the_order_of_their_keys(self, tmp_path):
-        manager = choosing(tmp_path)
-        manager.generate(manager.plan_experiments([ConfigurationChoice({"a": {"x": 1, "y": 2}, "b": {"z": 3}})]))
+        """Both when planning, and when generating a plan made before the experiment was created.
 
+        Neither order is sorted, so that the changes held, those planned and those generated each need their keys
+        sorted to be found alike.
+        """
+        manager = choosing(tmp_path)
+        reordered = ConfigurationChoice({"a": {"y": 2, "x": 1}, "b": {"z": 3}})
+        earlier = manager.plan_experiments([reordered])
         manager.generate(manager.plan_experiments([ConfigurationChoice({"b": {"z": 3}, "a": {"y": 2, "x": 1}})]))
 
+        assert manager.plan_experiments([reordered]).held == ("exp-0001",)
+        assert manager.generate(earlier)["outcome"].to_dict() == {"exp-0001": "skipped: already in the study"}
         assert list(manager.experiments) == ["exp-0001"]
 
     def test_the_same_choice_twice_in_one_call_is_refused(self, tmp_path):

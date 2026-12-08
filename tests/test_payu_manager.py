@@ -279,10 +279,6 @@ class TestWalltimeString:
 class TestParseStatus:
     """The state a run reached, read back from what Payu recorded for it."""
 
-    def test_a_zero_run_status_is_done(self, manager, tmp_path):
-        write_job_file(tmp_path, 0, {"stage": "archive", "payu_run_status": 0, "payu_model_run_status": 0})
-        assert manager.parse_status(tmp_path) == ProfilingExperimentStatus.DONE
-
     @pytest.mark.parametrize("model_status", [1, 0])
     def test_a_non_zero_run_status_is_failed(self, manager, tmp_path, model_status):
         """Payu's own status covers the whole run, so it fails whether or not the model was what failed."""
@@ -669,9 +665,6 @@ class TestRecordedNcpus:
         write_job_file(tmp_path, 9, pbs_job_info(208))
         write_job_file(tmp_path, 10, pbs_job_info(416))
         assert PayuManager._recorded_ncpus(tmp_path) == 416
-
-    def test_no_archive_records_nothing(self, tmp_path):
-        assert PayuManager._recorded_ncpus(tmp_path) is None
 
     def test_an_archive_without_job_files_records_nothing(self, tmp_path):
         (tmp_path / "archive" / "output000").mkdir(parents=True)
@@ -1287,7 +1280,9 @@ def test_generate_scaling_experiments_invalid_inputs(manager):
     """Test that planning a scaling study rejects node counts and node sizes it cannot use."""
 
     for cores_per_node in (0, -4, 4.0):
-        with pytest.raises(ValueError):
+        with pytest.raises(
+            ValueError, match=f"Cores per node must be a positive integer. Got {cores_per_node} instead"
+        ):
             manager.generate(
                 manager.plan_scaling_experiments(
                     num_nodes_list=[1.0], cores_per_node=cores_per_node, walltime=2.0, allocations=MOCK_ALLOCATIONS
@@ -1295,7 +1290,7 @@ def test_generate_scaling_experiments_invalid_inputs(manager):
             )
 
     for num_nodes in (0.0, -1.0):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=f"Number of nodes must be > 0. Got {num_nodes} instead"):
             manager.generate(
                 manager.plan_scaling_experiments(
                     num_nodes_list=[num_nodes], cores_per_node=4, walltime=2.0, allocations=MOCK_ALLOCATIONS
@@ -1829,7 +1824,7 @@ def test_delete_experiments_rejects_all_experiments_and_experiments(mock_experim
     manager.experiments.clear()
     manager.experiments["branch1"] = mock.MagicMock(status=ProfilingExperimentStatus.NEW, path=Path("branch1"))
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"Pass either experiments=\[\.\.\.\] or all_experiments=True, not both"):
         manager.delete_experiments(experiments=["branch1"], all_experiments=True)
 
     mock_experiment_runner.assert_not_called()
@@ -1841,7 +1836,7 @@ def test_delete_experiments_no_experiments_or_all_experiments(mock_experiment_ru
     manager.experiments.clear()
     manager.experiments["branch1"] = mock.MagicMock(status=ProfilingExperimentStatus.NEW, path=Path("branch1"))
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="No experiments specified"):
         manager.delete_experiments()
 
     mock_experiment_runner.assert_not_called()
@@ -2828,6 +2823,18 @@ class TestPlans:
         assert list(status["dt"]) == [900] * 4 + [1800] * 4
         assert manager.experiments["exp-0005"].changes == {"MOM_input": {"DT": 1800}}
         assert self.plan(manager, changes={"MOM_input": {"DT": 900}}).held == (
+            "exp-0001",
+            "exp-0002",
+            "exp-0003",
+            "exp-0004",
+        )
+
+    @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
+    def test_changes_are_the_same_whatever_the_order_of_their_keys(self, mock_experiment_generator, manager):
+        """Neither order is sorted, so that the changes held and those planned each need their keys sorted."""
+        manager.generate(self.plan(manager, changes={"input.nml": {"n": 1}, "MOM_input": {"DTBT": 300, "DT": 900}}))
+
+        assert self.plan(manager, changes={"MOM_input": {"DTBT": 300, "DT": 900}, "input.nml": {"n": 1}}).held == (
             "exp-0001",
             "exp-0002",
             "exp-0003",

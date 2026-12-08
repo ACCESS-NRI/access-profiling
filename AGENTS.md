@@ -450,8 +450,8 @@ guide with the change.
 - **An archive holds only what can be extracted again**, since `directory()` extracts it with `filter="data"`,
   which refuses absolute links and links leading out of the archive. A symlink to inside the experiment is kept, as
   a relative link; one to outside it is followed with `follow_symlinks=True`, and otherwise left out and logged at
-  INFO. So are a link to nothing, a link whose target holds it or a link followed on the way to it, which would be
-  followed for ever, a link in or into a loop of links, which the filter cannot resolve once the loop is extracted
+  INFO. So are a link followed to nothing, a link whose target holds it or a link followed on the way to it, which would
+  be followed for ever, a link in or into a loop of links, which the filter cannot resolve once the loop is extracted
   (`_leads_into_a_loop`), and anything that is not a regular file, a directory or a link, such as a named pipe, which
   the filter refuses (`experiment_directory_walker`). The archive holds `experiment/` and `runs/` themselves, so that it
   extracts as an experiment even where every file is left out. `exclude_dirs` and `exclude_files` are matched against

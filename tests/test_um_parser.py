@@ -123,12 +123,12 @@ def um7_malformed_profiling_data_missing_profiling_section():
 
 @pytest.fixture(scope="module")
 def um7_malformed_data_extra_final_column():
-    """Fixture with UM7 raw profiling data but with an extra column at the end"""
+    """Fixture with UM7 raw profiling data with an extra column at the end of a row, under the header the UM writes"""
     return r"""
  MPP : Inclusive timer summary
 
  WALLCLOCK  TIMES
-     ROUTINE                   MEAN   MEDIAN       SD   % of mean      MAX   (PE)      MIN   (PE)  UNEXPECTED_COLUMN
+     ROUTINE                   MEAN   MEDIAN       SD   % of mean      MAX   (PE)      MIN   (PE)
   1 AS3 Atmos_Phys2        1308.30   1308.30     0.02       0.00%  1308.33 ( 118)  1308.26 ( 221)   2378
 
  CPU TIMES (sorted by wallclock times)
@@ -136,13 +136,29 @@ def um7_malformed_data_extra_final_column():
 
 
 @pytest.fixture(scope="module")
-def um7_malformed_data_extra_middle_column():
-    """Fixture with UM7 raw profiling data but with an extra column in the middle"""
+def um7_malformed_data_extra_header_column():
+    """Fixture with UM7 raw profiling data with an extra column at the end of the header, over rows as the UM writes
+    them"""
     return r"""
  MPP : Inclusive timer summary
 
  WALLCLOCK  TIMES
-     ROUTINE                   MEAN   MEDIAN       SD   % of mean      MAX   (PE)  UNEXPECTED_COLUMN    MIN   (PE)
+     ROUTINE                   MEAN   MEDIAN       SD   % of mean      MAX   (PE)      MIN   (PE)   COUNT
+  1 AS3 Atmos_Phys2        1308.30   1308.30      0.02       0.00%  1308.33 ( 118)  1308.26 ( 221)
+
+ CPU TIMES (sorted by wallclock times)
+    """
+
+
+@pytest.fixture(scope="module")
+def um7_malformed_data_extra_middle_column():
+    """Fixture with UM7 raw profiling data with an extra column in the middle of a row, under the header the UM
+    writes"""
+    return r"""
+ MPP : Inclusive timer summary
+
+ WALLCLOCK  TIMES
+     ROUTINE                   MEAN   MEDIAN       SD   % of mean      MAX   (PE)      MIN   (PE)
   1 AS3 Atmos_Phys2        1308.30   1308.30      0.02       0.00%  1308.33 ( 118)    2378           1308.26 ( 221)
 
  CPU TIMES (sorted by wallclock times)
@@ -365,18 +381,27 @@ def test_um7_parser_missing_section(tmp_path, um_parser, um7_malformed_profiling
 
 
 def test_um7_parser_extra_final_column(tmp_path, um_parser, um7_malformed_data_extra_final_column):
-    """Test that UM7 parsing fails when there is an extra column at the end"""
+    """Test that UM7 parsing fails when a row has an extra column at the end, the header being as the UM writes it"""
     um7_log_file = tmp_path / "um7.log"
     um7_log_file.write_text(um7_malformed_data_extra_final_column)
-    with pytest.raises(ValueError, match="Expected .* regions"):
+    with pytest.raises(ValueError, match="Expected 1 regions in .*, found 0"):
+        um_parser.parse(um7_log_file)
+
+
+def test_um7_parser_extra_header_column(tmp_path, um_parser, um7_malformed_data_extra_header_column):
+    """Test that UM7 parsing fails when the header has an extra column at the end, the rows being as the UM writes
+    them: the extra header is left in the profiling section, as a line that is not a region"""
+    um7_log_file = tmp_path / "um7.log"
+    um7_log_file.write_text(um7_malformed_data_extra_header_column)
+    with pytest.raises(ValueError, match="Expected 2 regions in .*, found 1"):
         um_parser.parse(um7_log_file)
 
 
 def test_um7_parser_extra_middle_column(tmp_path, um_parser, um7_malformed_data_extra_middle_column):
-    """Test that UM7 parsing fails when there is an extra column in the middle"""
+    """Test that UM7 parsing fails when a row has an extra column in the middle, the header being as the UM writes it"""
     um7_log_file = tmp_path / "um7.log"
     um7_log_file.write_text(um7_malformed_data_extra_middle_column)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Expected 1 regions in .*, found 0"):
         um_parser.parse(um7_log_file)
 
 
