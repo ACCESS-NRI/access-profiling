@@ -86,32 +86,32 @@ def manager(tmp_path):
         tmp_path / "archive_path",
         MockPayuConfiguration(),
         MOCK_CONTROL,
-        lab_dir=Path("/fake/lab"),
+        lab_dir=tmp_path / "lab",
     )
 
 
-def test_a_configuration_stating_no_run_length_gives_an_experiment_no_model_years():
+def test_a_configuration_stating_no_run_length_gives_an_experiment_no_model_years(tmp_path):
     """The default of PayuConfiguration.parse_model_years, which a configuration written before it keeps."""
-    manager = PayuManager(Path("/fake/test_path"), Path("/fake/archive_path"), MockPayuConfiguration())
+    manager = PayuManager(tmp_path / "work", tmp_path / "archive", MockPayuConfiguration())
 
-    assert manager._parse_attrs(Path("/fake/test_path/exp-0001"), None) == {MODEL_YEARS: None}
+    assert manager._parse_attrs(tmp_path / "work" / "exp-0001", None) == {MODEL_YEARS: None}
 
 
-def test_generation_without_a_control_is_refused():
+def test_generation_without_a_control_is_refused(tmp_path):
     """Every experiment perturbs one, so there is nothing to generate from."""
-    manager = PayuManager(Path("/fake/test_path"), Path("/fake/archive_path"), MockPayuConfiguration())
+    manager = PayuManager(tmp_path / "work", tmp_path / "archive", MockPayuConfiguration())
 
     with pytest.raises(ValueError, match="without a control"):
         manager.generate(manager.plan_scaling_experiments(num_nodes_list=[1.0], cores_per_node=4, walltime=2.0))
 
 
-def test_creating_experiments_without_a_control_is_refused():
+def test_creating_experiments_without_a_control_is_refused(tmp_path):
     """Generating refuses it first, but the hook is reachable on its own.
 
     `control` is a settable property, deliberately, so a manager can be pointed at a second control without
     being rebuilt - which means the hook cannot assume the public entry point checked for it.
     """
-    manager = PayuManager(Path("/fake/test_path"), Path("/fake/archive_path"), MockPayuConfiguration())
+    manager = PayuManager(tmp_path / "work", tmp_path / "archive", MockPayuConfiguration())
 
     with pytest.raises(ValueError, match="without a control"):
         manager._create_experiments([])
@@ -138,18 +138,18 @@ def test_generation_needs_the_control_to_state_a_start_point(mock_experiment_gen
 
 
 @mock.patch("access.profiling.payu_manager.YAMLParser")
-def test_ncpus(mock_yaml_parser, manager):
+def test_ncpus(mock_yaml_parser, manager, tmp_path):
     """Test the parse_ncpus method of PayuManager."""
 
     # Mock the YAMLParser to return the number of cpus
     mock_yaml_parser().load.return_value = {"ncpus": 4}
-    ncpus = manager.parse_ncpus(Path("/fake/path"))
-    mock_yaml_parser().load.assert_called_with(Path("/fake/path/config.yaml"))
+    ncpus = manager.parse_ncpus(tmp_path)
+    mock_yaml_parser().load.assert_called_with(tmp_path / "config.yaml")
     assert ncpus == 4
 
     # Mock the YAMLParser to return dictionary of submodels
     mock_yaml_parser().load.return_value = {"submodels": [{"ncpus": 2}, {"ncpus": 3}]}
-    ncpus = manager.parse_ncpus(Path("/fake/path"))
+    ncpus = manager.parse_ncpus(tmp_path)
     assert mock_yaml_parser().load.call_count == 2
     assert ncpus == 5
 
@@ -1334,9 +1334,9 @@ def test_run_experiments(mock_experiment_runner, manager):
     with mock.patch.dict(
         manager.experiments,
         {
-            "branch1": _experiment(Path("branch1"), ProfilingExperimentStatus.NEW),
-            "branch2": _experiment(Path("branch2"), ProfilingExperimentStatus.NEW),
-            "branch3": _experiment(Path("branch3"), ProfilingExperimentStatus.DONE),
+            "branch1": _experiment(manager.work_dir / "branch1", ProfilingExperimentStatus.NEW),
+            "branch2": _experiment(manager.work_dir / "branch2", ProfilingExperimentStatus.NEW),
+            "branch3": _experiment(manager.work_dir / "branch3", ProfilingExperimentStatus.DONE),
         },
     ):
         manager.run_experiments()
@@ -1353,9 +1353,9 @@ def test_run_experiments(mock_experiment_runner, manager):
     with mock.patch.dict(
         manager.experiments,
         {
-            "branch1": _experiment(Path("branch1"), ProfilingExperimentStatus.DONE),
-            "branch2": _experiment(Path("branch2"), ProfilingExperimentStatus.DONE),
-            "branch3": _experiment(Path("branch3"), ProfilingExperimentStatus.RUNNING),
+            "branch1": _experiment(manager.work_dir / "branch1", ProfilingExperimentStatus.DONE),
+            "branch2": _experiment(manager.work_dir / "branch2", ProfilingExperimentStatus.DONE),
+            "branch3": _experiment(manager.work_dir / "branch3", ProfilingExperimentStatus.RUNNING),
         },
     ):
         mock_experiment_runner.reset_mock()
@@ -1380,7 +1380,8 @@ class TestTheCloneDirectory:
     @mock.patch("access.profiling.payu_manager.ExperimentRunner")
     def test_running_with_a_control_names_the_control_s_directory(self, mock_experiment_runner, manager):
         manager.control = self.CLONE
-        with mock.patch.dict(manager.experiments, {"exp-0001": _experiment(Path("x"), ProfilingExperimentStatus.NEW)}):
+        experiment = _experiment(manager.work_dir / "x", ProfilingExperimentStatus.NEW)
+        with mock.patch.dict(manager.experiments, {"exp-0001": experiment}):
             manager.run_experiments()
 
         assert mock_experiment_runner.call_args[0][0]["repository_directory"] == "ctrl-clone"
@@ -1458,15 +1459,15 @@ class TestRunOptions:
     """How many runs each experiment has, and what it starts from, are arguments of the call that runs it."""
 
     @staticmethod
-    def experiments():
+    def experiments(work_dir):
         return {
-            "branch1": _experiment(Path("branch1"), ProfilingExperimentStatus.NEW),
-            "branch2": _experiment(Path("branch2"), ProfilingExperimentStatus.DONE),
+            "branch1": _experiment(work_dir / "branch1", ProfilingExperimentStatus.NEW),
+            "branch2": _experiment(work_dir / "branch2", ProfilingExperimentStatus.DONE),
         }
 
     @mock.patch("access.profiling.payu_manager.ExperimentRunner")
     def test_they_reach_the_runner_for_every_experiment_submitted(self, mock_experiment_runner, manager):
-        with mock.patch.dict(manager.experiments, self.experiments()):
+        with mock.patch.dict(manager.experiments, self.experiments(manager.work_dir)):
             manager.run_experiments(nruns=3, startfrom_restart="branch2/restart000")
 
         config = mock_experiment_runner.call_args[0][0]
@@ -1476,7 +1477,10 @@ class TestRunOptions:
     @mock.patch("access.profiling.payu_manager.ExperimentRunner")
     def test_fewer_than_one_run_submits_nothing(self, mock_experiment_runner, manager, nruns):
         """The runner starts no run for 0, and the experiments would be called running all the same."""
-        with mock.patch.dict(manager.experiments, self.experiments()), pytest.raises(ValueError, match="at least 1"):
+        with (
+            mock.patch.dict(manager.experiments, self.experiments(manager.work_dir)),
+            pytest.raises(ValueError, match="at least 1"),
+        ):
             manager.run_experiments(nruns=nruns)
 
         mock_experiment_runner.assert_not_called()
@@ -1486,10 +1490,10 @@ class TestRunOptions:
     def test_every_experiment_is_returned_with_what_became_of_it(self, mock_experiment_runner, manager):
         """As status() shows them, so that the cell that runs them says what it did, and why it left the others."""
         experiments = {
-            **self.experiments(),
-            "branch3": _experiment(Path("branch3"), ProfilingExperimentStatus.RUNNING),
-            "branch4": _experiment(Path("branch4"), ProfilingExperimentStatus.FAILED),
-            "branch5": _experiment(Path("branch5"), ProfilingExperimentStatus.ARCHIVED),
+            **self.experiments(manager.work_dir),
+            "branch3": _experiment(manager.work_dir / "branch3", ProfilingExperimentStatus.RUNNING),
+            "branch4": _experiment(manager.work_dir / "branch4", ProfilingExperimentStatus.FAILED),
+            "branch5": _experiment(manager.work_dir / "branch5", ProfilingExperimentStatus.ARCHIVED),
         }
         with mock.patch.dict(manager.experiments, experiments):
             submitted = manager.run_experiments()
@@ -1524,9 +1528,9 @@ class TestRetryFailed:
     @mock.patch("access.profiling.payu_manager.ExperimentRunner")
     def test_a_failed_experiment_is_submitted_when_asked(self, mock_experiment_runner, manager):
         experiments = {
-            "branch1": _experiment(Path("branch1"), ProfilingExperimentStatus.FAILED),
-            "branch2": _experiment(Path("branch2"), ProfilingExperimentStatus.NEW),
-            "branch3": _experiment(Path("branch3"), ProfilingExperimentStatus.DONE),
+            "branch1": _experiment(manager.work_dir / "branch1", ProfilingExperimentStatus.FAILED),
+            "branch2": _experiment(manager.work_dir / "branch2", ProfilingExperimentStatus.NEW),
+            "branch3": _experiment(manager.work_dir / "branch3", ProfilingExperimentStatus.DONE),
         }
         with mock.patch.dict(manager.experiments, experiments):
             manager.run_experiments(retry_failed=True)
@@ -1535,7 +1539,7 @@ class TestRetryFailed:
 
     @mock.patch("access.profiling.payu_manager.ExperimentRunner")
     def test_it_is_not_submitted_without_being_asked(self, mock_experiment_runner, manager):
-        experiments = {"branch1": _experiment(Path("branch1"), ProfilingExperimentStatus.FAILED)}
+        experiments = {"branch1": _experiment(manager.work_dir / "branch1", ProfilingExperimentStatus.FAILED)}
         with mock.patch.dict(manager.experiments, experiments):
             manager.run_experiments()
 
@@ -1543,7 +1547,7 @@ class TestRetryFailed:
 
     @mock.patch("access.profiling.payu_manager.ExperimentRunner")
     def test_a_retried_experiment_is_marked_running(self, mock_experiment_runner, manager):
-        experiments = {"branch1": _experiment(Path("branch1"), ProfilingExperimentStatus.FAILED)}
+        experiments = {"branch1": _experiment(manager.work_dir / "branch1", ProfilingExperimentStatus.FAILED)}
         with mock.patch.dict(manager.experiments, experiments):
             manager.run_experiments(retry_failed=True)
             assert experiments["branch1"].status == ProfilingExperimentStatus.RUNNING
@@ -1611,9 +1615,9 @@ def test_run_experiments_marks_the_submitted_experiments_running(mock_experiment
     """Test that the experiments handed to the runner are the ones whose status advances."""
 
     experiments = {
-        "branch1": _experiment(Path("branch1"), ProfilingExperimentStatus.NEW),
-        "branch2": _experiment(Path("branch2"), ProfilingExperimentStatus.NEW),
-        "branch3": _experiment(Path("branch3"), ProfilingExperimentStatus.DONE),
+        "branch1": _experiment(manager.work_dir / "branch1", ProfilingExperimentStatus.NEW),
+        "branch2": _experiment(manager.work_dir / "branch2", ProfilingExperimentStatus.NEW),
+        "branch3": _experiment(manager.work_dir / "branch3", ProfilingExperimentStatus.DONE),
     }
     with mock.patch.dict(manager.experiments, experiments):
         manager.run_experiments()
@@ -1633,8 +1637,8 @@ def test_run_experiments_leaves_experiments_new_when_submission_fails(mock_exper
 
     mock_experiment_runner.return_value.run.side_effect = RuntimeError("the runner gave up")
     experiments = {
-        "branch1": _experiment(Path("branch1"), ProfilingExperimentStatus.NEW),
-        "branch2": _experiment(Path("branch2"), ProfilingExperimentStatus.NEW),
+        "branch1": _experiment(manager.work_dir / "branch1", ProfilingExperimentStatus.NEW),
+        "branch2": _experiment(manager.work_dir / "branch2", ProfilingExperimentStatus.NEW),
     }
     with (
         mock.patch.dict(manager.experiments, experiments),
@@ -1657,8 +1661,8 @@ def test_run_experiments_retries_after_a_failed_submission(mock_experiment_runne
 
     mock_experiment_runner.return_value.run.side_effect = RuntimeError("the runner gave up")
     experiments = {
-        "branch1": _experiment(Path("branch1"), ProfilingExperimentStatus.NEW),
-        "branch2": _experiment(Path("branch2"), ProfilingExperimentStatus.NEW),
+        "branch1": _experiment(manager.work_dir / "branch1", ProfilingExperimentStatus.NEW),
+        "branch2": _experiment(manager.work_dir / "branch2", ProfilingExperimentStatus.NEW),
     }
     with mock.patch.dict(manager.experiments, experiments):
         with pytest.raises(RuntimeError):
@@ -1685,7 +1689,7 @@ def test_run_experiments_marks_them_running_only_after_the_runner_returns(mock_e
 
     mock_experiment_runner.return_value.run.side_effect = record_the_statuses
 
-    experiments = {"branch1": _experiment(Path("branch1"), ProfilingExperimentStatus.NEW)}
+    experiments = {"branch1": _experiment(manager.work_dir / "branch1", ProfilingExperimentStatus.NEW)}
     with mock.patch.dict(manager.experiments, experiments):
         manager.run_experiments()
 
@@ -2245,11 +2249,11 @@ class TestLaboratory:
             )
         )
 
-    def test_it_is_named_after_the_model_and_the_working_directory(self, manager):
+    def test_it_is_named_after_the_model_and_the_working_directory(self, manager, tmp_path):
         """A digest of the working directory, so that one lab_dir can hold the laboratories of many studies."""
         digest = hashlib.sha256(str(manager.work_dir.resolve()).encode()).hexdigest()[:8]
 
-        assert manager.laboratory == Path(f"/fake/lab/mock-payu-model-{digest}")
+        assert manager.laboratory == (tmp_path / "lab").resolve() / f"mock-payu-model-{digest}"
 
     def test_it_is_the_same_for_the_same_working_directory_and_absolute(self, tmp_path):
         """A relative working directory or lab_dir names the same laboratory as the absolute one, which Payu needs:
@@ -2293,9 +2297,9 @@ class TestLaboratory:
         assert first.laboratory != second.laboratory
         assert first.laboratory.parent == second.laboratory.parent == (tmp_path / "lab").resolve()
 
-    def test_there_is_none_without_a_lab_dir(self):
+    def test_there_is_none_without_a_lab_dir(self, tmp_path):
         """A manager that only reads, archives or deletes experiments needs no laboratory."""
-        manager = PayuManager(Path("/fake/test_path"), Path("/fake/archive_path"), MockPayuConfiguration())
+        manager = PayuManager(tmp_path / "work", tmp_path / "archive", MockPayuConfiguration())
 
         assert manager.laboratory is None
 
@@ -2314,15 +2318,15 @@ class TestLaboratory:
         "lab_dir, environment, control_options, error, message",
         [
             (None, {}, {}, ValueError, "without a lab_dir"),
-            (Path("/fake/lab"), {"PAYU_LAB_PATH": "/scratch/tm70/elsewhere"}, {}, RuntimeError, "PAYU_LAB_PATH is set"),
+            ("lab", {"PAYU_LAB_PATH": "/scratch/tm70/elsewhere"}, {}, RuntimeError, "PAYU_LAB_PATH is set"),
             (
-                Path("/fake/lab"),
+                "lab",
                 {},
                 {"config.yaml": {"laboratory": "/elsewhere"}},
                 ValueError,
                 "name a Payu laboratory",
             ),
-            (Path("/fake/lab"), {}, {"config.yaml": {"experiment": "mine"}}, ValueError, "name a Payu experiment"),
+            ("lab", {}, {"config.yaml": {"experiment": "mine"}}, ValueError, "name a Payu experiment"),
         ],
     )
     @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
@@ -2336,7 +2340,7 @@ class TestLaboratory:
             tmp_path / "archive",
             MockPayuConfiguration(),
             MOCK_CONTROL,
-            lab_dir=lab_dir,
+            lab_dir=None if lab_dir is None else tmp_path / lab_dir,
             control_options=control_options,
         )
 
@@ -2502,7 +2506,7 @@ class TestLaboratory:
     def test_deleting_is_refused_with_payu_lab_path_set(self, mock_experiment_runner, manager):
         """A hard sweep would act on the variable's laboratory, which other studies may share."""
         with mock.patch.dict(
-            manager.experiments, {"branch1": _experiment(Path("branch1"), ProfilingExperimentStatus.DONE)}
+            manager.experiments, {"branch1": _experiment(manager.work_dir / "branch1", ProfilingExperimentStatus.DONE)}
         ):
             with pytest.raises(RuntimeError, match="PAYU_LAB_PATH is set"):
                 manager.delete_experiments(["branch1"])

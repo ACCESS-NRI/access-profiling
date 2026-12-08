@@ -376,31 +376,32 @@ def test_profiling_experiment_archive_file_exists():
 @mock.patch.object(Path, "replace")
 @mock.patch("access.profiling.experiment.tarfile.open")
 @mock.patch("access.profiling.experiment.experiment_directory_walker", return_value=[])
-def test_profiling_experiment_archive_file_overwrite(mock_walker, mock_open, mock_replace):
+def test_profiling_experiment_archive_file_overwrite(mock_walker, mock_open, mock_replace, tmp_path):
     """Test the archive method of ProfilingExperiment when the archive file already exists and overwrite is True."""
 
-    exp = ProfilingExperiment(path=Path("/fake/work_dir/exp1"))
+    exp = ProfilingExperiment(path=tmp_path / "exp1")
     exp.status = ProfilingExperimentStatus.DONE
+    (tmp_path / "archive.tar.gz").touch()
 
-    exp.archive(Path("/fake/archive"), overwrite=True)
-    mock_open.assert_called_with(Path(f"/fake/.archive.tar.gz.{os.getpid()}.tmp"), "w:gz")
-    mock_replace.assert_called_once_with(Path("/fake/archive").with_suffix(".tar.gz"))
+    exp.archive(tmp_path / "archive", overwrite=True)
+    mock_open.assert_called_with(tmp_path / f".archive.tar.gz.{os.getpid()}.tmp", "w:gz")
+    mock_replace.assert_called_once_with((tmp_path / "archive").with_suffix(".tar.gz"))
 
 
 @mock.patch.object(Path, "replace")
 @mock.patch("access.profiling.experiment.tarfile.open")
 @mock.patch("access.profiling.experiment.experiment_directory_walker", return_value=[])
-def test_profiling_experiment_archive_name_with_dots(mock_walker, mock_open, mock_replace):
+def test_profiling_experiment_archive_name_with_dots(mock_walker, mock_open, mock_replace, tmp_path):
     """Archive names containing dots (e.g. version numbers) must not be truncated."""
 
-    exp = ProfilingExperiment(path=Path("/fake/work_dir/exp1"))
+    exp = ProfilingExperiment(path=tmp_path / "exp1")
     exp.status = ProfilingExperimentStatus.DONE
 
-    archive_path = Path("/fake/archive/am3-release-n96e-1.0-24")
+    archive_path = tmp_path / "am3-release-n96e-1.0-24"
     exp.archive(archive_path)
 
-    expected_archive_file = Path("/fake/archive/am3-release-n96e-1.0-24.tar.gz")
-    mock_open.assert_called_with(Path(f"/fake/archive/.am3-release-n96e-1.0-24.tar.gz.{os.getpid()}.tmp"), "w:gz")
+    expected_archive_file = tmp_path / "am3-release-n96e-1.0-24.tar.gz"
+    mock_open.assert_called_with(tmp_path / f".am3-release-n96e-1.0-24.tar.gz.{os.getpid()}.tmp", "w:gz")
     mock_replace.assert_called_once_with(expected_archive_file)
     assert exp.path == expected_archive_file
 
@@ -497,7 +498,7 @@ def test_profiling_experiment_archive(mock_open, mock_replace, tmp_path, setup_e
 
     # Archive experiment with no exclude patterns, not following symlinks (default)
     with caplog.at_level(logging.INFO, logger="access.profiling.experiment"):
-        exp.archive(Path("/fake/archive"))
+        exp.archive(tmp_path / "archive")
 
     # The links pointing outside the experiment directory are left out, and said to be
     for link in ["exp1/another.log", "exp1/archive"]:
@@ -505,8 +506,8 @@ def test_profiling_experiment_archive(mock_open, mock_replace, tmp_path, setup_e
 
     # Check calls
     assert exp.status == ProfilingExperimentStatus.ARCHIVED  # Status should be updated to ARCHIVED
-    mock_open.assert_called_with(Path(f"/fake/.archive.tar.gz.{os.getpid()}.tmp"), "w:gz")  # Check tarfile opening
-    mock_replace.assert_called_once_with(Path("/fake/archive").with_suffix(".tar.gz"))
+    mock_open.assert_called_with(tmp_path / f".archive.tar.gz.{os.getpid()}.tmp", "w:gz")  # Check tarfile opening
+    mock_replace.assert_called_once_with((tmp_path / "archive").with_suffix(".tar.gz"))
     assert mock_tarfile.add.call_count == len(files) + 1, "All files, and the directory, should be added."
     mock_tarfile.add.assert_any_call(tmp_path / "exp1", arcname=Path("experiment"), recursive=False)
     for file in files:
@@ -536,12 +537,12 @@ def test_profiling_experiment_archive_follow_symlinks(mock_open, mock_replace, t
     exp.status = ProfilingExperimentStatus.DONE
 
     # Archive experiment with no exclude patterns, following symlinks
-    exp.archive(Path("/fake/archive"), follow_symlinks=True)
+    exp.archive(tmp_path / "archive", follow_symlinks=True)
 
     # Check calls
     assert exp.status == ProfilingExperimentStatus.ARCHIVED  # Status should be updated to ARCHIVED
-    mock_open.assert_called_with(Path(f"/fake/.archive.tar.gz.{os.getpid()}.tmp"), "w:gz")  # Check tarfile opening
-    mock_replace.assert_called_once_with(Path("/fake/archive").with_suffix(".tar.gz"))
+    mock_open.assert_called_with(tmp_path / f".archive.tar.gz.{os.getpid()}.tmp", "w:gz")  # Check tarfile opening
+    mock_replace.assert_called_once_with((tmp_path / "archive").with_suffix(".tar.gz"))
     assert mock_tarfile.add.call_count == len(files) + 1, "All files, and the directory, should be added."
     mock_tarfile.add.assert_any_call(tmp_path / "exp1", arcname=Path("experiment"), recursive=False)
     for file in files:
@@ -582,11 +583,11 @@ def test_profiling_experiment_archive_with_filters(mock_open, mock_replace, tmp_
     exp.status = ProfilingExperimentStatus.DONE
 
     # Archive experiment with exclude patterns
-    exp.archive(Path("/fake/archive"), exclude_files=["*.nc"], exclude_dirs=["restart*", ".git"], follow_symlinks=True)
+    exp.archive(tmp_path / "archive", exclude_files=["*.nc"], exclude_dirs=["restart*", ".git"], follow_symlinks=True)
 
     # Check calls
-    mock_open.assert_called_with(Path(f"/fake/.archive.tar.gz.{os.getpid()}.tmp"), "w:gz")  # Check tarfile opening
-    mock_replace.assert_called_once_with(Path("/fake/archive").with_suffix(".tar.gz"))
+    mock_open.assert_called_with(tmp_path / f".archive.tar.gz.{os.getpid()}.tmp", "w:gz")  # Check tarfile opening
+    mock_replace.assert_called_once_with((tmp_path / "archive").with_suffix(".tar.gz"))
     assert mock_tarfile.add.call_count == len(files_to_archive) + 1, (
         "Only non-excluded files, and the directory, should be added to the archive."
     )
@@ -625,7 +626,7 @@ def test_profiling_experiment_archive_with_run_path(mock_open, mock_replace, tmp
 
     exp = ProfilingExperiment(path=exp_dir, run_path=run_dir)
     exp.status = ProfilingExperimentStatus.DONE
-    exp.archive(Path("/fake/archive"))
+    exp.archive(tmp_path / "archive")
 
     # path and run_path files should both be added under their respective prefixes
     assert mock_tarfile.add.call_count == 5
@@ -636,9 +637,9 @@ def test_profiling_experiment_archive_with_run_path(mock_open, mock_replace, tmp
     mock_tarfile.add.assert_any_call(run_file2, arcname=Path("runs/timing.txt"))
 
     # run_path cleared after archiving
-    mock_replace.assert_called_once_with(Path("/fake/archive.tar.gz"))
+    mock_replace.assert_called_once_with(tmp_path / "archive.tar.gz")
     assert exp.run_path is None
-    assert exp.path == Path("/fake/archive.tar.gz")
+    assert exp.path == tmp_path / "archive.tar.gz"
 
 
 class TestWholeArchives:

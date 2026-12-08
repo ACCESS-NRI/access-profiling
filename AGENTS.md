@@ -600,9 +600,14 @@ same second leaves the mutant's `.pyc` loaded.
   `payu_manager`), `subprocess.run`, and the plotting functions `results` calls. Real: the layout search, files
   under `tmp_path`, including Payu's job files (`write_job_file` and `pbs_job_info` in `test_payu_manager.py`), Cylc
   suite databases written with `sqlite3`, control suites copied with `shutil` (`write_control` in
-  `test_cylc_manager.py`), and tarballs. A manager that generates, adds or deletes experiments writes records and
-  the study file, so its working directory is under `tmp_path` too, and a Cylc one runs its suites under a home
-  patched into `tmp_path` (the `home` fixture, patching `access.profiling.cylc_manager.Path.home`).
+  `test_cylc_manager.py`), and tarballs. A manager reads the records, the study file and the archives of its
+  directories when it is built, and writes records and the study file as it generates, adds or deletes experiments,
+  so its directories are under `tmp_path` too. A `MockProfilingManager` (in `test_manager.py`) given none, and the
+  manager `select_layouts` builds, keep theirs in a temporary directory of their own. A Cylc manager runs its suites
+  under a home patched into `tmp_path` (the `home` fixture, patching `access.profiling.cylc_manager.Path.home`).
+- **No test reads or writes a fixed path**, such as `/fake`, or a relative one, such as `Path("branch1")`, which is
+  read against the directory pytest runs in: a file left there on the machine would change what the test reads. A
+  path that is only a value, such as one in an expected message or handed to a mock, may be either.
 - A stand-in is `mock.Mock(spec=...)`, as `fake_parser` in `conftest.py` is. `MagicMock(autospec=True)` only sets
   an attribute named `autospec`.
 - **Sample logs are inline**, as triple-quoted strings in module-scoped fixtures; there is no `tests/data/`. Module

@@ -17,6 +17,7 @@ the variables of a Rose suite, the closing of the figures a test draws, and pars
 results and of the functions computing from them describe.
 """
 
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -69,8 +70,10 @@ def select_layouts(application: PayuConfiguration, total_cores: int, **kwargs) -
     Returns:
         list[ComponentLayout]: The layouts found, fewest idle cores first.
     """
-    manager = PayuManager(Path("/fake/test_path"), Path("/fake/archive_path"), application)
-    return manager.select_layouts(total_cores, **kwargs)
+    # In empty directories, since a manager reads the study of its directories as it is built.
+    with tempfile.TemporaryDirectory() as directory:
+        manager = PayuManager(Path(directory) / "work", Path(directory) / "archive", application)
+        return manager.select_layouts(total_cores, **kwargs)
 
 
 def write_suite_conf(directory: Path, variables: dict[str, str], file: str = "rose-suite.conf") -> Path:
