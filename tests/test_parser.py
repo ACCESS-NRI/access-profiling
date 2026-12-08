@@ -36,7 +36,7 @@ def test_base_parser():
     class UnparsingParser(ProfilingParser):
         _metrics = [count]
 
-    with pytest.raises(TypeError, match="abstract method 'parse'"):
+    with pytest.raises(TypeError, match="abstract method '?parse'?"):  # quoted from Python 3.12 on
         UnparsingParser()  # pyright: ignore[reportAbstractUsage]
 
 
