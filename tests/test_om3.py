@@ -175,6 +175,29 @@ def test_om3_experiment_name_records_a_grid_where_there_is_one():
     assert OM3_MC_100KM_TILED.layout_key(layout) == "om3-layout_MC-100km-tiled_atm_24_cpl_24_ice_24_ocn_216_rof_24"
 
 
+def test_om3_experiment_name_records_the_offset_of_a_shared_component(om3, tmp_path):
+    """Two layouts that differ only in where a shared component starts write different PE layouts, so their keys
+    differ too. The search starts every one at the first core, so only a layout built by hand has an offset."""
+
+    pelayout = {
+        "cpl_ntasks": 48,
+        "cpl_rootpe": 0,
+        "atm_ntasks": 24,
+        "atm_rootpe": 0,
+        "ice_ntasks": 24,
+        "ice_rootpe": 0,
+        "rof_ntasks": 24,
+        "rof_rootpe": 24,
+        "ocn_ntasks": 192,
+        "ocn_rootpe": 48,
+    }
+    first = layout_of(om3.parse_layout(_write_runconfig(tmp_path, pelayout)))
+    second = layout_of(om3.parse_layout(_write_runconfig(tmp_path, {**pelayout, "ice_rootpe": 24})))
+
+    assert om3.layout_key(first) == "om3-layout_MC-25km_atm_24_cpl_48_ice_24_ocn_192_rof_24@24"
+    assert om3.layout_key(second) == "om3-layout_MC-25km_atm_24_cpl_48_ice_24@24_ocn_192_rof_24@24"
+
+
 def test_om3_shared_components_need_not_be_the_same_size(om3):
     """Test that the shared range is as large as its largest component, not as large as their total."""
 
