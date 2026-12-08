@@ -81,7 +81,9 @@ A log spec has four parts. The first is the name of the log, which is the name y
 log, and the fourth is the component that the log belongs to. [`log_at`][access.profiling.application.log_at] locates a
 file at a fixed path in the output directory, and
 [`payu_model_stdout`][access.profiling.payu_configuration.payu_model_stdout], particular to Payu, locates the
-standard output Payu captured from the run. Mark a log `optional=True` if a run may legitimately not write it.
+standard output Payu captured from the run. Mark a log `optional=True` if a run may legitimately write it in a form that
+its parser cannot read. Such a log is then skipped rather than stopping the parsing. A log that a run does not write is
+skipped whatever its `optional` says.
 
 `config_changes` returns the changes to make to the files of the component in order to run a layout. The changes
 are given for each file, with its path relative to the control directory, in the format of

@@ -264,9 +264,10 @@ search. It plans one experiment for each
   raise a `ValueError`.
 
 Such a plan has no walltime, since a choice states its walltime among its changes, and it may have no layout. A
-subclass of `ProfilingManager` therefore has to accept both in `_create_experiments`. Before any experiment, the
-subclass changes the control by `_control_options()`: the control changes of the application, with the control
-options of the study merged over them. The manager tells whether it
+subclass of `ProfilingManager` therefore has to accept both in `_create_experiments`. Before any experiment's own
+changes, the subclass makes those of `_control_options()`: the control changes of the application, with the control
+options of the study merged over them. `PayuManager` makes them once, to the control, and `CylcRoseManager` in each
+copy of the suite. The manager tells whether it
 already holds the experiment of a choice from the key of its layout and from the changes that the choice states.
 
 Once the experiments are created, the manager writes a record for each of them, and adds the call to the study

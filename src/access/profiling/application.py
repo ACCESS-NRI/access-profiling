@@ -191,12 +191,12 @@ class Application(ABC):
     def control_changes(self) -> dict:
         """Returns the changes the control needs for any experiment of this application to be profiled.
 
-        They are made to the control before any experiment is created from it, keyed by file, in the words of the
-        workflow engine, as a study's control options are. They are applied once, to the control, which an engine may
-        write differently from the changes of a `ConfigurationChoice`, applied experiment by experiment: the manager
-        of the engine says how. A study's own control options are merged over them, and win where both change one
-        setting. What a generated layout needs of the files is not here but in `config_changes`, since an experiment
-        that keeps the control's layout needs none of it.
+        They are made before any experiment's own changes, keyed by file, in the words of the workflow engine, as a
+        study's control options are. An engine may make them once, to the control, or to each experiment's copy of
+        it, and may write them differently from the changes of a `ConfigurationChoice`: the manager of the engine
+        says how. A study's own control options are merged over them, and win where both change one setting. What a
+        generated layout needs of the files is not here but in `config_changes`, since an experiment that keeps the
+        control's layout needs none of it.
 
         Returns:
             dict: The changes. The default is none, an empty dict.

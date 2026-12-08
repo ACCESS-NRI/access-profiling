@@ -225,7 +225,7 @@ have changes nothing. The application also turns on the ESMF profiling summary i
 | `ESMF` | `ESMFSummaryProfilingParser` | | `ESMF_Profile.summary`, written only when `ESMF_RUNTIME_PROFILE` is `on` and `ESMF_RUNTIME_PROFILE_OUTPUT` is `SUMMARY` |
 | `payu` | `PayuJSONProfilingParser` | | Payu's job file of each run |
 
-The three model logs are optional, which means that a run is still parsed if one of them is missing. The ESMF
+The three model logs are optional, which means that a run is still parsed if one of them cannot be read. The ESMF
 summary covers the whole coupled model. When you plot its regions against the cores of a component, you therefore
 have to give each `Region` of it its `component`.
 
@@ -256,9 +256,11 @@ with a `CICEPartitioning` of its own, like the presets. Other arrangements need 
 This is the case for a process grid of MOM6 that the search chooses and writes into `MOM_input`, or for a data sea
 ice. The subclass returns the components that it wants from `shared` and `concurrent`. It builds them from the
 [`CICEComponent`][access.profiling.models.components.CICEComponent] and the
-[`PlainComponent`][access.profiling.payu_configuration.PlainComponent] of the package. Each component that shares the
-range of cores starts at the first core of the range. The base class still writes the `PELAYOUT_attributes` and reads
-them back.
+[`PlainComponent`][access.profiling.payu_configuration.PlainComponent] of the package. The search starts each
+component that shares the range of cores at the first core of the range. A layout built by hand can start one at an
+offset, which is written into `nuopc.runconfig`. The key of the layout leaves the offset out, so the study cannot
+tell such a layout from the one without it. The base class still writes the `PELAYOUT_attributes` and reads them
+back.
 
 ## ACCESS-AM3, ACCESS-rAM3 and ACCESS-CM3
 

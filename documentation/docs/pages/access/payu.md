@@ -59,8 +59,8 @@ control_options = {"config.yaml": {"submodels": ["PRESERVE", {"input": ["PRESERV
 ```
 
 Check the position of the table in the `config.yaml` of your control first. The table is the seventh input in the
-`-4.1` and `_wombatlite-3.0` releases of every resolution, but the 13th in `release-1deg_jra55_ryf_bgc-3.0`. Note
-that giving the inputs again without the table does not remove it. That list is one item shorter than the list of
+`-4.1` and `+wombatlite-3.0` releases of every resolution, but the 13th in `release-1deg_jra55_ryf_bgc-3.0`. Note
+that giving the inputs again without the table is not enough. That list is one item shorter than the list of
 the control, so the last input of the control is kept after it. The last input then appears twice, and a table that
 is the last input stays.
 

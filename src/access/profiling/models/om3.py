@@ -114,8 +114,9 @@ class OM3Configuration(PayuConfiguration):
     AUTO_MASKTABLE in MOM_input and removes any LAYOUT and MASKTABLE a control pins there. Every experiment writes
     the ESMF profiling summary, which `control_changes` turns on in the control. Another arrangement - a
     pinned MOM6 layout or a data sea ice - is a subclass returning the components it wants from `shared` and
-    `concurrent`. Every component sharing the range starts at its first core: the components become leaves with no
-    offset, and `layout_key` leaves out the offsets of a layout built by hand.
+    `concurrent`. The search starts every component sharing the range at its first core, since the components
+    become leaves with no offset. A layout built by hand may start one at an offset, which `config_changes` writes,
+    but `layout_key` leaves the offsets out, so it gives such a layout the key of the one without them.
 
     Args:
         name (str): Identifies the configuration in the names of the experiments generated for it.
