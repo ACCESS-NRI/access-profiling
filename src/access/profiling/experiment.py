@@ -466,6 +466,7 @@ def _real_path(path: Path) -> Path:
 
     This is `os.path.realpath`, which leaves a loop of symlinks unresolved where it starts. `Path.resolve()` does the
     same from Python 3.13, but raises `RuntimeError` before it, so an experiment holding a loop could not be archived.
+    Each link of a loop is therefore archived as a link to itself.
 
     Args:
         path (Path): The path.

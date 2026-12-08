@@ -736,20 +736,25 @@ class TestSymlinksInsideTheExperiment:
 
     @pytest.mark.parametrize("follow_symlinks", [True, False])
     def test_a_loop_of_links_is_archived_as_links(self, tmp_path, follow_symlinks):
-        """Before Python 3.13, `Path.resolve()` raised on such a loop, which stopped the experiment being archived."""
+        """Before Python 3.13, `Path.resolve()` raised on such a loop, which stopped the experiment being archived.
+
+        Each link of a loop is archived as a link to itself, since it is where resolving the loop stops, and a link
+        into the loop keeps leading where it did."""
         exp = tmp_path / "exp1"
         exp.mkdir()
         (exp / "timings.txt").write_text("timings")
         (exp / "a").symlink_to("b")
         (exp / "b").symlink_to("a")
+        (exp / "c").symlink_to("a")
         experiment = self.done(exp)
 
         experiment.archive(tmp_path / "archived", follow_symlinks=follow_symlinks)
 
         with experiment.directory() as (path, _):
             assert (path / "timings.txt").read_text() == "timings"
-            assert (path / "a").is_symlink()
-            assert (path / "b").is_symlink()
+            assert (path / "a").readlink() == Path("a")
+            assert (path / "b").readlink() == Path("b")
+            assert (path / "c").readlink() == Path("a")
 
     def test_a_link_met_outside_that_points_back_inside(self, tmp_path):
         """Payu keeps an experiment's outputs outside it, in its laboratory, behind a symlink that is followed. A

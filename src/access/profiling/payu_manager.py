@@ -321,7 +321,8 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         The runner is given one name for the whole call. It runs each experiment at `<work_dir>/<name>/<directory>`,
         cloning the experiment's branch there from `<work_dir>/<directory>` where it is not there yet. The name is the
         control's, where the manager has one. Without a control it is read from where the records put the experiments,
-        as `_clone_directory` reads it, since a study can clone its control under any name.
+        as `_clone_directory` reads it, since a study can clone its control under any name: from a generated experiment
+        of the call where there is one, since an added one can be anywhere.
 
         Args:
             names (list[str]): Names of the experiments to submit, at least one.
@@ -331,11 +332,13 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
 
         Raises:
             ValueError: If the manager has no control and the experiments are not all at
-                `<work_dir>/<name>/<directory>`, for the directory of the first of them.
+                `<work_dir>/<name>/<directory>`, for the directory of the first generated experiment of the call, or of
+                the first experiment where none is generated.
         """
         if self.control is not None:
             return self.control.directory
-        directory = self.experiments[names[0]].path.name
+        generated = [name for name in names if self.experiments[name].changes is not None]
+        directory = self.experiments[(generated or names)[0]].path.name
         misplaced = [name for name in names if self.experiments[name].path != self.work_dir / name / directory]
         if misplaced:
             raise ValueError(
@@ -670,8 +673,8 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
 
         Raises:
             ValueError: If nruns is less than 1, or if the manager has no control and an experiment to submit is not at
-                `<work_dir>/<name>/<directory>`, for the directory of the first of them (`_run_directory`). Nothing is
-                submitted when it is.
+                `<work_dir>/<name>/<directory>`, for the directory of the first generated experiment among them, or of
+                the first where none is generated (`_run_directory`). Nothing is submitted when it is.
             RuntimeError: If `PAYU_LAB_PATH` is set in the environment. Nothing is submitted when it is.
             Exception: Whatever the experiment runner raises, unchanged. No status is advanced when it does.
             subprocess.CalledProcessError: If Payu could not sweep an experiment being run again. Nothing is
@@ -1151,8 +1154,9 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         is still running it. A job in any other state - queued, held, running, exiting - is not over.
 
         A job that cannot be asked about is taken not to be over either, so that its run reads as running, as
-        the job file alone says: a job file that names no PBS job, a machine without qstat, a qstat that does
-        not answer within a minute, or a reply that cannot be read. Those are logged at DEBUG.
+        the job file alone says: a job file that names no PBS job, or names it with anything but a string, a machine
+        without qstat, a qstat that does not answer within a minute, or a reply that cannot be read. Those are logged
+        at DEBUG.
 
         Args:
             job_info (dict): The parsed job file of a run.
@@ -1161,7 +1165,7 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
             bool: True if PBS says the job is over, False otherwise.
         """
         job_id = job_info.get("scheduler_job_id")
-        if job_info.get("scheduler_type") != "pbs" or not job_id:
+        if job_info.get("scheduler_type") != "pbs" or not isinstance(job_id, str) or not job_id:
             return False
 
         try:

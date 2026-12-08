@@ -406,10 +406,19 @@ class TestKilledJobs:
 
     @pytest.mark.parametrize(
         "job_info",
-        [{"stage": "model-run", "scheduler_job_id": JOB, "scheduler_type": "slurm"}, {"stage": "model-run"}],
+        [
+            {"stage": "model-run", "scheduler_job_id": JOB, "scheduler_type": "slurm"},
+            {"stage": "model-run"},
+            *(
+                {"stage": "model-run", "scheduler_job_id": job_id, "scheduler_type": "pbs"}
+                for job_id in [149764665, [JOB], {"id": JOB}]
+            ),
+        ],
     )
     @mock.patch("access.profiling.payu_manager.subprocess.run")
     def test_only_a_pbs_job_is_asked_about(self, mock_run, manager, tmp_path, job_info):
+        """A job file of another scheduler, or naming no job, or naming it with anything but a string, names no PBS
+        job, and parse_status never raises."""
         write_job_file(tmp_path, 0, job_info)
 
         assert manager.parse_status(tmp_path) == ProfilingExperimentStatus.RUNNING
@@ -1417,6 +1426,30 @@ class TestTheCloneDirectory:
                 ProfilingExperimentStatus.NEW,
                 ProfilingExperimentStatus.NEW,
             ]
+        mock_run.assert_not_called()
+        mock_experiment_runner.assert_not_called()
+
+    @mock.patch("access.profiling.payu_manager.subprocess.run")
+    @mock.patch("access.profiling.payu_manager.ExperimentRunner")
+    def test_running_without_a_control_reads_the_directory_from_a_generated_experiment(
+        self, mock_experiment_runner, mock_run, tmp_path
+    ):
+        """An added experiment can be anywhere, so it is the one named, even where it comes first."""
+        manager = PayuManager(tmp_path / "work", tmp_path / "archive", MockPayuConfiguration())
+        experiments = {
+            "a-added": _experiment(manager.work_dir / "a-added" / "config", ProfilingExperimentStatus.FAILED),
+            "exp-0001": _experiment(manager.work_dir / "exp-0001" / "ctrl-clone", ProfilingExperimentStatus.NEW),
+        }
+        experiments["exp-0001"].changes = {}
+        with (
+            mock.patch.dict(manager.experiments, experiments),
+            pytest.raises(
+                ValueError,
+                match=r"Experiments \['a-added'\] are not where experiment-runner would run the experiments of this "
+                r"call from, '.*/work/<name>/ctrl-clone'",
+            ),
+        ):
+            manager.run_experiments(retry_failed=True)
         mock_run.assert_not_called()
         mock_experiment_runner.assert_not_called()
 
