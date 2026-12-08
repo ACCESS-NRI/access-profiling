@@ -250,6 +250,17 @@ class TestDataThatContradictsItsMetrics:
 
         assert dataset[tmax].pint.magnitude.tolist() == values[tmax]
 
+    def test_numbers_given_as_strings_are_compared_as_numbers(self):
+        """As "5.0" is below "10.0", which it is not as a string."""
+        dataset = log_of({tmin: ["5.0", "1.0"], tmax: ["10.0", "2.0"]}).parse()
+
+        assert list(dataset.region.values) == ["Region 1", "Region 2"]
+
+    def test_a_value_that_is_not_a_number_is_refused(self):
+        """The check compares numbers, so a parser that read text where a number is cannot have read the log."""
+        with pytest.raises(ValueError, match="could not convert string to float"):
+            log_of({tmin: ["abc", "1.0"], tmax: ["abd", "2.0"]}).parse()
+
     def test_per_pe_data_is_checked_pe_by_pe(self):
         log = log_of({tmin: [[1.0, 1.0], [1.0, 3.0]], tmax: [[2.0, 2.0], [2.0, 2.0]]}, pes=[0, 1])
 

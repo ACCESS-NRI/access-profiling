@@ -6,7 +6,7 @@
 A `ProfilingExperiment` is one experiment held by a manager: the directory it runs in, the status it has reached
 and, once they are known, the cores it occupied and the layout it ran. Once finished it can be archived to a
 tarball, and it is read from the tarball after that. A `ProfilingLog` pairs one log file with the parser that
-reads it, and refuses what the parser read where it contradicts its metrics.
+reads it, and refuses what the parser read where it holds no region or contradicts its metrics.
 A `ConfigurationChoice` is one configuration a study asks an experiment for, and an `ExperimentPlan` is
 an experiment a manager has decided to create, before any workflow engine has touched it. A `StudyPlan` holds the
 experiments one call planned, which a notebook shows before it creates them. An `ExperimentCoordinate`
@@ -183,8 +183,9 @@ class ProfilingLog:
             ValueError: If the data contradicts its metrics.
         """
         checked = [metric for metric in (tmin, tavg, tmed, tmax, pemin, pemax) if metric in dataset]
-        # A missing value is NaN, and a comparison with NaN is false, so it contradicts nothing.
-        values = dataset[checked].pint.dequantify()
+        # A missing value is NaN, and a comparison with NaN is false, so it contradicts nothing. The cast compares
+        # numbers given as strings as numbers, and refuses values that are not numbers.
+        values = dataset[checked].pint.dequantify().astype(float)
         for low, high in ((tmin, tavg), (tavg, tmax), (tmin, tmed), (tmed, tmax), (tmin, tmax)):
             if low in values and high in values:
                 self._refuse_where(values[low] > values[high], f"the {low} above the {high}")
