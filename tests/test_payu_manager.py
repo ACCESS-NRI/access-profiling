@@ -676,32 +676,39 @@ class TestRecordedNcpus:
         write_job_file(tmp_path, 10, pbs_job_info(416))
         assert PayuManager._recorded_ncpus(tmp_path) == 416
 
-    def test_an_archive_without_job_files_records_nothing(self, tmp_path):
+    def test_an_archive_without_job_files_records_nothing(self, tmp_path, caplog):
         (tmp_path / "archive" / "output000").mkdir(parents=True)
-        assert PayuManager._recorded_ncpus(tmp_path) is None
+        with caplog.at_level(logging.DEBUG, logger="access.profiling.payu_manager"):
+            assert PayuManager._recorded_ncpus(tmp_path) is None
+        assert f"No Payu job file found under {tmp_path / 'archive' / 'payu_jobs'}" in caplog.text
 
     def test_a_job_file_that_is_not_json_records_nothing(self, tmp_path):
         job_file = write_job_file(tmp_path, 0, pbs_job_info(416))
         job_file.write_text("not json at all")
         assert PayuManager._recorded_ncpus(tmp_path) is None
 
-    def test_another_scheduler_records_nothing(self, tmp_path):
-        # Only PBS reports a Resource_List, so there is nothing to read for anything else.
+    def test_another_scheduler_records_nothing(self, tmp_path, caplog):
+        """Only PBS reports a Resource_List, so there is nothing to read for anything else. The file is named."""
         job_info = pbs_job_info(416)
         job_info["scheduler_type"] = "slurm"
-        write_job_file(tmp_path, 0, job_info)
-        assert PayuManager._recorded_ncpus(tmp_path) is None
+        job_file = write_job_file(tmp_path, 0, job_info)
+        with caplog.at_level(logging.DEBUG, logger="access.profiling.payu_manager"):
+            assert PayuManager._recorded_ncpus(tmp_path) is None
+        assert f"The Payu job file {job_file} records no PBS job information" in caplog.text
 
     def test_a_job_file_without_job_information_records_nothing(self, tmp_path):
         # Payu writes the timings but omits the scheduler keys when the scheduler query fails.
         write_job_file(tmp_path, 0, {"timings": {"payu_total_duration_seconds": 1.0}})
         assert PayuManager._recorded_ncpus(tmp_path) is None
 
-    def test_a_job_file_without_a_core_count_records_nothing(self, tmp_path):
+    def test_a_job_file_without_a_core_count_records_nothing(self, tmp_path, caplog):
+        """The file is named, since parsing a study logs this for every experiment and run."""
         job_info = pbs_job_info(416)
         del job_info["scheduler_job_info"]["Jobs"]["149764665.gadi-pbs"]["Resource_List"]
-        write_job_file(tmp_path, 0, job_info)
-        assert PayuManager._recorded_ncpus(tmp_path) is None
+        job_file = write_job_file(tmp_path, 0, job_info)
+        with caplog.at_level(logging.DEBUG, logger="access.profiling.payu_manager"):
+            assert PayuManager._recorded_ncpus(tmp_path) is None
+        assert f"The Payu job file {job_file} has no usable Resource_List.ncpus" in caplog.text
 
     def test_a_job_file_naming_another_job_records_nothing(self, tmp_path):
         write_job_file(tmp_path, 0, pbs_job_info(416, job_id="different.gadi-pbs") | {"scheduler_job_id": "149764665"})
