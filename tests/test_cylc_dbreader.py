@@ -56,7 +56,7 @@ def cylcdbreader():
 
 def test_missingdb(cylcdbreader, tmp_path):
     """Tests correct exception is raised when a non-existent file is passed to the reader."""
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(FileNotFoundError, match="missing.db is not a file or doesn't exist"):
         cylcdbreader.parse(tmp_path / "missing.db")
 
 

@@ -67,15 +67,13 @@ class MockProfilingManager(ProfilingManager[MockApplication]):
         archive_dir: Path | None = None,
         control_options: dict | None = None,
     ):
-        # Removed with the manager.
-        self._own_directories = tempfile.TemporaryDirectory()
-        own = Path(self._own_directories.name)
-        super().__init__(
-            own / "work" if work_dir is None else work_dir,
-            own / "archive" if archive_dir is None else archive_dir,
-            MockApplication(),
-            control_options=control_options,
-        )
+        if work_dir is None or archive_dir is None:
+            # Removed with the manager.
+            self._own_directories = tempfile.TemporaryDirectory()
+            own = Path(self._own_directories.name)
+            work_dir = own / "work" if work_dir is None else work_dir
+            archive_dir = own / "archive" if archive_dir is None else archive_dir
+        super().__init__(work_dir, archive_dir, MockApplication(), control_options=control_options)
 
         # Pre-generate experiments
         for path in paths:
@@ -630,12 +628,13 @@ def test_parse_profiling_data_skips_a_run_that_failed(caplog):
 
 @mock.patch("access.profiling.manager.Path.mkdir")
 @mock.patch("access.profiling.manager.ProfilingExperiment.archive")
-def test_archive_experiments(mock_archive, mock_mkdir):
+def test_archive_experiments(mock_archive, mock_mkdir, tmp_path):
     """Test the archive_experiments method of ProfilingManager."""
 
-    # Setup mock experiments
-    exp_paths = [Path("/fake/work_dir/exp1"), Path("/fake/work_dir/exp2"), Path("/fake/work_dir/exp3")]
-    manager = MockProfilingManager(exp_paths, ncpus=[4, 8, 16])
+    # Setup mock experiments, in the working directory, which their records state their paths relative to
+    work_dir = tmp_path / "work"
+    exp_paths = [work_dir / "exp1", work_dir / "exp2", work_dir / "exp3"]
+    manager = MockProfilingManager(exp_paths, ncpus=[4, 8, 16], work_dir=work_dir, archive_dir=tmp_path / "archive")
     manager.experiments["exp2"].status = ProfilingExperimentStatus.RUNNING
     manager.experiments["exp3"].status = ProfilingExperimentStatus.NEW
 
@@ -656,7 +655,7 @@ def test_archive_experiments(mock_archive, mock_mkdir):
         )
 
     # Only the finished experiment has a count worth keeping: its run is over, so the count cannot change.
-    assert manager._parse_ncpus_calls == [(Path("/fake/work_dir/exp1"), None)]
+    assert manager._parse_ncpus_calls == [(work_dir / "exp1", None)]
     assert manager.experiments["exp1"].record(manager.work_dir)["ncpus"] == 4
 
 

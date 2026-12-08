@@ -381,6 +381,7 @@ def test_profiling_experiment_archive_file_overwrite(mock_walker, mock_open, moc
 
     exp = ProfilingExperiment(path=tmp_path / "exp1")
     exp.status = ProfilingExperimentStatus.DONE
+    (tmp_path / "archive.tar.gz").touch()
 
     exp.archive(tmp_path / "archive", overwrite=True)
     mock_open.assert_called_with(tmp_path / f".archive.tar.gz.{os.getpid()}.tmp", "w:gz")
