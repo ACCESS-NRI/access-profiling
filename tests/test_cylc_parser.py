@@ -118,7 +118,7 @@ class TestFailedTasksAreSkipped:
     @pytest.mark.parametrize("missing", ["time_run", "time_run_exit"])
     def test_a_job_that_succeeded_without_a_run_time_is_left_out(self, tmp_path, caplog, missing):
         """A job that Cylc recorded as succeeded without recording when it started or ended has no run time, so it
-        is left out with a warning rather than stopping the database being read."""
+        is left out with a warning rather than stopping the database being read, and the jobs after it are read."""
         times = {"time_run": "2025-01-01T00:00:30Z", "time_run_exit": "2025-01-01T00:01:30Z", missing: None}
         dbpath = tmp_path / "cylc.db"
         self.write_task_jobs(
@@ -126,12 +126,13 @@ class TestFailedTasksAreSkipped:
             [
                 ("20250101T0000Z", "before", "2025-01-01T00:00:00Z", "2025-01-01T00:00:30Z", 0),
                 ("20250101T0000Z", "unrecorded", times["time_run"], times["time_run_exit"], 0),
+                ("20250101T0000Z", "after", "2025-01-01T00:02:00Z", "2025-01-01T00:02:10Z", 0),
             ],
         )
 
         data = CylcDBReader().parse(dbpath)
 
-        assert data["region"] == ["before_cycle20250101T0000Z"]
+        assert data["region"] == ["before_cycle20250101T0000Z", "after_cycle20250101T0000Z"]
         assert "Leaving out unrecorded_cycle20250101T0000Z" in caplog.text
 
     def test_a_table_without_a_job_that_succeeded_is_refused(self, tmp_path):

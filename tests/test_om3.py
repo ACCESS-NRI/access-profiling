@@ -781,6 +781,22 @@ class TestOM3ParseLayout:
         with pytest.raises(ValueError, match=rf"{match}, so 24 core\(s\) belong to nothing"):
             om3.parse_layout(path)
 
+    def test_a_range_that_overlaps_the_one_before_it(self, om3, tmp_path):
+        """The ocean starts at core 12, inside the shared range, which ends at 24, so 12 cores would run both."""
+        shared = ("cpl", "atm", "ice", "rof")
+        path = _write_runconfig(
+            tmp_path,
+            {
+                **{f"{realm}_ntasks": 24 for realm in shared},
+                **{f"{realm}_rootpe": 0 for realm in shared},
+                "ocn_ntasks": 192,
+                "ocn_rootpe": 12,
+            },
+        )
+
+        with pytest.raises(ValueError, match="'ocn' starts at core 12, but the components before it end at 24"):
+            om3.parse_layout(path)
+
     def test_a_shared_range_its_realms_leave_partly_idle(self, om3, tmp_path):
         """The range reaches core 48, but nothing runs on cores 24 to 35: they are idle in every realm."""
 
@@ -818,8 +834,12 @@ class TestOM3ParseLayout:
                 **{f"{realm}_ntasks": 48 for realm in ("cpl", "atm", "ice", "rof")},
                 **{f"{realm}_rootpe": 0 for realm in ("cpl", "atm", "ice", "rof", "ocn")},
             },
+            {
+                **{f"{realm}_ntasks": 48 for realm in ("cpl", "atm", "ice", "rof", "ocn")},
+                **{f"{realm}_rootpe": 0 for realm in ("cpl", "atm", "ice", "rof")},
+            },
         ],
-        ids=["every realm but one", "the cores of one"],
+        ids=["every realm but one", "the cores of one", "the first core of one"],
     )
     def test_a_pe_layout_missing_a_realm(self, om3, tmp_path, pelayout):
         """Either of its first core and its cores missing is too little to place it."""
