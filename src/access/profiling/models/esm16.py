@@ -15,14 +15,20 @@ A configuration is put together from the components of `access.profiling.models.
 CICE5, each the Payu submodel the control declares it as, with OASIS as a slot this package sets nothing in.
 
 The sea ice is written for the runtime-grid build of CICE5, `cice_access.exe`, which reads its grid and its blocks
-from `ice/cice_in.nml` and is what CICE5 installs from 2026.10.000 on. In December 2026 no release of ACCESS-ESM1.6
-installs it. The latest, `access-esm1p6/2026.04.002`, builds CICE5 2026.07.000 with its grid and its blocks compiled
+from `ice/cice_in.nml` and is what CICE5 installs from 2026.10.000 on. No release of ACCESS-ESM1.6 up to
+`access-esm1p6/2026.04.002` installs it. That release builds CICE5 2026.07.000 with its grid and its blocks compiled
 in, as `cice_access_360x300_30x300.exe`, which is the executable every released configuration with sea ice names. An
-experiment generated from a release names `cice_access.exe` instead and loads the release's module, so Payu finds no
-such executable, neither in the paths that module adds nor in the `bin` directory of the laboratory, and the run
-stops before the model starts. A study of a release therefore loads a build that installs `cice_access.exe` through
-`control_options`. ACCESS-ESM1.6 builds one in the prereleases of its pull request 221, the modules
-`access-esm1p6/pr221-<n>` under `/g/data/vk83/prerelease/modules`.
+experiment generated from a release with a layout names `cice_access.exe` instead and loads the release's module, so
+Payu finds no such executable, neither in the paths that module adds nor in the `bin` directory of the laboratory,
+and the run stops before the model starts. One planned without a layout keeps the control's executable. A study of
+a release with layouts therefore loads a build that installs `cice_access.exe` through `control_options`.
+ACCESS-ESM1.6 builds one in the prereleases of its pull request 221, the modules `access-esm1p6/pr221-<n>` under
+`/g/data/vk83/prerelease/modules`.
+
+The control options reach every experiment of the study, and `cice_access.exe` is the only CICE5 those prereleases
+install. An experiment without a layout therefore does not run under them either, since they do not install the
+executable it keeps. A study with experiments of both kinds states the `modules` in the changes of those that have
+a layout instead, and leaves them out of the control options.
 """
 
 from dataclasses import dataclass, replace
@@ -62,9 +68,9 @@ ESM16_CICE5: CICEPartitioning = CICEPartitioning(
 """How ACCESS-ESM1.6's CICE5 divides its grid.
 
 CICE5's grid is the ocean's. The partitioning is that of the runtime-grid build of CICE5, which reads its grid,
-its blocks and nprocs from the namelist, and which no release of ACCESS-ESM1.6 installs: see the module docstring.
-It distributes its blocks cartesian with one block row, and pins no block size, so the search chooses how the x
-extent is split and each rank receives one block spanning the full y extent.
+its blocks and nprocs from the namelist, and which no release of ACCESS-ESM1.6 up to `access-esm1p6/2026.04.002`
+installs: see the module docstring. It distributes its blocks cartesian with one block row, and pins no block size,
+so the search chooses how the x extent is split and each rank receives one block spanning the full y extent.
 """
 
 ESM16_PI_CONTROL_CORES: dict[str, int] = {ESM16_UM7_NAME: 256, ESM16_MOM5_NAME: 240, ESM16_CICE5_NAME: 12}
@@ -92,8 +98,9 @@ class ESM16Configuration(SubmodelsConfiguration):
             sea ice. What the search may choose about it follows from the partitioning rather than being
             assumed here.
         sea_ice_executable (str | None): The executable the sea ice submodel is to run: the runtime-grid build,
-            since the partitioning writes the grid and the blocks into the namelist. No release installs it, so a
-            study of one loads a build that does: see the module docstring. None leaves the control's own.
+            since the partitioning writes the grid and the blocks into the namelist. No release up to
+            `access-esm1p6/2026.04.002` installs it, so a study of one loads a build that does: see the module
+            docstring. None leaves the control's own.
         model_type (str): The model type identifier, as Payu defines it.
         model_name (str): The model's name, which names the root of the component tree with `name`.
         experiment_prefix (str): Prefix of the key of every layout of this configuration.
@@ -249,8 +256,8 @@ replace(ESM16_PI_CONTROL, name="historical")
 ```
 
 paired with their own control, such as `ESM16_HISTORICAL_SOURCE`: the package ships one for each of eighteen
-released configurations, at its latest release. Each of the releases with sea ice runs a CICE5 compiled for its grid,
-so a study of one loads a build with the runtime-grid CICE5 through `control_options`: see the module docstring.
+released configurations, at its latest release. Each of these releases with sea ice runs a CICE5 compiled for its
+grid, so a study of one loads a build with the runtime-grid CICE5 through `control_options`: see the module docstring.
 `ESM16_AMIP` describes a released configuration with other components.
 """
 
