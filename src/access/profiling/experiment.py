@@ -461,6 +461,21 @@ class ProfilingExperimentStatus(Enum):
     ARCHIVED = 5
 
 
+def _real_path(path: Path) -> Path:
+    """Returns a path with every symlink in it resolved, as far as they can be.
+
+    This is `os.path.realpath`, which leaves a loop of symlinks unresolved where it starts. `Path.resolve()` does the
+    same from Python 3.13, but raises `RuntimeError` before it, so an experiment holding a loop could not be archived.
+
+    Args:
+        path (Path): The path.
+
+    Returns:
+        Path: The path, absolute, with its symlinks resolved.
+    """
+    return Path(os.path.realpath(path))
+
+
 def _target_inside(link: Path, root: Path) -> Path | None:
     """Returns where a symlink points relative to the directory being archived, if it points inside it.
 
@@ -471,8 +486,8 @@ def _target_inside(link: Path, root: Path) -> Path | None:
     Returns:
         Path | None: The target of the link relative to root, or None if the target is outside root.
     """
-    target = link.resolve()
-    real_root = root.resolve()
+    target = _real_path(link)
+    real_root = _real_path(root)
     return target.relative_to(real_root) if target.is_relative_to(real_root) else None
 
 
@@ -541,7 +556,7 @@ def experiment_directory_walker(
             yield path, arcname
         elif not follow_symlinks:
             logger.info(
-                f"Leaving {path} out of the archive: it links outside the experiment, to {path.resolve()}, and "
+                f"Leaving {path} out of the archive: it links outside the experiment, to {_real_path(path)}, and "
                 "symlinks are not followed."
             )
         else:
@@ -573,7 +588,7 @@ def _follow(link: Path, arcname: Path, root: Path, followed: tuple[Path, ...]):
     Yields:
         Tuple[Path, Path]: A tuple containing the file path and its archive name.
     """
-    target = link.resolve()
+    target = _real_path(link)
     if target.is_dir():
         # The walk goes through real directories, so the link is followed for ever where its target holds the
         # directory the link is in, or that of a link followed on the way to it.
