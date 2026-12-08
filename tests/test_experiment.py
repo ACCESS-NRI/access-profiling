@@ -457,12 +457,15 @@ def setup_experiment_directory():
         file_link_in = root / Path("exp1/latest/logs/log.txt")
         file_link_in.symlink_to(root / Path("exp1/logs/profiling/log_01.txt"))
 
+        # Link inside experiment directory to a file that does not exist, which is kept as a link too
+        (root / Path("exp1/latest/logs/gone.txt")).symlink_to(root / Path("exp1/logs/profiling/gone.txt"))
+
         # Link to files outside experiment directory
         file_link_out = root / Path("exp1/another.log")
         file_link_out.symlink_to(root / Path("another.log"))
 
         # Symlinks inside the experiment directory, kept as links whether or not symlinks are followed
-        links_in = [Path("exp1/latest/logs/log.txt")]
+        links_in = [Path("exp1/latest/logs/log.txt"), Path("exp1/latest/logs/gone.txt")]
 
         if follow_symlinks:
             # Return files inside and outside experiment directory, and links pointing to files inside

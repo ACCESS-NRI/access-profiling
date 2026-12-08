@@ -136,6 +136,21 @@ def um7_malformed_data_extra_final_column():
 
 
 @pytest.fixture(scope="module")
+def um7_malformed_data_extra_header_column():
+    """Fixture with UM7 raw profiling data with an extra column at the end of the header, over rows as the UM writes
+    them"""
+    return r"""
+ MPP : Inclusive timer summary
+
+ WALLCLOCK  TIMES
+     ROUTINE                   MEAN   MEDIAN       SD   % of mean      MAX   (PE)      MIN   (PE)   COUNT
+  1 AS3 Atmos_Phys2        1308.30   1308.30      0.02       0.00%  1308.33 ( 118)  1308.26 ( 221)
+
+ CPU TIMES (sorted by wallclock times)
+    """
+
+
+@pytest.fixture(scope="module")
 def um7_malformed_data_extra_middle_column():
     """Fixture with UM7 raw profiling data with an extra column in the middle of a row, under the header the UM
     writes"""
@@ -370,6 +385,15 @@ def test_um7_parser_extra_final_column(tmp_path, um_parser, um7_malformed_data_e
     um7_log_file = tmp_path / "um7.log"
     um7_log_file.write_text(um7_malformed_data_extra_final_column)
     with pytest.raises(ValueError, match="Expected 1 regions in .*, found 0"):
+        um_parser.parse(um7_log_file)
+
+
+def test_um7_parser_extra_header_column(tmp_path, um_parser, um7_malformed_data_extra_header_column):
+    """Test that UM7 parsing fails when the header has an extra column at the end, the rows being as the UM writes
+    them: the extra header is left in the profiling section, as a line that is not a region"""
+    um7_log_file = tmp_path / "um7.log"
+    um7_log_file.write_text(um7_malformed_data_extra_header_column)
+    with pytest.raises(ValueError, match="Expected 2 regions in .*, found 1"):
         um_parser.parse(um7_log_file)
 
 

@@ -73,7 +73,7 @@ def test_wrong_cols(tmp_path, cylcdbreader):
     dbpath = tmp_path / "cylc.db"
     wrong_column_names = tuple(f"col{i}" for i in range(len(cylcdbreader._required_cols)))
     create_db(dbpath, table_name=cylcdbreader._table, columns=wrong_column_names)
-    with pytest.raises(RuntimeError, match="Expected table columns: "):
+    with pytest.raises(RuntimeError, match="Expected table columns: .*run_status"):
         cylcdbreader.parse(dbpath)
 
 

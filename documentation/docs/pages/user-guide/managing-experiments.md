@@ -234,7 +234,7 @@ once. A symlink that points to something outside the experiment is replaced by i
 followed. Otherwise it is left out, with an INFO message, because the archive could not be extracted with it.
 Archiving also leaves out, with an INFO message, what it could not keep or extract:
 
-- a symlink whose target does not exist
+- a symlink that is followed, but whose target does not exist
 - a symlink that points to a directory holding it, or holding a symlink followed on the way to it, since it would be
   followed for ever. Only the parts of that directory that the archive reaches another way are archived.
 - a symlink in a loop of symlinks, such as `a` linking to `b` and `b` to `a`, or a symlink that leads into one
