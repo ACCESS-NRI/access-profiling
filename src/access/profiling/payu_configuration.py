@@ -338,7 +338,9 @@ def read_calendar_runtime(directory: Path) -> dict | None:
 
     Payu's drivers of ACCESS-ESM1.5 and ACCESS-ESM1.6 read it, and write it into the namelists of every submodel when
     a run starts, so the namelists of the experiment directory may state another length, which the run does not use.
-    The drivers of ACCESS-OM2 and ACCESS-OM3 do not read it.
+    Payu's driver of ACCESS-OM3 does not read it. For ACCESS-OM2, Payu's MOM driver writes it into the `ocean_solo_nml`
+    group of `ocean/input.nml`, but the MOM5 of ACCESS-OM2 reads no length there. It runs for the length that
+    libaccessom2 gives every submodel, the `restart_period` of `accessom2.nml`.
 
     Args:
         directory (Path): Directory holding the `config.yaml`.

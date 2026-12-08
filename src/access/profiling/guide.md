@@ -55,7 +55,9 @@ The first cell imports what the notebook uses, and records the versions it runs 
 from access.config import FreeAllocation, MaxWastedCoreFractionConstraint, RankRatioGroupConstraint, RootAllocation
 
 from access.profiling import PayuManager, Region, show_versions
+from access.profiling.model_years import with_model_years_per_day
 from access.profiling.models.om3 import OM3_MC_100KM, OM3_MC_100KM_JRA_RYF_SOURCE
+from access.profiling.nci import service_units_per_model_year, with_cost
 
 show_versions()
 ```
@@ -173,8 +175,22 @@ ax.set(xlabel="Cores of the component", ylabel="Maximum time (s)");
 ```
 
 A plot returns the axes it drew on, and shows nothing itself. The notebook shows the figure at the end of the cell,
-and the semicolon keeps it from also printing the axes. The finished experiments are archived last, in a cell of its
-own:
+and the semicolon keeps it from also printing the axes.
+
+Two functions compute the cost of each size and the model years it simulates per day, from the time of its job,
+which is Payu's whole run. The cost is in NCI's service units, at the rate of the queue the jobs ran in: `"normalsr"`
+for nodes of 104 cores. Each function adds a log of its own, with one region, `"job"`, which the tables and the plots
+read as any other. The user guide explains both, at
+<https://access-profiling.readthedocs.io/latest/user-guide/scaling-studies/#cost-and-model-years-per-day>. This cell
+shows the cost of each size per model year:
+
+```python
+job = Region("payu", "payu_total_duration_seconds")
+costed = with_model_years_per_day(with_cost(best, "normalsr", job=job), job=job)
+costed.table(Region("cost", "job"), "ncpus", metric=service_units_per_model_year)
+```
+
+The finished experiments are archived last, in a cell of its own:
 
 ```python
 manager.archive_experiments()

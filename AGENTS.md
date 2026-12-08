@@ -200,8 +200,11 @@ guide with the change.
   of the whole job, which no component uses on its own, so don't charge a region at them. The job is named by the
   study, since no log records the walltime PBS charges: Payu's `payu_total_duration_seconds`, or the UM task's region
   of a Rose suite. `SU` (`nci.py`) and `model_year` (`run_length.py`) are dimensions of their own in pint's
-  application registry, so that a model year is never converted as a Julian year of 365.25 days. NCI charges for the
-  larger of the CPUs and the memory requested over the memory per CPU; only the CPUs are charged here, which the
+  application registry, so that a model year is never converted as a Julian year of 365.25 days. Each is defined only
+  where the registry lacks it, so that its module can be imported again, as autoreload does, and a unit of its name
+  and another dimension is refused (`_define_base_unit`). The units the two compute in are made at import, as those of
+  the metrics are, so that a registry a notebook makes pint's application registry later changes nothing. NCI charges
+  for the larger of the CPUs and the memory requested over the memory per CPU; only the CPUs are charged here, which the
   docstrings and the pages say. `with_cost` refuses a queue without a rate and an unknown `ncpus`. Both refuse a job
   that is not one `Region`, a job region that is missing or has more than one `tmax`, and, through `with_log`, data
   with runs and results with their log already. Where the application states no run length (rAM3, CM3), or the model

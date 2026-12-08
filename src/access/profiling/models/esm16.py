@@ -142,14 +142,16 @@ class ESM16Configuration(SubmodelsConfiguration):
         """Returns the model years one run simulates, as Payu works out its length.
 
         The length is the `calendar: runtime:` of `config.yaml`. With sea ice, Payu's ACCESS-ESM1.6 driver requires
-        it, and reads its years, months and days, leaving out any seconds. The years and months are counted exactly,
-        but days are refused. The driver adds them to the date the run starts on the proleptic Gregorian calendar,
-        and then leaves out each 29 February they span where CICE5's calendar has no leap years. How many model years
-        a number of days makes therefore depends on the dates of the run, whichever calendar CICE5 runs. A
-        configuration without sea ice, such as `amip`, is run by Payu's UM driver instead, which adds the seconds too.
-        It runs the UM's calendar, the proleptic Gregorian, so that its days and seconds are refused. Without a
-        runtime, the UM driver keeps the `RUN_TARGET_END` of the UM's namelist, which is not read here, so that a
-        configuration without one is refused.
+        it, and gives CICE5 and OASIS its years, months and days, leaving out any seconds. Payu's drivers of the UM
+        and of MOM5 add the seconds to the runs of their own submodels, so seconds other than 0 are refused: the
+        submodels would run for different lengths. A month counts as a twelfth of a year, but days are refused. The
+        driver adds them to the date the run starts on the proleptic Gregorian calendar, and then leaves out each 29
+        February they span where CICE5's calendar has no leap years. How many model years a number of days makes
+        therefore depends on the dates of the run, whichever calendar CICE5 runs. A configuration without sea ice,
+        such as `amip`, is run by Payu's UM driver alone, which adds the seconds to the days. It runs the UM's
+        calendar, the proleptic Gregorian, so that its days and seconds are refused. Without a runtime, the UM driver
+        keeps the `RUN_TARGET_END` of the UM's namelist, which is not read here, so that a configuration without one
+        is refused.
 
         Args:
             output_dir (Path): Directory holding the configuration files. Must contain a `config.yaml`.
@@ -159,8 +161,8 @@ class ESM16Configuration(SubmodelsConfiguration):
 
         Raises:
             FileNotFoundError: If the directory has no `config.yaml`.
-            ValueError: If `config.yaml` states no calendar runtime, if it states days where there is sea ice, or if
-                the length cannot be turned into model years exactly.
+            ValueError: If `config.yaml` states no calendar runtime, if it states days or seconds where there is sea
+                ice, or if the length cannot be turned into model years exactly.
         """
         config_path = output_dir / "config.yaml"
         runtime = read_calendar_runtime(output_dir)
@@ -177,6 +179,12 @@ class ESM16Configuration(SubmodelsConfiguration):
                 f"{source} states {runtime['days']} days. Payu adds them to the date the run starts on the Gregorian "
                 "calendar, leaving out each 29 February they span where CICE5 has no leap years, so how many model "
                 "years they make depends on the dates of the run. State the run length in whole months or years."
+            )
+        elif runtime.get("seconds"):
+            raise ValueError(
+                f"{source} states {runtime['seconds']} seconds. Payu adds them to the runs of the UM and MOM5, but "
+                "leaves them out of those of CICE5 and OASIS, so the submodels would run for different lengths. State "
+                "the run length in whole months or years."
             )
         else:
             seconds = 0

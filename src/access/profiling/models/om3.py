@@ -575,11 +575,16 @@ class OM3Configuration(PayuConfiguration):
         for component in self.concurrent:
             placed.append((ranges[component.name][0], _om3_leaf(component.name, ranges[component.name][1])))
 
-        # Each range has to start where the one before it ended, and the first of them at the first core.
-        # Anything else leaves cores between the ranges that no component accounts for, which a tree of
-        # components running side by side has no way to express.
+        # Each range has to start where the one before it ended, and the first of them at the first core. A range
+        # starting earlier shares cores with those before it, and one starting later leaves cores between the ranges
+        # that no component accounts for. A tree of components running side by side has no way to express either.
         expected = 0
         for rootpe, sub_layout in placed:
+            if rootpe < expected:
+                raise ValueError(
+                    f"{sub_layout.name!r} starts at core {rootpe}, but the components before it end at {expected}, "
+                    f"so it would share cores {rootpe} to {min(rootpe + sub_layout.n_cores, expected) - 1} with them."
+                )
             if rootpe != expected:
                 raise ValueError(
                     f"{sub_layout.name!r} starts at core {rootpe}, but the components before it end at "

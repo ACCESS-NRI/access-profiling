@@ -4,6 +4,7 @@
 import logging
 from pathlib import Path
 
+import pint
 import pytest
 import xarray as xr
 from conftest import ParsedStudy, make_component_dataset, timed, timed_study, values_of
@@ -51,6 +52,19 @@ class TestWithModelYearsPerDay:
 
         assert ds[tmax].pint.units == tmax.units
         assert ds[model_years_per_day].pint.units == model_years_per_day.units
+        assert set(ds.coords) == {"region"}
+
+    def test_a_registry_made_pints_after_the_import_changes_nothing(self):
+        """A notebook may make a registry of its own pint's application registry after importing the package. The
+        data parsed after it is quantified in the units of the metrics, made at import, and so is the throughput."""
+        previous = pint.get_application_registry().get()
+        pint.set_application_registry(pint.UnitRegistry())
+        try:
+            fast = with_model_years_per_day(timed_study(), job=JOB)
+        finally:
+            pint.set_application_registry(previous)
+
+        assert values_of(fast, "fast", model_years_per_day, "throughput") == [48.0]
 
     def test_the_other_logs_are_kept_as_they_were(self):
         study = timed_study()

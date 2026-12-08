@@ -399,9 +399,21 @@ class TestESM16ModelYears:
 
         assert manager._parse_attrs(tmp_path, None) == {MODEL_YEARS: 1.0}
 
-    def test_seconds_with_a_sea_ice_are_left_out(self, esm16, tmp_path):
-        """Payu's ACCESS-ESM1.6 driver reads the years, months and days of the runtime, and not its seconds."""
+    def test_seconds_with_a_sea_ice_are_refused(self, esm16, tmp_path):
+        """Payu's drivers of the UM and of MOM5 add them to the runs of their submodels, but its ACCESS-ESM1.6 driver
+        leaves them out of those of CICE5 and OASIS. A year and 86400 seconds from 0101-01-01 are 366 days of the UM,
+        and 365 of CICE5."""
         self._config(tmp_path, "    years: 1\n    months: 0\n    days: 0\n    seconds: 86400\n")
+
+        with pytest.raises(
+            ValueError,
+            match=r"config.yaml states 86400 seconds. Payu adds them to the runs of the UM and MOM5, but leaves them "
+            r"out of those of CICE5 and OASIS, so the submodels would run for different lengths\.",
+        ):
+            esm16.parse_model_years(tmp_path)
+
+    def test_no_seconds_with_a_sea_ice_leave_the_years(self, esm16, tmp_path):
+        self._config(tmp_path, "    years: 1\n    months: 0\n    days: 0\n    seconds: 0\n")
 
         assert esm16.parse_model_years(tmp_path) == 1.0
 

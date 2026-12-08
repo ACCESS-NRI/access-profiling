@@ -40,6 +40,8 @@ ACCESS-OM3, ACCESS-AM3, ACCESS-rAM3 and ACCESS-CM3.
 - Parsers for the timers of FMS (MOM5 and MOM6), ESMF, CICE and the UM, and for the records of Payu and Cylc.
 - Presets for ACCESS-ESM1.5, ACCESS-ESM1.6, ACCESS-OM2 and ACCESS-OM3, run with Payu, and for ACCESS-AM3,
   ACCESS-rAM3 and ACCESS-CM3, run with Cylc and Rose.
+- The cost of each job on Gadi, in NCI's service units, and the model years it simulates per day
+  ([Scaling studies](https://access-profiling.readthedocs.io/latest/user-guide/scaling-studies/#cost-and-model-years-per-day)).
 
 ## Documentation
 

@@ -615,6 +615,14 @@ class TestOM3ModelYears:
 
         assert om3.parse_model_years(path) == 1.0
 
+    @pytest.mark.parametrize("calendar", [{}, {"calendar": "360_DAY"}], ids=["none", "unknown"])
+    def test_years_are_read_whatever_the_calendar(self, om3, tmp_path, calendar):
+        """The calendar is read only for a length in days or shorter units, so a clock stating none, or one this
+        package does not know, still gives the years."""
+        path = self._clock(tmp_path, stop_n=2, stop_option="nyears", **calendar)
+
+        assert om3.parse_model_years(path) == 2.0
+
     @pytest.mark.parametrize("stop_option", ["nmonths", "nmonth"])
     def test_months_are_twelfths_of_a_year(self, om3, tmp_path, stop_option):
         """A month is a twelfth of a year in every calendar."""
@@ -794,7 +802,11 @@ class TestOM3ParseLayout:
             },
         )
 
-        with pytest.raises(ValueError, match="'ocn' starts at core 12, but the components before it end at 24"):
+        with pytest.raises(
+            ValueError,
+            match=r"'ocn' starts at core 12, but the components before it end at 24, so it would share cores 12 to 23 "
+            r"with them\.$",
+        ):
             om3.parse_layout(path)
 
     def test_a_shared_range_its_realms_leave_partly_idle(self, om3, tmp_path):

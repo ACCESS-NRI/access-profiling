@@ -1,14 +1,17 @@
 # Copyright 2025 ACCESS-NRI and contributors. See the top-level COPYRIGHT file for details.
 # SPDX-License-Identifier: Apache-2.0
 
+import importlib.util
 import logging
 from pathlib import Path
 
+import pint
 import pytest
 import xarray as xr
 from conftest import ParsedStudy, make_component_dataset, timed, timed_study, values_of
 from pint import Unit
 
+from access.profiling import nci
 from access.profiling.metrics import tmax
 from access.profiling.model_years import model_years_per_day, with_model_years_per_day
 from access.profiling.nci import GADI_CHARGE_RATES, service_units, service_units_per_model_year, with_cost
@@ -22,10 +25,21 @@ COST = Region("cost", "job")
 class TestGadiChargeRates:
     """The charge rates of Gadi's queues, in SU per CPU-hour, which a study names its queue to look up."""
 
-    def test_the_normal_queues_charge_two_su_per_cpu_hour(self):
-        """The rate of the queues most studies run in, Cascade Lake's and Sapphire Rapids'."""
-        assert GADI_CHARGE_RATES["normal"] == 2.0
-        assert GADI_CHARGE_RATES["normalsr"] == 2.0
+    def test_the_rates_are_those_of_ncis_queue_limits_page(self):
+        """Every queue of Gadi's CPU nodes, at the rate NCI's Queue Limits page stated on 2026-12-08, and no other."""
+        assert dict(GADI_CHARGE_RATES) == {
+            "normal": 2.0,
+            "express": 6.0,
+            "hugemem": 3.0,
+            "megamem": 5.0,
+            "normalsr": 2.0,
+            "expresssr": 6.0,
+            "normalbw": 1.25,
+            "expressbw": 3.75,
+            "hugemembw": 1.25,
+            "megamembw": 1.25,
+            "normalsl": 1.5,
+        }
 
     def test_an_express_queue_charges_three_times_its_normal_queue(self):
         """NCI's express queues trade a higher rate for a shorter wait."""
@@ -48,6 +62,16 @@ class TestServiceUnits:
         assert not (1 * Unit("SU")).is_compatible_with("hour")
         assert not (1 * service_units_per_model_year.units).is_compatible_with("SU / hour")
 
+    def test_the_module_can_be_imported_again(self):
+        """As IPython's autoreload does to a module whose file changed, finding SU defined already. It runs in a module
+        object of its own, so that the suite's module, and the metrics the tests hold, are left as they were."""
+        spec = importlib.util.spec_from_file_location("nci_again", nci.__file__)
+        again = importlib.util.module_from_spec(spec)
+
+        spec.loader.exec_module(again)
+
+        assert again.service_units.units == service_units.units
+
     def test_a_smaller_cost_is_better(self):
         assert not service_units.larger_is_better
         assert not service_units_per_model_year.larger_is_better
@@ -63,6 +87,18 @@ class TestWithCost:
         assert values_of(costed, "fast", service_units, "cost") == [104.0]
         assert values_of(costed, "slow", service_units, "cost") == [208.0]
         assert values_of(with_cost(timed_study(), "express", job=JOB), "fast", service_units, "cost") == [312.0]
+
+    def test_a_time_in_other_units_is_charged_in_hours(self):
+        """90 minutes on 4 CPUs in the normal queue, at 2 SU per CPU-hour, cost 12 SU."""
+        minutes = xr.Dataset(
+            {tmax: xr.DataArray([90.0], dims=["region"]).pint.quantify("minute")}, coords={"region": ["Total"]}
+        )
+        study = ParsedStudy([Path("exp1")], ncpus=[4], datasets=[{"payu": minutes}])
+
+        costed = with_cost(study, "normal", job=JOB)
+
+        assert values_of(costed, "exp1", service_units, "cost") == [12.0]
+        assert values_of(costed, "exp1", tmax, "cost") == [5400.0]
 
     def test_the_time_charged_is_that_of_the_region_named(self):
         """Whatever its label, since the cost is the experiment's, not the region's."""
@@ -88,6 +124,19 @@ class TestWithCost:
         assert ds[service_units].pint.units == service_units.units
         assert ds[service_units_per_model_year].pint.units == service_units_per_model_year.units
         assert set(ds.coords) == {"region"}
+
+    def test_a_registry_made_pints_after_the_import_changes_nothing(self):
+        """A notebook may make a registry of its own pint's application registry after importing the package. The
+        data parsed after it is quantified in the units of the metrics, made at import, and so is the cost."""
+        previous = pint.get_application_registry().get()
+        pint.set_application_registry(pint.UnitRegistry())
+        try:
+            costed = with_cost(timed_study(fast=0.25), "normal", job=JOB)
+        finally:
+            pint.set_application_registry(previous)
+
+        assert values_of(costed, "fast", service_units, "cost") == [104.0]
+        assert values_of(costed, "fast", service_units_per_model_year, "cost") == [416.0]
 
     def test_the_other_logs_are_kept_as_they_were(self):
         """No region of them is given a cost, since the CPUs of the job are not those of a region."""

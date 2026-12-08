@@ -918,6 +918,7 @@ class ProfilingResults:
 
         A log computed rather than parsed is read as any other is, its regions named with `Region(log, ...)`. The
         function computing it makes a dataset for each experiment, along a `region` dimension, and this adds them.
+        A dataset with a `run` dimension is refused, since every reader would refuse the results it gave.
         The logs the experiments have are kept as they are, and the datasets given are copied, so that the results do
         not change under a caller who goes on editing them. Every dataset is a deep copy, and the results this is
         called on are left as they were.
@@ -932,7 +933,7 @@ class ProfilingResults:
         Raises:
             ValueError: If these results hold no experiments, if their profiling data still has a 'run' dimension, if
                 an experiment has a log of that name already, if `data` does not name every experiment and no other,
-                or if a dataset has no `region` dimension.
+                or if a dataset has no `region` dimension or has a `run` dimension.
         """
         exp_names = self._names()
         held = [exp_name for exp_name in exp_names if log in self.data[exp_name]]
@@ -953,6 +954,13 @@ class ProfilingResults:
             raise ValueError(
                 f"The data of experiments {without_regions} has no 'region' dimension, along which the regions of a "
                 "log are read."
+            )
+        with_runs = [exp_name for exp_name in exp_names if "run" in data[exp_name].dims]
+        if with_runs:
+            raise ValueError(
+                f"The data of experiments {with_runs} has a 'run' dimension, which every reader of the results would "
+                "refuse. Give the log one value of each region and metric, computing it from results whose runs are "
+                "reduced."
             )
         return self._with_data(
             {
