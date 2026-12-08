@@ -1353,13 +1353,22 @@ class TestSelectExperiments:
 
     def test_a_list_of_names_is_refused(self, block_study):
         """Each name is a value of its own, which a list given as one value is not."""
-        with pytest.raises(ValueError, match="are lists, sets or mappings.*Give each value as an argument of its own"):
+        with pytest.raises(
+            ValueError, match="are or hold lists, sets or mappings.*Give each value as an argument of its own"
+        ):
             block_study.select_experiments("experiment", ["exp-0002", "exp-0004"])
 
-    @pytest.mark.parametrize("values", [[1, 4], {1, 4}, {"blocks": 4}], ids=["list", "set", "mapping"])
+    @pytest.mark.parametrize(
+        "values",
+        [[1, 4], {1, 4}, {"blocks": 4}, (1, [4])],
+        ids=["list", "set", "mapping", "tuple holding a list"],
+    )
     def test_a_list_a_set_or_a_mapping_of_values_is_refused(self, block_study, values):
-        """No value of a coordinate equals one, so nothing would be selected, and no error said why."""
-        with pytest.raises(ValueError, match="of 'blocks' are lists, sets or mappings"):
+        """No value of a coordinate equals one, so nothing would be selected, and no error said why. A tuple holding
+        one is a Hashable, but cannot be hashed."""
+        with pytest.raises(
+            ValueError, match=r"of 'blocks' are or hold lists, sets or mappings.*Give a value of several numbers"
+        ):
             block_study.select_experiments("blocks", values)
 
     def test_a_tuple_of_names_is_one_value(self, block_study):

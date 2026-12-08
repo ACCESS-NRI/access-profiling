@@ -158,6 +158,38 @@ def log_of(values, pes=None):
     return ProfilingLog(filepath=Path("/fake/timers.log"), parser=parser)
 
 
+class TestWhatAParserLeavesOut:
+    """A parser may leave a value out as None, as a log without a column for it does, and a result may hold no
+    region at all."""
+
+    @pytest.mark.parametrize(
+        ("values", "pes", "others"),
+        [([None, 2.0], None, [2.0]), ([[None, 2.0], [3.0, 4.0]], [0, 1], [2.0, 3.0, 4.0]), ([None, 3], None, [3.0])],
+        ids=["flat", "per-PE", "with whole numbers"],
+    )
+    def test_a_value_left_out_as_none_is_nan(self, values, pes, others):
+        """As a metric a node of a hierarchical result leaves out is, so that the variable is one of numbers, whose
+        statistics across runs can be taken, rather than one of objects."""
+        dataset = log_of({pemax: values}, pes).parse()
+
+        magnitudes = dataset[pemax].pint.magnitude.flatten()
+        assert magnitudes.dtype == float
+        assert math.isnan(magnitudes[0])
+        assert magnitudes[1:].tolist() == others
+
+    @pytest.mark.parametrize("result", [{"region": [], tmax: []}, {}], ids=["flat", "hierarchical"])
+    def test_a_result_with_no_region_is_refused(self, result):
+        """As the parsers of the package refuse a table with no row: a parser that read nothing cannot have read the
+        log, and an empty dataset would be plotted as if the log held nothing."""
+        parser = mock.Mock(spec=ProfilingParser)
+        parser.metrics = [tmax]
+        parser.parse.return_value = result
+        log = ProfilingLog(filepath=Path("/fake/timers.log"), parser=parser)
+
+        with pytest.raises(ValueError, match=r"Mock read no region in '/fake/timers.log', so it cannot have read"):
+            log.parse()
+
+
 class TestDataThatContradictsItsMetrics:
     """ProfilingLog.parse refuses data that no log of timers holds, which only a parser that misread its log returns.
 
@@ -213,10 +245,21 @@ class TestDataThatContradictsItsMetrics:
         ids=["flat", "per-pe"],
     )
     def test_a_value_left_out_as_none_contradicts_nothing(self, values, pes):
-        """A parser can leave a value out as None, which is passed over as NaN is, in a variable of objects."""
+        """A parser can leave a value out as None, which is made NaN, and is passed over as NaN is."""
         dataset = log_of(values, pes).parse(ncpus=8)
 
         assert dataset[tmax].pint.magnitude.tolist() == values[tmax]
+
+    def test_numbers_given_as_strings_are_compared_as_numbers(self):
+        """As "5.0" is below "10.0", which it is not as a string."""
+        dataset = log_of({tmin: ["5.0", "1.0"], tmax: ["10.0", "2.0"]}).parse()
+
+        assert list(dataset.region.values) == ["Region 1", "Region 2"]
+
+    def test_a_value_that_is_not_a_number_is_refused(self):
+        """The check compares numbers, so a parser that read text where a number is cannot have read the log."""
+        with pytest.raises(ValueError, match="could not convert string to float"):
+            log_of({tmin: ["abc", "1.0"], tmax: ["abd", "2.0"]}).parse()
 
     def test_per_pe_data_is_checked_pe_by_pe(self):
         log = log_of({tmin: [[1.0, 1.0], [1.0, 3.0]], tmax: [[2.0, 2.0], [2.0, 2.0]]}, pes=[0, 1])

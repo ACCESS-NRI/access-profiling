@@ -59,7 +59,8 @@ class TimingTableParser(ProfilingParser):
 
 The method returns a dictionary. The names of the regions are under `"region"`, and the values of each metric are
 under the metric itself, in the same order as the regions. All the metrics of `_metrics` must be there. The values
-are plain numbers, in the units of the metric. The units are added later, when the values are put in a dataset.
+are plain numbers, in the units of the metric. The units are added later, when the values are put in a dataset. A
+value that the log does not give can be `None`, which becomes NaN.
 
 If the file is not in the expected format, raise a `ValueError`. Do not return the part that you could read,
 because it would then be plotted as if it was complete. If a run may not write the log at all, or may write it
@@ -92,7 +93,8 @@ Data variables:
 `ProfilingLog` also checks the values against what their metrics are, as explained in
 [Logs and metrics](../user-guide/logs-and-metrics.md#things-to-watch-for). For example, no minimum time can be above
 the average time of its region. If your parser reads the columns of a log in the wrong order, this check is likely to
-catch it, with a `ValueError` that names the regions.
+catch it, with a `ValueError` that names the regions. A result with no region at all is refused with a `ValueError`
+too, since a parser that read nothing cannot have read the log.
 
 ## New metrics
 

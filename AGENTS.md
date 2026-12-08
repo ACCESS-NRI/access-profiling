@@ -168,8 +168,9 @@ guide with the change.
   dimension for per-PE data and quantifies each metric with its units; a parser returns the plain dict, in one of
   the three shapes [Adding a parser](documentation/docs/pages/developer-guide/adding-a-parser.md) describes, with
   every metric it declares, or `ProfilingLog.parse` raises `KeyError`; a node of a hierarchical one may leave a
-  metric out, which `flatten_hierarchical` makes NaN. A parser raises `ValueError` on a log not in its format, and
-  `ProfilingLog.parse` raises it on data that contradicts its metrics (`_refuse_contradictions`): `tmin`, `tavg`
+  metric out, which `flatten_hierarchical` makes NaN, and a value given as None is made NaN too, so that no variable
+  is one of objects. A parser raises `ValueError` on a log not in its format, and `ProfilingLog.parse` raises it on a
+  result with no region and on data that contradicts its metrics (`_refuse_contradictions`): `tmin`, `tavg`
   or `tmed`, and `tmax` out of order, or a `pemin` or `pemax` outside the CPUs of the job, which
   `parse_profiling_data` reads before the logs to give it. It gives none where the logs come from jobs of several
   sizes: the tasks of a suite (`_one_job_writes_every_log`, False for `CylcRoseManager`, whose `ncpus` is the job of

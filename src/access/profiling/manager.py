@@ -1780,8 +1780,8 @@ class ProfilingManager(ABC, Generic[AppT]):
 
         Raises:
             Exception: Whatever the parser of a log that is not optional raises, or the ValueError of
-                ProfilingLog.parse() for such a log whose data contradicts its metrics, with a note naming the
-                experiment.
+                ProfilingLog.parse() for such a log whose parser read no region, or whose data contradicts its
+                metrics, with a note naming the experiment.
         """
         # A run that finished since the last look is one whose data is wanted now, so ask before deciding
         # which experiments have any.
@@ -1829,7 +1829,8 @@ class ProfilingManager(ABC, Generic[AppT]):
 
         Raises:
             Exception: Whatever the parser of a log that is not optional raises, or the ValueError of
-                ProfilingLog.parse() for such a log whose data contradicts its metrics.
+                ProfilingLog.parse() for such a log whose parser read no region, or whose data contradicts its
+                metrics.
         """
         data = {}
         for log_name, run_logs in self.profiling_logs(exp_path, run_path).items():
