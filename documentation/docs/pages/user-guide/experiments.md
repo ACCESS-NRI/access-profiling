@@ -34,6 +34,7 @@ created from it. Here we create a [`PayuManager`][access.profiling.payu_manager.
         lab_dir=Path("/scratch/tm70/model_scaling"),
         control_options={
             "config.yaml": {
+                "modules": {"use": ["/g/data/vk83/prerelease/modules"], "load": ["access-esm1p6/pr221-2"]},
                 "manifest": {"reproduce": {"exe": False}},
                 "postscript": "REMOVE",
             }
@@ -41,7 +42,14 @@ created from it. Here we create a [`PayuManager`][access.profiling.payu_manager.
     )
     ```
 
-    The control options tell Payu not to insist on the exact executables of the release, and they remove the
+    The `modules` entry tells Payu where to find the modules and which build of ACCESS-ESM1.6 to load. The study
+    needs it, because its experiments run `cice_access.exe`, the CICE5 that reads its grid and its blocks when it
+    runs. The module of the release does not install this executable, so without the entry every run stops before
+    the model starts. Here we load a prerelease build that installs it. Check that this module is still available
+    on Gadi, and adapt its path and its version to the build you want to profile.
+    [ACCESS models](../access/index.md#access-esm16) says which builds install the executable.
+
+    The other control options tell Payu not to insist on the exact executables of the release, and they remove the
     post-processing script of the release, which is not needed for profiling.
 
 === "ACCESS-OM3"

@@ -41,9 +41,29 @@ CICE5 can only run on a number of cores that divides 360.
 
 To run a layout, a few files are changed. `config.yaml` gets the number of cores of each submodel, and requests
 the total number of cores of the layout as `ncpureq`. The decomposition of each component goes into its own file:
-`atmosphere/um_env.yaml`, `ocean/input.nml` and `ice/cice_in.nml`. The sea ice runs `cice_access.exe`, which is
-the `sea_ice_executable` of the configuration, and gets its grid, its blocks and its number of processes from
-`ice/cice_in.nml`.
+`atmosphere/um_env.yaml`, `ocean/input.nml` and `ice/cice_in.nml`. `config.yaml` also names `cice_access.exe` as the
+executable of the sea ice, which is the `sea_ice_executable` of the configuration. This is the CICE5 that reads its
+grid, its blocks and its number of processes from `ice/cice_in.nml` when it runs.
+
+One thing in the releases needs a control option, whose format is described in
+[Experiments with Payu](payu.md#generating-the-experiments). The `modules` of `config.yaml` name the build of the
+model that Payu loads, and Payu looks for the executables in that build. No release of ACCESS-ESM1.6 up to
+`access-esm1p6/2026.04.002` installs `cice_access.exe`. The releases with sea ice run `cice_access_360x300_30x300.exe`
+instead, a CICE5 that has its grid and its blocks compiled in. It is the only CICE5 of the module that they load,
+`access-esm1p6/2026.04.000` or `access-esm1p6/2026.04.002`. A study of one of these releases therefore has to load a
+module that installs `cice_access.exe`. The prerelease builds of
+[pull request 221 of ACCESS-ESM1.6](https://github.com/ACCESS-NRI/ACCESS-ESM1.6/pull/221) install it. Their modules
+are `access-esm1p6/pr221-<n>`, under `/g/data/vk83/prerelease/modules`.
+[Creating the manager](../user-guide/experiments.md#creating-the-manager) shows the control option that loads one.
+Without it, Payu does not find `cice_access.exe`. Every run then stops before the model starts, and Payu reports
+`Executable for ice model not found on path`. The `amip` configuration has no sea ice, so it needs no such module.
+
+A control option reaches every experiment of the study. An experiment without a layout, as a
+[configuration choice](../user-guide/configuration-choices.md) can ask for, keeps the layout of the control and its
+executable too. The only CICE5 that the prerelease builds install is `cice_access.exe`, so such an experiment does
+not run under them. A study with experiments of both kinds therefore gives the `modules` in the changes of those
+that have a layout, and not as a control option. [The changes of a choice](payu.md#the-changes-of-a-choice)
+describes their format, in which a list is wrapped in another list.
 
 | Log | Parser | Component | Read from |
 |---|---|---|---|

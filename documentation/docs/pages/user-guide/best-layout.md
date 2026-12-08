@@ -224,6 +224,10 @@ For the release's own layout of ACCESS-ESM1.6, for example, they are:
  'ocean/input.nml': {'ocean_model_nml': {'layout': '16, 15'}}}
 ```
 
+Note that these changes make the sea ice run `cice_access.exe`. A configuration that uses them therefore also has to
+load a build that installs this executable. The branch of the experiment already does, through the `modules` entry
+of [Creating the manager](experiments.md#creating-the-manager).
+
 Keep in mind that the differences between the layouts are often small. If the timings change as much from one
 run to the next, the ranking does not mean much. [Run-to-run variability](run-to-run-variability.md) shows how to
 check this, and how to rank the layouts by their fastest or their typical run.
