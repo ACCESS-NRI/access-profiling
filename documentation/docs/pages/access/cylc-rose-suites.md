@@ -78,7 +78,9 @@ resolution. `am3_from_control` reads them in the same order. It also reads `EXPT
 configurations that the `opts=` of `rose-suite.conf` names, from `opt/rose-suite-<key>.conf`. A key of `opts=` must
 have its file, unless it is written in brackets, as `(key)`. Otherwise Rose stops with an error, and
 `am3_from_control` raises `FileNotFoundError`. Rose splits `opts=` into keys as a shell splits words, so a quote left
-open stops it with an error too, and `am3_from_control` raises `ValueError`.
+open stops it with an error too, and `am3_from_control` raises `ValueError`. It also raises `ValueError` for a file
+that the package cannot read, such as one with an empty header `[]`, which Rose reads. The message names the file and
+the line.
 
 A Rose configuration file can import other configurations too, in an `import=` setting before its first section.
 Rose then reads their settings where the file itself states none. For example, an imported `rose-suite.conf` can state
@@ -251,7 +253,8 @@ with, so a string carries its own quotes, as in `"'tm70'"`. These are the rules 
 - A setting that the suite ignores, written `!KEY=` or `!!KEY=`, is enabled where it stands. This is what
   `rose suite-run -D` does with such a setting.
 - A setting written more than once, such as under two headers of its section, is set where it is written last.
-  This is the line that Rose reads. The other lines of the setting are deleted.
+  This is the line that Rose reads. The lines that write it in another state than that line, such as `!KEY=` above
+  `KEY=`, are deleted. The others keep their values, which the line written last overrides.
 - A setting named with its marks, such as `!KEY`, is refused. Name the setting without them.
 - A section that the file does not have is refused, and so is one that the file ignores. Where the header of a
   section is written more than once, the header written last says whether the file ignores the section.
@@ -283,17 +286,19 @@ undoes each change. To make such a change, make it in that optional configuratio
 `opts=`, in the control. An `import=` setting undoes nothing, since Rose reads an imported setting only where the file
 itself has none.
 
-An optional configuration that cannot be read is refused, since whether it undoes a change cannot be told. Rose reads
-some files that the package cannot: an empty header `[]`, which takes Rose back to the settings of no section, and a
-header with blanks before it or inside its brackets.
+An optional configuration that cannot be read is refused, since whether it undoes a change cannot be told. So is a
+Rose configuration that you change, if it cannot be read. Rose reads some files that the package cannot. One is a file
+with an empty header `[]`, which takes Rose back to the settings of no section. Others have a header with blanks before
+it or inside its brackets, or a setting whose name starts with `[`, such as `[a]=1`.
 
 The keys given when the suite runs are not known when the experiments are generated. These are the keys of
 `rose suite-run -O`, and of the variables `ROSE_SUITE_OPT_CONF_KEYS` and `ROSE_APP_OPT_CONF_KEYS`, such as the
 resolution that selects the optional configuration of the UM in ACCESS-AM3. Their optional configurations are not
-checked. The `opts=` setting is read as the changes leave it, so a key that they add to it is checked, and one that they
-take out of it is not. The optional configurations themselves are checked as the suite has them before the changes. This
-means that a change to an optional configuration is not taken into account, and is not checked against those that Rose
-applies after it either.
+checked. The manager never passes `-O`, and it refuses to run the suites while `ROSE_SUITE_OPT_CONF_KEYS` names a key,
+as [Running the suites](#running-the-suites) describes. The `opts=` setting is read as the changes leave it, so a key
+that they add to it is checked, and one that they take out of it is not. The optional configurations themselves are
+checked as the suite has them before the changes. This means that a change to an optional configuration is not taken
+into account, and is not checked against those that Rose applies after it either.
 
 A file that you change can be a symbolic link, as `rose-suite.conf` is in the suites of ACCESS-AM3. The file is read
 through the link, and the copy has the changed file in place of the link, with the permissions of the file that the
@@ -384,6 +389,13 @@ trigger points past the final cycle point, as `held`. The manager cannot tell th
 so such a suite stays RUNNING. You can also run a suite by hand, with `rose suite-run` in its directory, and the
 manager follows it in the same way.
 
+`run_experiments` runs `rose suite-run` in the environment of your notebook. There, the variable
+`ROSE_SUITE_OPT_CONF_KEYS` can name keys of optional configurations. Rose applies these over the `rose-suite.conf` of
+every suite, after those of its `opts=`. Generation does not check them, so the suites would not run as their
+experiments record. For this reason, `run_experiments` refuses to run any suite while the variable names a key. Unset
+it, for example with `del os.environ["ROSE_SUITE_OPT_CONF_KEYS"]`, or add its keys to the `opts=` setting of
+`rose-suite.conf`, in the control or in the changes, where they are checked.
+
 ## Running failed suites again
 
 To run the failed suites again, use `run_experiments(retry_failed=True)`. Without it, the table that
@@ -438,7 +450,9 @@ How many CPUs did each experiment use? As for Payu, the answer is the number of 
 PBS. This includes the cores that are left idle to fill whole nodes. To find it, the manager first works out how
 many CPUs the layout needs, from the `[jinja2:suite.rc]` section of the configuration that the run used. This is
 the copy that `rose suite-run` keeps in the run directory, `log/rose-suite-run.conf`, or the `rose-suite.conf` of
-the suite if there is no such copy. The layout of the suite is read from the same file. For
+the suite if there is no such copy. The copy has the optional configurations that Rose applied over the file. The
+`rose-suite.conf` of the suite is read with those that its `opts=` names, as Rose applies them, and is refused where
+its `import=` names other configurations, which are not read. The layout of the suite is read from the same file. For
 the UM, this is the product of the two extents of its process grid, plus the ranks of the I/O server, times the
 OpenMP threads of each rank. The ranks of any other component that the suite runs are then added, such as those of
 the ocean and the sea ice of ACCESS-CM3. The two nests of ACCESS-rAM3 run as jobs of their own, so that suite needs
@@ -618,7 +632,7 @@ These are the messages you may see when you generate and run the experiments of 
 | `... states its walltime in no variable of rose-suite.conf, ...` | The suite states its walltime in another file, as ACCESS-rAM3 does. Plan its experiments with `plan_experiments`, as in [The changes of an experiment](#the-changes-of-an-experiment). |
 | `The changes of a scaling study set <variable> in rose-suite.conf, ...` | The `changes` of `plan_scaling_experiments` set the variable that states the walltime, which its `walltime` argument gives. Remove it from the changes. |
 | `The changes to ... set ..., which ... writes ignored or with another value. ...` or `..., whose section ... ignores. ...` | The optional configurations that the `opts=` of the file names would undo the change when Rose runs the suite. The message names the one that undoes each change. Make the change in it instead, or remove its key from `opts=`, in the control. |
-| `..., an optional configuration that the opts= of ... names, cannot be read (...), ...` | The optional configuration holds what the package cannot read, such as an empty header `[]`, or a header with blanks before it or inside its brackets. Write it without them, or remove its key from `opts=`, in the control. |
+| `... cannot be read (...). Rose reads some files that cannot be read here: ...` | The Rose configuration holds what the package cannot read, at the line that the message gives. This can be an empty header `[]`, a header with blanks before it or inside its brackets, or a setting whose name starts with `[`. Write the file without them, in the control. Where the message says that the file is an optional configuration that `opts=` names, you can also remove its key from `opts=`. |
 | `There is no ..., the optional configuration of the key '...' for .... ...` | The `opts=` of a file of the control names a key whose optional configuration does not exist. Rose refuses to run the suite too. Add the file, or write the key in brackets, as `(key)`, where the file may be missing. |
 | `Cannot add ... to [...] of ..., which writes the section under ... headers: ...` | The file writes the header of the section more than once, and the setting is not in the section, so it cannot be added. Write the setting in the control under one of the headers, with any value, or write the section under one header. |
 | `... has no section [...] in use, ...` | The file has no such section, or ignores it where it writes its header last. Check the name of the section in the file. |
@@ -627,6 +641,7 @@ These are the messages you may see when you generate and run the experiments of 
 | `The changes set ... to ..., which is not a string. ...` | A value of a Rose configuration is given as a number. Give it as a string, as the file is to state it. |
 | `The changes name the file ..., which is reached through the symbolic link ... to a directory. ...` | Writing the file would change a file in the directory that the link leads to. Name the file through that directory instead, if it is in the suite. |
 | `The name of the application, '...', cannot begin the name of a suite, ...` | The name has a character that the name of a directory of a suite cannot have. Give the configuration another name. |
+| `ROSE_SUITE_OPT_CONF_KEYS is set, to '...'. ...` | Rose would apply the optional configurations of these keys over every suite, and generation did not check them. Unset the variable, or add its keys to `opts=`, as in [Running the suites](#running-the-suites). |
 | `[exp-...] [FAIL] Suite "..." appears to be running` | Cylc is still running the failed suite that you asked to run again. Stop it with `cylc stop --kill`, as in [Running failed suites again](#running-failed-suites-again). |
 
 ## Other suites

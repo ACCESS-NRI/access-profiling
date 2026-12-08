@@ -952,7 +952,7 @@ def test_parse_profiling_data_errors_outside_the_swallowed_set_propagate(single_
 
 
 class GrammarError(Exception):
-    """An error of a parser's own, as lark raises on a Rose configuration it cannot read."""
+    """An error of a parser's own, as a YAML parser raises on a file it cannot read."""
 
 
 class TestParsingReadsWhatTellsTheExperimentsApart:

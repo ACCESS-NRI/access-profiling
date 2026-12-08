@@ -237,7 +237,7 @@ guide with the change.
   `attrs` under `MODEL_YEARS` and a failure as `attrs_error`, and records nothing: they are not in the record.
 - **Parsing reads what tells the experiments apart, once.** While an experiment's directory is open,
   `parse_profiling_data` reads its CPUs and, where it was given none, its layout, and keeps both on the experiment. One
-  that cannot be read, whatever the reader raises (a Rose or a YAML parser raises errors of its own), is kept as
+  that cannot be read, whatever the reader raises (a YAML parser raises errors of its own), is kept as
   `ncpus_error` or `layout_error`, as archiving keeps going past it, and raised with the experiment's name by the reader
   that needs it, so one unreadable count stops no other analysis.
 - **`select_best_run` keeps a run that took place; `aggregate_runs` does not.** The first picks one run by one metric
@@ -483,7 +483,8 @@ guide with the change.
 - `CylcRoseManager` reads the `#PBS -l ncpus=` requests in the job scripts Cylc submitted, and takes the smallest
   that covers the layout; when no job asked for that many, it reports the layout's own count. Its layout is read from
   the same file (`_suite_conf`, through `_parse_layout`): the run's `log/rose-suite-run.conf`, else the suite's
-  `rose-suite.conf`, so the two never disagree. That count is
+  `rose-suite.conf`, so the two never disagree. The second is read with the optional configurations that its `opts=`
+  names, as Rose runs it, and refused where its `import=` is in use (`_suite_variables`). That count is
   `RoseSuiteConfiguration.occupied_cpus`: the components' counts added up, or the largest of them where the
   components share the cores (`CoreSharing.SHARED`, rAM3's nests, each a job of its own). A process grid counts its
   I/O server, which is never part of a layout, and none where the suite writes its variable ignored, since Rose then
@@ -512,7 +513,9 @@ guide with the change.
   included, which would overwrite each other. Rose files are read with `RoseConfParser` from access-config-utils,
   through `read_section`, which keeps what Rose uses (`RoseConfig.active`): it leaves out what Rose ignores (`!KEY`,
   `!!KEY`), and reads a setting or a section written both in use and ignored in the state written last, as Rose does.
-  A section written so holds the settings under every header of its name, in the order of the file.
+  A section written so holds the settings under every header of its name, in the order of the file. A file the parser
+  cannot read, such as one with an empty header `[]`, which Rose reads, is refused with a `ValueError` naming it
+  (`_parse`), wherever one is parsed.
 - **Presets are module-level values with a docstring on the line after**, which is what puts them in the API
   reference. A model ships a preset per distinct layout, and a control source per configuration, beside the presets
   rather than on them: at the configuration's latest release tag, at its `dev-*` branch while it has no release, or at
@@ -540,7 +543,10 @@ guide with the change.
   `subprocess.run`, and nothing calls git or the Cylc CLI. A failed suite retried is run with `rose suite-run --new`,
   which deletes its run directory first, since the database of the failed run would still read as failed. Rose refuses a
   suite still running, as a failed one usually is, so the user stops it with `cylc stop --kill` first, which
-  `run_experiments` and the Cylc Rose suites page say: running it here would be a fourth command. PBS's view of a job is
+  `run_experiments` and the Cylc Rose suites page say: running it here would be a fourth command. Nothing passes
+  `rose suite-run` an `-O`, and `CylcRoseManager.run_experiments` refuses to run while `ROSE_SUITE_OPT_CONF_KEYS` names
+  a key, as `_refuse_payu_lab_path` refuses `PAYU_LAB_PATH`: Rose would apply the optional configurations of its keys,
+  which generation never checked, over every suite, and the suites would not run as recorded. PBS's view of a job is
   the `qstat -f -F json` record Payu keeps in its job files; PBS itself is asked only about a latest run whose job file
   records no verdict, to tell a run still going from one PBS killed (`PayuManager._job_is_over`), or records success
   with more runs to come (`payu_n_runs` above 1), whose job submits the next run, and writes its job file, only after

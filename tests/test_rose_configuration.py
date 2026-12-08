@@ -14,7 +14,7 @@ from access.config import (
     RootAllocation,
     iter_layouts,
 )
-from conftest import fake_parser, write_suite_conf
+from conftest import fake_parser, grid_of, layout_of, write_suite_conf
 
 from access.profiling.rose_configuration import (
     SUITE_CONF,
@@ -85,6 +85,32 @@ class TestReadSection:
     def test_a_file_that_is_not_there_is_refused(self, tmp_path):
         with pytest.raises(FileNotFoundError, match="rose-suite.conf"):
             read_section(tmp_path / "rose-suite.conf", "jinja2:suite.rc")
+
+    @pytest.mark.parametrize(
+        ("text", "where"),
+        [
+            ("[jinja2:suite.rc]\nPROCX=6\n[]\nroot-dir=x\n", "line 3 col 2"),
+            (" [jinja2:suite.rc]\nPROCX=6\n", "line 1 col 2"),
+            ("[ jinja2:suite.rc ]\nPROCX=6\n", "line 1 col 2"),
+            ("[jinja2:suite.rc]\nPROCX=6\n[a]=1\n", "line 3 col 4"),
+        ],
+        ids=[
+            "an empty header",
+            "a header with blanks before it",
+            "a header with blanks inside its brackets",
+            "a setting whose name starts with a bracket",
+        ],
+    )
+    def test_a_file_the_parser_cannot_read_is_refused(self, tmp_path, text, where):
+        """Rose reads each of these, but the parser cannot, so the file is named with the line, rather than the parser's
+        own error raised alone."""
+        conf = tmp_path / "rose-suite.conf"
+        conf.write_text(text)
+
+        with pytest.raises(
+            ValueError, match=rf"^{re.escape(str(conf))} cannot be read \(Unexpected.* at {where}\)\. Rose"
+        ):
+            read_section(conf, "jinja2:suite.rc")
 
     @pytest.mark.parametrize(
         ("text", "expected"),
@@ -199,7 +225,9 @@ class TestReadSectionWithAnOptionalConfiguration:
         conf, opt = self.files(tmp_path, bad if faulty == "conf" else good, bad if faulty == "opt" else good)
         path = conf if faulty == "conf" else opt
 
-        with pytest.raises(Exception, match=rf"(?s)at line 3 col 2\b.*\nwhile reading {re.escape(str(path))}$"):
+        with pytest.raises(
+            ValueError, match=rf"^{re.escape(str(path))} cannot be read \(Unexpected.* at line 3 col 2\)"
+        ):
             read_section(conf, "namelist:nlsizes", [opt])
 
     def test_one_that_is_not_there_is_refused(self, tmp_path):
@@ -230,7 +258,9 @@ class TestReadSectionWithAnOptionalConfiguration:
         second = tmp_path / "opt/rose-app-amip.conf"
         second.write_text("[namelist:nlsizes]\n[]\n")
 
-        with pytest.raises(Exception, match=rf"(?s)at line 2 col 2\b.*\nwhile reading {re.escape(str(second))}$"):
+        with pytest.raises(
+            ValueError, match=rf"^{re.escape(str(second))} cannot be read \(Unexpected.* at line 2 col 2\)"
+        ):
             read_section(conf, "namelist:nlsizes", [first, second])
 
 
@@ -270,6 +300,12 @@ class TestOptConfPaths:
 
         assert opt_conf_paths(conf) == []
 
+    def test_a_bracket_inside_a_line_starts_no_header(self, tmp_path):
+        """A header starts its line, as Rose reads one, so `opts=` below a comment naming a section is the file's."""
+        conf = self.app(tmp_path, "# The sizes of [namelist:nlsizes] are those of N96e.\nopts=a\n", ["a"])
+
+        assert opt_conf_paths(conf) == [tmp_path / "opt/rose-app-a.conf"]
+
     def test_opts_read_from_a_text(self, tmp_path):
         """As the file is to be written: the optional configurations are still those beside it."""
         conf = self.app(tmp_path, "opts=a\n", ["a", "b"])
@@ -284,6 +320,14 @@ class TestOptConfPaths:
             tmp_path / "opt/rose-app-b.conf",
             tmp_path / "opt/rose-app-c.conf",
         ]
+
+    @pytest.mark.parametrize("key", ["(a", "a)"])
+    def test_a_key_bracketed_on_one_side_must_have_one(self, tmp_path, key):
+        """Only `(key)` names one that may be missing, as Rose reads it: `(a` names `opt/rose-app-(a.conf`."""
+        conf = self.app(tmp_path, f"opts={key}\n", ["a"])
+
+        with pytest.raises(FileNotFoundError, match=rf"There is no .*opt/rose-app-{re.escape(key)}\.conf, the option"):
+            opt_conf_paths(conf)
 
     @pytest.mark.parametrize(("head", "keys"), [("opts=a\n", []), ("", ["a"])], ids=["of opts", "given"])
     def test_a_key_not_in_brackets_must_have_one(self, tmp_path, head, keys):
@@ -318,7 +362,9 @@ class TestOptConfPaths:
     def test_settings_it_cannot_read_are_named_with_the_file(self, tmp_path):
         conf = self.app(tmp_path, "opts=a\n=b\n", ["a"])
 
-        with pytest.raises(Exception, match=rf"while reading {re.escape(str(conf))}$"):
+        with pytest.raises(
+            ValueError, match=rf"^{re.escape(str(conf))} cannot be read \(Unexpected.* at line 2 col 1\)"
+        ):
             opt_conf_paths(conf)
 
     def test_a_file_that_is_not_there_is_refused(self, tmp_path):
@@ -374,7 +420,9 @@ class TestRefuseImport:
         opt = tmp_path / "opt/rose-app-a.conf"
         opt.write_text("=b\n")
 
-        with pytest.raises(Exception, match=rf"while reading {re.escape(str(opt))}$"):
+        with pytest.raises(
+            ValueError, match=rf"^{re.escape(str(opt))} cannot be read \(Unexpected.* at line 1 col 1\)"
+        ):
             refuse_import(conf, opt_conf_paths(conf))
 
 
@@ -629,10 +677,13 @@ class TestRoseSuiteConfiguration:
 
         assert SUITE.occupied_cpus(conf) == 8 * 2 + 6
 
-    def test_an_io_server_the_suite_does_not_write_is_refused(self, tmp_path):
+    @pytest.mark.parametrize("other", ["", "[env]\n!IOS=6\n"], ids=["nowhere", "ignored in another section"])
+    def test_an_io_server_the_suite_does_not_write_is_refused(self, tmp_path, other):
         """As any other variable is: a configuration naming a variable the file lacks, such as one misspelt, describes
-        another suite, and a count without the I/O server would look right."""
+        another suite, and a count without the I/O server would look right. A setting of its name that another section
+        ignores is no variable of the suite."""
         conf = write_suite_conf(tmp_path, {"PROCX": "4", "PROCY": "2", "OMPTHR": "2", "OCN_NPROC": "6"})
+        conf.write_text(conf.read_text() + other)
 
         with pytest.raises(ValueError, match="Cannot find the variable IOS in"):
             SUITE.occupied_cpus(conf)
@@ -651,6 +702,25 @@ class TestRoseSuiteConfiguration:
         conf.write_text(text + "PROCX=4\nPROCY=2\nOMPTHR=2\nOCN_NPROC=6\n")
 
         assert SUITE.occupied_cpus(conf) == cpus
+
+    def test_the_optional_configurations_of_opts_are_read_over_the_file(self, tmp_path):
+        """As Rose applies them when it runs the suite, so the layout and the CPUs are those it runs. The copy of the
+        file a run records has them applied already, and no `opts=`."""
+        conf = write_suite_conf(tmp_path, {"PROCX": "4", "PROCY": "2", "OMPTHR": "1", "IOS": "0", "OCN_NPROC": "6"})
+        conf.write_text("opts=hires\n" + conf.read_text())
+        (tmp_path / "opt").mkdir()
+        (tmp_path / "opt/rose-suite-hires.conf").write_text("[jinja2:suite.rc]\nPROCX=8\nIOS=2\n")
+
+        assert SUITE.occupied_cpus(conf) == 8 * 2 + 2 + 6
+        assert grid_of(sub_layout(layout_of(SUITE.parse_layout(tmp_path)), "UM")) == (8, 2)
+
+    def test_a_suite_that_imports_others_is_refused(self, tmp_path):
+        """Rose reads their variables too, where the file states none, and they are not read here."""
+        conf = write_suite_conf(tmp_path, {"PROCX": "4", "PROCY": "2", "OMPTHR": "1", "IOS": "0", "OCN_NPROC": "6"})
+        conf.write_text("import=base\n" + conf.read_text())
+
+        with pytest.raises(ValueError, match=rf"^{re.escape(str(conf))} states import as base\. Rose reads"):
+            SUITE.occupied_cpus(conf)
 
     def test_components_sharing_the_cores_occupy_as_many_as_the_largest(self, tmp_path):
         """As ACCESS-rAM3's nests do, each a job of its own on the same nodes."""
@@ -782,6 +852,15 @@ class TestModelYears:
 
         with pytest.raises(ValueError, match="Cannot find the variable RESUB in"):
             self.CYCLING.read_model_years(tmp_path / SUITE_CONF)
+
+    def test_the_optional_configurations_of_opts_are_read_over_the_file(self, tmp_path):
+        """As Rose applies them: here one that has a suite cycling yearly cycle monthly."""
+        conf = write_suite_conf(tmp_path, {"RESUB": "'P1Y'"})
+        conf.write_text("opts=monthly\n" + conf.read_text())
+        (tmp_path / "opt").mkdir()
+        (tmp_path / "opt/rose-suite-monthly.conf").write_text("[jinja2:suite.rc]\nRESUB='P1M'\n")
+
+        assert self.CYCLING.read_model_years(conf) == pytest.approx(1 / 12)
 
     def test_the_file_a_run_recorded_is_read_as_the_suite_is(self, tmp_path):
         """CylcRoseManager reads the copy of the variables the run recorded, with read_model_years."""

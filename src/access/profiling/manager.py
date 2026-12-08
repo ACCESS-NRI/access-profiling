@@ -1532,7 +1532,7 @@ class ProfilingManager(ABC, Generic[AppT]):
                 # The run is over, so the count can no longer change. Kept in the archive's record, it is not
                 # read out of the tarball again. A count that cannot be read now is left to be read from the
                 # tarball when the experiment is parsed, rather than stopping the other experiments being archived,
-                # whatever the reader raised: a Rose or a YAML parser raises errors of its own.
+                # whatever the reader raised: a YAML parser raises errors of its own.
                 try:
                     self._ncpus(branch)
                 except Exception as error:
@@ -1865,7 +1865,7 @@ class ProfilingManager(ABC, Generic[AppT]):
         if experiment.ncpus is None:
             try:
                 experiment.ncpus = self.parse_ncpus(exp_path, run_path)
-            # Whatever the reader raises: a Rose or a YAML parser raises errors of its own, and one experiment whose
+            # Whatever the reader raises: a YAML parser raises errors of its own, and one experiment whose
             # count cannot be read stops no other analysis, the reason being raised by the reader that needs it. The
             # reason names the type of the error, which its message alone, such as a KeyError's quoted key, may not.
             except Exception as error:
