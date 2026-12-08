@@ -378,9 +378,12 @@ guide with the change.
   enabled where it stands, and one written more than once set where it is written last, with `RoseConfig.enable`, which
   adds no setting to a section written under several headers in use, so that is refused), any other by text replacement,
   refused where the text does not occur. A `.conf` change that the optional configurations named by the file's `opts=`
-  would undo is refused too (`_refuse_undone`), since Rose applies them over the file and the experiment would not run
-  as recorded: the last of them, in Rose's order, to write the setting writes it ignored or with another value, or the
-  last to write the header of its section ignores it. One that cannot be read is refused, as it cannot be checked.
+  would undo is refused too (`_refuse_undone`), and so is one to an app's file that the optional configuration its task
+  applies would undo, where the configuration's `app_opt_conf_variables` names the variable of `rose-suite.conf`
+  selecting it (AM3's `EXPT_HORIZ_ATM`, read by `RoseSuiteConfiguration.app_opt_conf_keys` as the changes leave the
+  file). Rose applies them over the file and the experiment would not run as recorded: the last of them, in Rose's
+  order, to write the setting writes it ignored or with another value, or the last to write the header of its section
+  ignores it. One that cannot be read is refused, as it cannot be checked.
   `import=` undoes nothing, since Rose reads what it imports only where the file has no setting. A regenerated
   experiment's `.conf` files are edited in its copy, so that a correction made there by hand survives, and its other
   files are taken from the control again, since replacing a text twice can apply it twice. A plan's walltime goes into
@@ -545,9 +548,10 @@ guide with the change.
   which deletes its run directory first, since the database of the failed run would still read as failed. Rose refuses a
   suite still running, as a failed one usually is, so the user stops it with `cylc stop --kill` first, which
   `run_experiments` and the Cylc Rose suites page say: running it here would be a fourth command. Nothing passes
-  `rose suite-run` an `-O`, and `CylcRoseManager.run_experiments` refuses to run while `ROSE_SUITE_OPT_CONF_KEYS` names
-  a key, as `_refuse_payu_lab_path` refuses `PAYU_LAB_PATH`: Rose would apply the optional configurations of its keys,
-  which generation never checked, over every suite, and the suites would not run as recorded. PBS's view of a job is
+  `rose suite-run` an `-O`, and `CylcRoseManager.run_experiments` refuses to run while `ROSE_SUITE_OPT_CONF_KEYS` or
+  `ROSE_APP_OPT_CONF_KEYS` names a key, as `_refuse_payu_lab_path` refuses `PAYU_LAB_PATH`: Rose would apply the
+  optional configurations of their keys, which generation never checked, over every suite or over the app of a task the
+  second reaches, and the suites would not run as recorded. PBS's view of a job is
   the `qstat -f -F json` record Payu keeps in its job files; PBS itself is asked only about a latest run whose job file
   records no verdict, to tell a run still going from one PBS killed (`PayuManager._job_is_over`), or records success
   with more runs to come (`payu_n_runs` above 1), whose job submits the next run, and writes its job file, only after

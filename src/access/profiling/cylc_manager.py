@@ -22,6 +22,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+from collections.abc import Sequence
 from contextlib import closing
 from pathlib import Path, PurePosixPath
 
@@ -380,25 +381,30 @@ def _undoes(opt: RoseConfig, section: str, key: str, value: str) -> bool | None:
     return key not in settings or settings[key] != value
 
 
-def _refuse_undone(conf_path: Path, text: str, changes: list[dict], file: str) -> None:
-    """Refuses changes to a Rose configuration that the optional configurations its `opts=` names would undo.
+def _refuse_undone(conf_path: Path, text: str, changes: list[dict], file: str, opt_keys: Sequence[str] = ()) -> None:
+    """Refuses changes to a Rose configuration that the optional configurations Rose applies over it would undo.
 
-    Rose applies those over the file when it runs the suite, one after another, so the last of them to write a setting
+    These are those that its `opts=` names, then those of the keys that the suite has the task of an app apply, which
+    `RoseSuiteConfiguration.app_opt_conf_keys` reads from the suite's variables, such as the configuration of the UM's
+    resolution in ACCESS-AM3. Rose applies them over the file, one after another, so the last of them to write a setting
     decides what the suite runs with. That one undoes the change where it writes the setting ignored, which leaves the
     suite without it, or in use with another value, which replaces it. Every setting of a section is undone too where
     the last of them to write the header of the section ignores it. Where one of them writes the header more than once,
     the header written last says whether it ignores the section. One that writes it in use after one that ignores it
     keeps the settings of the file. What `import=` names undoes nothing, since Rose reads the settings of an imported
-    configuration only where the file has none. The keys given when the suite or a task is run, by `rose suite-run -O`,
-    `ROSE_SUITE_OPT_CONF_KEYS` or `ROSE_APP_OPT_CONF_KEYS`, cannot be seen here. `run_experiments` passes no `-O`, and
-    refuses to run while `ROSE_SUITE_OPT_CONF_KEYS` names any key. `opts=` is read as the changes leave it, and the
-    optional configurations it names are those of the suite on disk, not as the changes leave them.
+    configuration only where the file has none. The other keys given when the suite or a task is run, by
+    `rose suite-run -O`, `ROSE_SUITE_OPT_CONF_KEYS`, `ROSE_APP_OPT_CONF_KEYS` or variables of the suite that the
+    configuration does not name, cannot be seen here. `run_experiments` passes no `-O`, and refuses to run while either
+    environment variable names any key. `opts=` is read as the changes leave it, and the optional configurations are
+    those of the suite on disk, not as the changes leave them.
 
     Args:
         conf_path (Path): The file, in the suite the experiment is copied from, or in its copy where it is regenerated.
         text (str): The text of the file with the changes made to it.
         changes (list[dict]): The changes made to it, `{section: {setting: value}}`, which `_edit_conf` has made.
         file (str): The file's path in the suite, for a message.
+        opt_keys (Sequence[str]): The keys of the optional configurations that the suite has the task of the file's
+            app apply, after those of `opts=`. None are, by default.
 
     Raises:
         FileNotFoundError: If the optional configuration of a key of `opts=` not in brackets does not exist.
@@ -415,7 +421,7 @@ def _refuse_undone(conf_path: Path, text: str, changes: list[dict], file: str) -
     # The optional configuration that undoes each setting, and that ignores each section, or None, where one decides.
     undoing: dict[tuple[str, str], Path | None] = {}
     ignoring: dict[str, Path | None] = {}
-    for opt_path in opt_conf_paths(conf_path, text=text):
+    for opt_path in opt_conf_paths(conf_path, opt_keys, text=text):
         opt = _optional_configuration(opt_path, file)
         for section in {section for section, _ in values if section}:
             ignores = _ignores(opt, section)
@@ -435,10 +441,42 @@ def _refuse_undone(conf_path: Path, text: str, changes: list[dict], file: str) -
     if undone:
         raise ValueError(
             f"The changes to {file} set {'; '.join(undone)}. Rose applies the optional configurations that the opts= "
-            "of the file names over it, in that order, so the experiment would not run with the values written. Make "
-            "each change in the optional configuration named, the last to write the setting or the header of its "
-            "section, instead, or remove its key from the opts= of the file, in the control."
+            "of the file names over it, in that order, and then any that the suite has the task of its app apply, so "
+            "the experiment would not run with the values written. Make each change in the optional configuration "
+            "named, the last to write the setting or the header of its section, instead, or remove its key from the "
+            "opts= of the file, in the control."
         )
+
+
+def _refuse_opt_conf_keys() -> None:
+    """Refuses to run a suite while the environment names keys of optional configurations that Rose would apply.
+
+    `rose suite-run` applies those of `ROSE_SUITE_OPT_CONF_KEYS` over `rose-suite.conf`, and `rose task-run` those of
+    `ROSE_APP_OPT_CONF_KEYS` over the `rose-app.conf` of a task's app, wherever the variable reaches the task.
+    Generation checks neither, so a suite would not run as its experiment records.
+
+    Raises:
+        RuntimeError: If either variable names any key.
+    """
+    for variable, command, applied_over, conf in (
+        ("ROSE_SUITE_OPT_CONF_KEYS", "rose suite-run", "the rose-suite.conf of each suite", "rose-suite.conf"),
+        (
+            "ROSE_APP_OPT_CONF_KEYS",
+            "rose task-run",
+            "the rose-app.conf of the app of each task it reaches",
+            "the app's rose-app.conf",
+        ),
+    ):
+        # As Rose reads it: a value with no key in it applies none.
+        keys = os.environ.get(variable, "")
+        if keys.strip():
+            raise RuntimeError(
+                f"{variable} is set, to '{keys}'. {command} would apply the optional configurations of these keys "
+                f"over {applied_over}, which generation does not check, so the suites would not run as their "
+                f"experiments record. Unset it, for example with `del os.environ['{variable}']` in a notebook, and try "
+                f"again. To run the suites with these keys, add them to the opts= of {conf}, in the control or in the "
+                "changes of the experiments, where generation checks them."
+            )
 
 
 def _replace_text(text: str, layers: list[dict], file: str) -> str:
@@ -579,7 +617,9 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
             ValueError: If the application's name cannot begin the name of a suite, if the changes are not of the
                 shape `_by_file` takes, if a plan states a walltime and the application no `walltime_variable` or the
                 plan's changes set it, if a Rose configuration cannot be parsed, if a change cannot be made, or if the
-                optional configurations would undo one, or one of them cannot be parsed, as `_refuse_undone` says.
+                optional configurations would undo one, or one of them cannot be parsed, as `_refuse_undone` says, or
+                if the variable naming that of an app is not a quoted string, as
+                `RoseSuiteConfiguration.app_opt_conf_keys` says.
         """
         if _SUITE_NAME.fullmatch(self.application.name) is None:
             raise ValueError(
@@ -589,6 +629,7 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
             )
         walltime_variable = self.application.walltime_variable
         texts: dict[tuple[Path, str], str] = {}
+        checked: set[tuple[Path, str, tuple[str, ...]]] = set()
         edits = {}
         for plan in plans:
             layers = [_by_file(control_options), _by_file(plan.changes)]
@@ -616,6 +657,7 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
             # again, since replacing a text a second time can apply it twice: 3600 would become 36000, then 360000.
             conf_dir = self.experiments[plan.name].path if plan.regenerating else control_dir
             files = {}
+            conf_changes = {}
             for file in dict.fromkeys(file for layer in layers for file in layer):
                 changes = [layer[file] for layer in layers if file in layer]
                 is_conf = Path(file).suffix == ".conf"
@@ -623,11 +665,43 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
                 key = (source, repr(changes))
                 if key not in texts:
                     texts[key] = (_edit_conf if is_conf else _replace_text)(source.read_text(), changes, file)
-                    if is_conf:
-                        _refuse_undone(conf_dir / file, texts[key], changes, file)
                 files[file] = texts[key]
+                if is_conf:
+                    conf_changes[file] = changes
+            self._refuse_undone_edits(conf_dir, files, conf_changes, checked)
             edits[plan.name] = files
         return edits
+
+    def _refuse_undone_edits(
+        self,
+        conf_dir: Path,
+        files: dict[str, str],
+        conf_changes: dict[str, list[dict]],
+        checked: set[tuple[Path, str, tuple[str, ...]]],
+    ) -> None:
+        """Refuses the changes to the Rose configurations of one experiment that optional configurations would undo.
+
+        This is done once every file of the experiment is edited, since the variables of its `rose-suite.conf` can name
+        an optional configuration that the task of an app applies over the app's file. Changes to a file checked
+        already, against the same optional configurations, are not checked again.
+
+        Args:
+            conf_dir (Path): The directory the experiment's Rose configurations are read from.
+            files (dict[str, str]): The text of each file the experiment changes, keyed by its path in the suite.
+            conf_changes (dict[str, list[dict]]): The changes made to each Rose configuration, keyed likewise.
+            checked (set[tuple[Path, str, tuple[str, ...]]]): The file, the changes and the keys of each check made,
+                which this adds to.
+
+        Raises:
+            FileNotFoundError: For the reasons `_refuse_undone` and `RoseSuiteConfiguration.app_opt_conf_keys` give.
+            ValueError: For the reasons they give.
+        """
+        for file, changes in conf_changes.items():
+            opt_keys = self.application.app_opt_conf_keys(file, conf_dir / SUITE_CONF, files.get(SUITE_CONF))
+            check = (conf_dir / file, repr(changes), tuple(opt_keys))
+            if check not in checked:
+                _refuse_undone(conf_dir / file, files[file], changes, file, opt_keys)
+                checked.add(check)
 
     def _refuse_plans(self, plans: list[ExperimentPlan]) -> None:
         """Refuses the planned experiments whose changes could not be written into a copy of the control suite.
@@ -664,7 +738,8 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
           value}}`, with those of no section under `""`. A value is a string, written as the file is to state it,
           so a Jinja2 string carries its quotes. A setting the section lacks is added, but for a section the file
           writes under several headers in use, and one the file ignores is enabled. A section the file lacks is
-          refused, and so is a change that the optional configurations named by the file's `opts=` would undo, as
+          refused, and so is a change that the optional configurations named by the file's `opts=`, or by the
+          variable of the suite that the application's `app_opt_conf_variables` names for the file, would undo, as
           `_refuse_undone` says, since Rose applies them over the file.
         - any other file takes texts to replace, `{old text: new text}`. Every occurrence is replaced, and a text
           that does not occur is refused.
@@ -691,7 +766,8 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
                 a section it names is not in the file, a
                 setting it adds is to a section written under several headers in use, a value is not one line of
                 text, a text to replace does not occur, or the optional configurations named by the `opts=` of the
-                file would undo it, or one of them cannot be parsed, as `_refuse_undone` says.
+                file, or by a variable of the suite, would undo it, or one of them cannot be parsed, as
+                `_refuse_undone` says, or if that variable is not a quoted string.
             FileNotFoundError: If the optional configuration of a key that the `opts=` of a Rose configuration names,
                 not in brackets, does not exist, which Rose refuses too.
             OSError: If a copy cannot be made, as where its directory exists already.
@@ -966,7 +1042,8 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         `rose suite-run` runs in this process's environment, and applies the optional configurations of the keys that
         `ROSE_SUITE_OPT_CONF_KEYS` names over `rose-suite.conf`, after those of its `opts=`. Generation checks only
         the latter, so a suite would not run as its experiment records, and nothing is run while the variable names
-        any key.
+        any key. The same holds for `ROSE_APP_OPT_CONF_KEYS`, whose keys `rose task-run` applies over the
+        `rose-app.conf` of a task's app wherever the variable reaches the task.
 
         Args:
             retry_failed (bool): Whether to run the experiments whose suites failed as well as the new ones.
@@ -978,21 +1055,12 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
                 or `skipped: its run failed (retry_failed=False)`.
 
         Raises:
-            RuntimeError: If `ROSE_SUITE_OPT_CONF_KEYS` names any key in the environment. Nothing is run when it does.
+            RuntimeError: If `ROSE_SUITE_OPT_CONF_KEYS` or `ROSE_APP_OPT_CONF_KEYS` names any key in the environment.
+                Nothing is run when either does.
             subprocess.CalledProcessError: If `rose suite-run` fails, as for a failed suite still running, once what
                 Rose wrote is logged. The experiments after it are not run, and a later call runs them.
         """
-        # As Rose reads it: a value with no key in it applies none.
-        keys = os.environ.get("ROSE_SUITE_OPT_CONF_KEYS", "")
-        if keys.strip():
-            raise RuntimeError(
-                f"ROSE_SUITE_OPT_CONF_KEYS is set, to '{keys}'. rose suite-run would apply the optional "
-                "configurations of these keys over the rose-suite.conf of each suite, which generation does not check, "
-                "so the suites would not run as their experiments record. Unset it, for example with "
-                "`del os.environ['ROSE_SUITE_OPT_CONF_KEYS']` in a notebook, and try again. To run the suites with "
-                "these keys, add them to the opts= of rose-suite.conf, in the control or in the changes of the "
-                "experiments, where generation checks them."
-            )
+        _refuse_opt_conf_keys()
 
         # An experiment is only new as far as this manager knows: a status does not outlive the session, so
         # one generated and run in an earlier session comes back NEW. Ask before deciding what to submit.

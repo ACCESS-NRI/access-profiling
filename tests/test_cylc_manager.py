@@ -649,13 +649,33 @@ def test_running_is_refused_with_rose_suite_opt_conf_keys_set(mock_subprocess, m
     assert manager.experiments["u-aa123"].status == ProfilingExperimentStatus.NEW
 
 
+@mock.patch.dict(os.environ, {"ROSE_APP_OPT_CONF_KEYS": "n512e"})
+@mock.patch("access.profiling.cylc_manager.subprocess.run")
+def test_running_is_refused_with_rose_app_opt_conf_keys_set(mock_subprocess, manager, tmp_path):
+    """rose task-run would apply their optional configurations over the rose-app.conf of the app of each task the
+    variable reaches, which generation never checked. Nothing is run."""
+    manager.experiments["u-aa123"] = ProfilingExperiment(path=tmp_path / "u-aa123")
+
+    with pytest.raises(
+        RuntimeError,
+        match=r"^ROSE_APP_OPT_CONF_KEYS is set, to 'n512e'\. rose task-run would apply the optional configurations of "
+        r"these keys over the rose-app.conf of the app of each task it reaches, .* `del "
+        r"os.environ\['ROSE_APP_OPT_CONF_KEYS'\]` .* add them to the opts= of the app's rose-app.conf,",
+    ):
+        manager.run_experiments()
+
+    mock_subprocess.assert_not_called()
+    assert manager.experiments["u-aa123"].status == ProfilingExperimentStatus.NEW
+
+
+@pytest.mark.parametrize("variable", ["ROSE_SUITE_OPT_CONF_KEYS", "ROSE_APP_OPT_CONF_KEYS"])
 @pytest.mark.parametrize("keys", ["", "  "], ids=["empty", "blank"])
 @mock.patch("access.profiling.cylc_manager.subprocess.run")
-def test_running_is_not_refused_with_rose_suite_opt_conf_keys_naming_none(mock_subprocess, manager, tmp_path, keys):
+def test_running_is_not_refused_with_opt_conf_keys_naming_none(mock_subprocess, manager, tmp_path, keys, variable):
     """Rose applies no optional configuration for such a value."""
     manager.experiments["u-aa123"] = ProfilingExperiment(path=tmp_path / "u-aa123")
 
-    with mock.patch.dict(os.environ, {"ROSE_SUITE_OPT_CONF_KEYS": keys}):
+    with mock.patch.dict(os.environ, {variable: keys}):
         manager.run_experiments()
 
     mock_subprocess.assert_called_once()
@@ -1734,6 +1754,98 @@ class TestChangesAnOptionalConfigurationWouldUndo:
             manager.generate(manager.plan_experiments([ConfigurationChoice(changes)]))
 
         TestRefusedBeforeANumberIsTaken.assert_nothing_was_written(manager)
+
+
+class TestChangesTheOptionalConfigurationOfAnAppWouldUndo:
+    """A change to the file of an app that the optional configuration its task applies would undo is refused, where
+    the configuration names the variable of the suite that names it, as ACCESS-AM3 names the UM's resolution."""
+
+    APP = "app/um/rose-app.conf"
+    # The control's own value is .false., so that the change is one: the optional configuration of n512e writes it back.
+    CHANGES = {APP: {"namelist:prnt_param": {"ltimer": ".true."}}}
+
+    @staticmethod
+    def manager(tmp_path, resolution, **kwargs):
+        """Returns a manager whose configuration names `RES` for the UM's app, and whose control states the resolution
+        in it, where it is not None. The UM's app has the optional configuration of n512e, which writes ltimer back.
+        """
+        manager = generating_manager(tmp_path, **{"app_opt_conf_variables": {"app/um/rose-app.conf": "RES"}, **kwargs})
+        control = manager.work_dir / "config"
+        if resolution is not None:
+            conf = control / "rose-suite.conf"
+            conf.write_text(conf.read_text() + f"RES={resolution}\n")
+        (control / "app/um/opt").mkdir()
+        (control / "app/um/opt/rose-app-n512e.conf").write_text("[namelist:prnt_param]\nltimer=.false.\n")
+        return manager
+
+    @staticmethod
+    def with_resolution(changes, resolution):
+        return {**changes, "rose-suite.conf": {"jinja2:suite.rc": {"RES": resolution}}}
+
+    def test_a_change_it_undoes_is_refused(self, tmp_path, home):
+        manager = self.manager(tmp_path, "'n512e'")
+        opt = manager.work_dir / "config/app/um/opt/rose-app-n512e.conf"
+
+        with pytest.raises(
+            ValueError,
+            match=rf"^The changes to app/um/rose-app.conf set \[namelist:prnt_param\]ltimer, which "
+            rf"{re.escape(str(opt))} writes ignored or with another value\. Rose applies the optional configurations "
+            r"that the opts= of the file names over it, in that order, and then any that the suite has the task of its "
+            r"app apply,",
+        ):
+            manager.generate(manager.plan_experiments([ConfigurationChoice(self.CHANGES)]))
+
+        TestRefusedBeforeANumberIsTaken.assert_nothing_was_written(manager)
+
+    @pytest.mark.parametrize(
+        ("resolution", "kwargs"),
+        [("'n96e'", {}), (None, {}), ("'n512e'", {"app_opt_conf_variables": {}})],
+        ids=["a resolution without one", "no resolution", "a configuration naming no variable"],
+    )
+    def test_where_it_applies_none_the_change_is_written(self, tmp_path, home, resolution, kwargs):
+        manager = self.manager(tmp_path, resolution, **kwargs)
+
+        manager.generate(manager.plan_experiments([ConfigurationChoice(self.CHANGES)]))
+
+        suite = manager.experiments["exp-0001"].path
+        assert read_section(suite / self.APP, "namelist:prnt_param")["ltimer"] == ".true."
+
+    @pytest.mark.parametrize(
+        ("control", "changed", "refused"),
+        [("'n96e'", "'n512e'", True), ("'n512e'", "'n96e'", False)],
+        ids=["to one with it", "to one without it"],
+    )
+    def test_the_resolution_is_read_as_the_changes_leave_it(self, tmp_path, home, control, changed, refused):
+        """The task runs with the variables of rose-suite.conf as the experiment has them."""
+        manager = self.manager(tmp_path, control)
+        plan = manager.plan_experiments([ConfigurationChoice(self.with_resolution(self.CHANGES, changed))])
+
+        if refused:
+            with pytest.raises(ValueError, match=r"set \[namelist:prnt_param\]ltimer, which .*rose-app-n512e.conf"):
+                manager.generate(plan)
+        else:
+            manager.generate(plan)
+            assert "exp-0001" in manager.experiments
+
+    def test_each_experiment_is_checked_with_its_own_resolution(self, tmp_path, home):
+        """Two experiments changing the UM's app alike, but at different resolutions, are not checked as one."""
+        manager = self.manager(tmp_path, "'n96e'")
+        choices = [
+            ConfigurationChoice(self.with_resolution(self.CHANGES, "'n96e'")),
+            ConfigurationChoice(self.with_resolution(self.CHANGES, "'n512e'")),
+        ]
+
+        with pytest.raises(ValueError, match=r"set \[namelist:prnt_param\]ltimer, which .*rose-app-n512e.conf"):
+            manager.generate(manager.plan_experiments(choices))
+
+        TestRefusedBeforeANumberIsTaken.assert_nothing_was_written(manager)
+
+    def test_a_resolution_that_is_an_expression_is_refused(self, tmp_path, home):
+        """Which optional configuration it names cannot be told, so whether it undoes the change cannot either."""
+        manager = self.manager(tmp_path, "'n512e' if HIRES else 'n96e'")
+
+        with pytest.raises(ValueError, match=r"which is not a quoted string\. It names the optional configuration"):
+            manager.generate(manager.plan_experiments([ConfigurationChoice(self.CHANGES)]))
 
 
 class TestRegeneratingSuites:

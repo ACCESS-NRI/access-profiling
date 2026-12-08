@@ -93,6 +93,16 @@ def test_am3_reads_the_model_years_of_a_cycle_and_the_other_suites_none(tmp_path
     assert CM3_O25KM.read_model_years(tmp_path / SUITE_CONF) is None
 
 
+def test_am3_has_the_um_s_task_apply_the_optional_configuration_of_its_resolution(tmp_path):
+    """As `am3_from_control` reads the grid: generation then checks changes to the UM's app against it too."""
+    write_suite_conf(tmp_path, {"EXPT_HORIZ_ATM": "'n512e'"})
+
+    for configuration in (AM3_N96E, AM3_N512E):
+        assert configuration.app_opt_conf_keys("app/um/rose-app.conf", tmp_path / SUITE_CONF) == ["(n512e)"]
+    assert RAM3.app_opt_conf_variables == {}
+    assert CM3_O25KM.app_opt_conf_variables == {}
+
+
 def test_cm3_adds_the_ocean_and_the_sea_ice_to_the_um_s_request(tmp_path):
     """NPROC = ATM_NPROCX*ATM_NPROCY + OCN_NPROC + ICE_NPROC + FLUME_IOS_NPROC, as the cm3_O25km suite.rc states it."""
 

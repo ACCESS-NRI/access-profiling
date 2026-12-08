@@ -415,6 +415,13 @@ class TestRefuseImport:
 
         refuse_import(conf, opt_conf_paths(conf))
 
+    def test_the_text_given_is_read_rather_than_the_file(self, tmp_path):
+        """As the file reads with changes made to it, which are not written yet."""
+        conf = TestOptConfPaths.app(tmp_path, "", [])
+
+        with pytest.raises(ValueError, match=r"states import as base\."):
+            refuse_import(conf, [], text="import=base\n" + conf.read_text())
+
     def test_settings_of_an_optional_configuration_it_cannot_read_are_named_with_it(self, tmp_path):
         conf = TestOptConfPaths.app(tmp_path, "opts=a\n", ["a"])
         opt = tmp_path / "opt/rose-app-a.conf"
@@ -867,3 +874,69 @@ class TestModelYears:
         path = write_suite_conf(tmp_path, {"RESUB": "'P6M'"}, file="log/rose-suite-run.conf")
 
         assert self.CYCLING.read_model_years(path) == 0.5
+
+
+class TestAppOptConfKeys:
+    """The key of the optional configuration that a suite has the task of an app apply is read from the variable the
+    configuration names for the app, as ACCESS-AM3 names the UM's resolution in `EXPT_HORIZ_ATM`."""
+
+    APP = "app/um/rose-app.conf"
+    NAMING = RoseSuiteConfiguration(
+        name="mock", model_name="Mock", components=(OCEAN,), app_opt_conf_variables={APP: "RES"}
+    )
+
+    def test_an_app_the_configuration_names_no_variable_for_has_none(self, tmp_path):
+        """Nothing in the suite is then read, so a suite without the file has none either."""
+        assert SUITE.app_opt_conf_keys(self.APP, tmp_path / SUITE_CONF) == []
+        assert self.NAMING.app_opt_conf_keys("app/ocean/rose-app.conf", tmp_path / SUITE_CONF) == []
+
+    @pytest.mark.parametrize("value", ["'n512e'", '"n512e"'], ids=["single quotes", "double quotes"])
+    def test_the_key_is_given_in_brackets(self, tmp_path, value):
+        """Rose skips the optional configuration of a key in brackets where the app does not have it, as ACCESS-AM3
+        applies that of its resolution only where it exists."""
+        write_suite_conf(tmp_path, {"RES": value})
+
+        assert self.NAMING.app_opt_conf_keys(self.APP, tmp_path / SUITE_CONF) == ["(n512e)"]
+
+    @pytest.mark.parametrize("variables", [{"OCN_NPROC": "48"}, {"!RES": "'n512e'"}], ids=["not set", "ignored"])
+    def test_a_suite_not_setting_the_variable_has_none(self, tmp_path, variables):
+        write_suite_conf(tmp_path, variables)
+
+        assert self.NAMING.app_opt_conf_keys(self.APP, tmp_path / SUITE_CONF) == []
+
+    def test_the_text_given_is_read_rather_than_the_file(self, tmp_path):
+        """As generation reads `rose-suite.conf` with the changes of an experiment, before writing it."""
+        conf = write_suite_conf(tmp_path, {"RES": "'n96e'"})
+
+        keys = self.NAMING.app_opt_conf_keys(self.APP, conf, text="[jinja2:suite.rc]\nRES='n512e'\n")
+
+        assert keys == ["(n512e)"]
+
+    def test_the_optional_configurations_of_the_suite_are_read_over_it(self, tmp_path):
+        """Rose applies them over `rose-suite.conf` before it runs the suite, and so before the app's task runs."""
+        conf = write_suite_conf(tmp_path, {"RES": "'n96e'"})
+        conf.write_text("opts=hires\n" + conf.read_text())
+        (tmp_path / "opt").mkdir()
+        (tmp_path / "opt/rose-suite-hires.conf").write_text("[jinja2:suite.rc]\nRES='n512e'\n")
+
+        assert self.NAMING.app_opt_conf_keys(self.APP, conf) == ["(n512e)"]
+
+    def test_the_optional_configurations_the_text_given_names_are_read_over_it(self, tmp_path):
+        """As where the changes of an experiment add a key to the `opts=` of `rose-suite.conf`."""
+        conf = write_suite_conf(tmp_path, {"RES": "'n96e'"})
+        (tmp_path / "opt").mkdir()
+        (tmp_path / "opt/rose-suite-hires.conf").write_text("[jinja2:suite.rc]\nRES='n512e'\n")
+
+        assert self.NAMING.app_opt_conf_keys(self.APP, conf, text="opts=hires\n" + conf.read_text()) == ["(n512e)"]
+
+    def test_an_expression_is_refused(self, tmp_path):
+        """Which optional configuration it names cannot be told."""
+        write_suite_conf(tmp_path, {"RES": "'n512e' if HIRES else 'n96e'"})
+
+        with pytest.raises(
+            ValueError,
+            match=r"^The variable RES of .*rose-suite.conf is 'n512e' if HIRES else 'n96e', which is not a quoted "
+            r"string\. It names the optional configuration that the suite has the task of app/um/rose-app.conf apply, "
+            r"which therefore cannot be told\.$",
+        ):
+            self.NAMING.app_opt_conf_keys(self.APP, tmp_path / SUITE_CONF)

@@ -78,6 +78,7 @@ def _am3(name: str, grid: Domain) -> RoseSuiteConfiguration:
         walltime_variable="MAIN_CLOCK",
         run_length_variable="EXPT_RESUB",
         calendar_variable="EXPT_CALENDAR",
+        app_opt_conf_variables={_UM_APP_CONF: _UM_RESOLUTION_VARIABLE},
     )
 
 
@@ -88,7 +89,9 @@ Its `rose-suite.conf` names the two extents of the UM's process grid separately,
 product, and multiplies the result by the OpenMP threads each rank runs. This is the arithmetic of the pbs_cpus macro
 in site/nci_gadi.rc: `cpus(x, y, i, nt) = (x*y + i)*nt`. The walltime of the UM's job is `MAIN_CLOCK`. Each cycle
 runs the UM's task once over `EXPT_RESUB`, such as `'P1M'`, in the calendar `EXPT_CALENDAR` names, which is how many
-model years each of its logs records.
+model years each of its logs records. The UM's task applies the optional configuration of the resolution that
+`EXPT_HORIZ_ATM` names over `app/um/rose-app.conf`, where the suite has it, so generation checks the changes to that
+file against it too.
 """
 
 AM3_CONFIGS_REPOSITORY: str = "git@github.com:ACCESS-NRI/ACCESS-AM3-configs.git"
