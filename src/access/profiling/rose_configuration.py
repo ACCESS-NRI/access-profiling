@@ -291,7 +291,9 @@ def _integers(variables: Mapping[str, str], name: str, source: str, count: int =
 def _string(variables: Mapping[str, str], name: str, source: str) -> str:
     """Returns the string a variable of a suite holds, without its quotes.
 
-    The variables are Jinja2, so a string is quoted. Anything else is an expression, whose value cannot be told here.
+    The variables are Jinja2, so a string is quoted. Anything else is an expression, whose value cannot be told here,
+    including one that starts and ends with a quote, such as `'P1M' if SHORT else 'P1Y'`: a string holds no quote of
+    the kind it is quoted with.
 
     Args:
         variables (Mapping[str, str]): The variables of the suite.
@@ -306,7 +308,7 @@ def _string(variables: Mapping[str, str], name: str, source: str) -> str:
     """
     if name not in variables:
         raise ValueError(f"Cannot find the variable {name} in {source}.")
-    quoted = re.fullmatch(r"""(['"])(.+)\1""", variables[name])
+    quoted = re.fullmatch(r"""(['"])((?:(?!\1).)+)\1""", variables[name])
     if quoted is None:
         raise ValueError(f"The variable {name} of {source} is {variables[name]}, which is not a quoted string.")
     return quoted.group(2)

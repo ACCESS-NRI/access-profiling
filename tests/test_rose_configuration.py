@@ -757,11 +757,23 @@ class TestModelYears:
         with pytest.raises(ValueError, match="which simulates no time"):
             self.CYCLING.read_model_years(tmp_path / SUITE_CONF)
 
-    def test_a_length_that_is_not_a_quoted_string_is_refused(self, tmp_path):
-        """An expression of Jinja2 has a value that cannot be told here."""
-        write_suite_conf(tmp_path, {"RESUB": "LENGTH"})
+    @pytest.mark.parametrize("expression", ["LENGTH", "'P1M' if SHORT else 'P1Y'", "'P' ~ '1M'"])
+    def test_a_length_that_is_not_a_quoted_string_is_refused(self, tmp_path, expression):
+        """An expression of Jinja2 has a value that cannot be told here, even one that starts and ends with a quote."""
+        write_suite_conf(tmp_path, {"RESUB": expression})
 
-        with pytest.raises(ValueError, match="The variable RESUB of .* is LENGTH, which is not a quoted string"):
+        with pytest.raises(
+            ValueError, match=f"The variable RESUB of .* is {re.escape(expression)}, which is not a quoted string"
+        ):
+            self.CYCLING.read_model_years(tmp_path / SUITE_CONF)
+
+    def test_a_calendar_that_is_not_a_quoted_string_is_refused(self, tmp_path):
+        expression = "'360day' if IDEALISED else 'gregorian'"
+        write_suite_conf(tmp_path, {"RESUB": "'P30D'", "CALENDAR": expression})
+
+        with pytest.raises(
+            ValueError, match=f"The variable CALENDAR of .* is {re.escape(expression)}, which is not a quoted string"
+        ):
             self.CYCLING.read_model_years(tmp_path / SUITE_CONF)
 
     def test_a_suite_without_the_variable_is_refused(self, tmp_path):
