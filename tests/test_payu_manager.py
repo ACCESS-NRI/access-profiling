@@ -613,6 +613,16 @@ class TestAddedVersions:
             "runs": [{"run": 0, "repository": None, "commit": None, "modules": None, "payu_version": None}]
         }
 
+    @pytest.mark.parametrize("held", [None, [], "metadata"])
+    def test_what_is_held_in_something_other_than_a_json_object_is_null(self, manager, held):
+        """The rest of the job file is still read, rather than adding the experiment raising AttributeError."""
+        job_info = {**self.job_info("1f0c3a9"), "experiment_metadata": held, "payu_config": held}
+        write_job_file(manager.work_dir / "release", 0, job_info)
+
+        assert self.engine_of_added(manager) == {
+            "runs": [{"run": 0, "repository": None, "commit": "1f0c3a9", "modules": None, "payu_version": "1.1.6"}]
+        }
+
     def test_a_job_file_that_cannot_be_read_is_left_out(self, manager, caplog):
         release = manager.work_dir / "release"
         write_job_file(release, 0, self.job_info("1f0c3a9"))

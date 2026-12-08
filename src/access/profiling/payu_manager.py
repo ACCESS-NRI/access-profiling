@@ -1067,20 +1067,23 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         Returns:
             dict: `runs`, a list holding for each run, in order, its number (`run`), the repository of the control
                 (`repository`), the commit the run started from (`commit`), the modules its `config.yaml` loads
-                (`modules`) and the version of Payu (`payu_version`). Each is null where the job file records none.
-                Nothing where no job file can be read.
+                (`modules`) and the version of Payu (`payu_version`). Each is null where the job file records none,
+                or where what should hold it, `experiment_metadata` or `payu_config`, is not a JSON object. Nothing
+                where no job file can be read.
         """
         runs = []
         for run, job_file in sorted(self._run_job_files(experiment.path).items()):
             job_info = self._read_job_file(job_file)
             if job_info is None:
                 continue
+            metadata = job_info.get("experiment_metadata")
+            config = job_info.get("payu_config")
             runs.append(
                 {
                     "run": run,
-                    "repository": job_info.get("experiment_metadata", {}).get("url"),
+                    "repository": metadata.get("url") if isinstance(metadata, dict) else None,
                     "commit": job_info.get("payu_run_id"),
-                    "modules": job_info.get("payu_config", {}).get("modules"),
+                    "modules": config.get("modules") if isinstance(config, dict) else None,
                     "payu_version": job_info.get("payu_version"),
                 }
             )
