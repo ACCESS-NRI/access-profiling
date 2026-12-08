@@ -99,6 +99,8 @@ def test_esm16_pi_control_layout(pi_control_layout):
     assert mom5.decomposition.grid.shape == PI_CONTROL_MOM5_GRID
     assert cice5.n_ranks == PI_CONTROL_CICE5_RANKS
     assert pi_control_layout.idle_cores == PI_CONTROL_IDLE_CORES
+    assert decomposition_of(um7).domain.shape == (192, 144), "the N96 grid"
+    assert {sub.name: sub.n_cores for sub in pi_control_layout.sub_layouts} == ESM16_PI_CONTROL_CORES
 
 
 def test_esm16_experiment_name(esm16, pi_control_layout):
@@ -369,11 +371,16 @@ class TestESM16ModelYears:
             f"  runtime:\n{runtime}"
         )
 
-    def test_years_and_months_need_no_calendar(self, esm16, tmp_path):
-        """The release runs a year at a time."""
-        self._config(tmp_path, "    years: 1\n    months: 0\n    days: 0\n")
+    @pytest.mark.parametrize(
+        ("runtime", "years"),
+        [("years: 1\n    months: 0\n    days: 0", 1.0), ("years: 2", 2.0), ("months: 6", 0.5)],
+        ids=["the release", "years alone", "months alone"],
+    )
+    def test_years_and_months_need_no_calendar(self, esm16, tmp_path, runtime, years):
+        """The release runs a year at a time, and what the runtime leaves out counts for nothing."""
+        self._config(tmp_path, f"    {runtime}\n")
 
-        assert esm16.parse_model_years(tmp_path) == 1.0
+        assert esm16.parse_model_years(tmp_path) == years
 
     @pytest.mark.parametrize("runtime", ["years: 0\n    days: 73", "years: 1\n    days: 1"], ids=["days", "years"])
     def test_days_with_a_sea_ice_are_refused_whatever_its_calendar(self, esm16, tmp_path, runtime):
@@ -402,14 +409,14 @@ class TestESM16ModelYears:
         """The atmosphere alone runs the UM's calendar, which has leap years."""
         self._config(tmp_path, "    years: 0\n    months: 0\n    days: 365\n")
 
-        with pytest.raises(ValueError, match="state the run length in whole months or years"):
+        with pytest.raises(ValueError, match="states a run length of 31536000 seconds"):
             ESM16_AMIP.parse_model_years(tmp_path)
 
     def test_seconds_without_a_sea_ice_are_counted_and_refused(self, tmp_path):
         """Payu's UM driver adds them to the length of the run, so they are not left out as the CICE5 driver does."""
-        self._config(tmp_path, "    years: 1\n    months: 0\n    days: 0\n    seconds: 86400\n")
+        self._config(tmp_path, "    years: 1\n    seconds: 86400\n")
 
-        with pytest.raises(ValueError, match="state the run length in whole months or years"):
+        with pytest.raises(ValueError, match="states a run length of 86400 seconds"):
             ESM16_AMIP.parse_model_years(tmp_path)
 
     def test_no_seconds_without_a_sea_ice_leave_the_years(self, tmp_path):
@@ -798,9 +805,39 @@ def test_esm16_ships_a_control_for_eighteen_released_configurations():
 
     sources = {name: value for name, value in vars(esm16).items() if name.endswith("_SOURCE")}
 
-    assert len(sources) == 18
-    for source in sources.values():
-        assert source.repository == esm16.ESM16_CONFIGS_REPOSITORY
-        assert source.start_point.startswith("release-")
-    assert esm16.ESM16_HISTORICAL_SOURCE.start_point == "release-historical-1.3"
-    assert esm16.ESM16_AMIP_SOURCE.start_point == "release-amip-1.0"
+    assert {source.repository for source in sources.values()} == {"git@github.com:ACCESS-NRI/access-esm1.6-configs.git"}
+    assert {name: source.start_point for name, source in sources.items()} == {
+        "ESM16_PI_CONTROL_SOURCE": "release-piControl-2.1",
+        "ESM16_HISTORICAL_SOURCE": "release-historical-1.3",
+        "ESM16_AMIP_SOURCE": "release-amip-1.0",
+        "ESM16_ESM_PICONTROL_SOURCE": "release-esm-piControl-2.1",
+        "ESM16_ESM_HISTORICAL_SOURCE": "release-esm-historical-1.3",
+        "ESM16_1PCTCO2_SOURCE": "release-1pctCO2-1.0",
+        "ESM16_1PCTCO2_BGC_SOURCE": "release-1pctCO2-bgc-1.0",
+        "ESM16_1PCTCO2_RAD_SOURCE": "release-1pctCO2-rad-1.0",
+        "ESM16_ABRUPT_0P5XCO2_SOURCE": "release-abrupt-0p5xCO2-2.0",
+        "ESM16_ABRUPT_2XCO2_SOURCE": "release-abrupt-2xCO2-2.0",
+        "ESM16_ABRUPT_4XCO2_SOURCE": "release-abrupt-4xCO2-1.0",
+        "ESM16_ESM_FLAT10_SOURCE": "release-esm-flat10-1.0",
+        "ESM16_ESM_FLAT10_CDR_SOURCE": "release-esm-flat10-cdr-1.0",
+        "ESM16_ESM_FLAT10_ZEC_SOURCE": "release-esm-flat10-zec-1.0",
+        "ESM16_SCEN7_H_SOURCE": "release-scen7-h-1.0",
+        "ESM16_SCEN7_VL_SOURCE": "release-scen7-vl-1.0",
+        "ESM16_ESM_SCEN7_H_SOURCE": "release-esm-scen7-h-1.0",
+        "ESM16_ESM_SCEN7_VL_SOURCE": "release-esm-scen7-vl-1.0",
+    }
+
+
+class TestESM16ConfigurationsAreValues:
+    """A configuration is a value that names experiments, so it cannot change once built, and its fields are named."""
+
+    def test_it_cannot_be_changed(self):
+        """Assigning to a field raises, rather than renaming the experiments of a study."""
+        configuration = ESM16Configuration(name="frozen", atmosphere=ESM16_N96_ATMOSPHERE)
+        with pytest.raises(dataclasses.FrozenInstanceError, match="cannot assign to field 'name'"):
+            configuration.name = "other"
+
+    def test_it_is_built_by_keyword(self):
+        """Positional arguments are refused."""
+        with pytest.raises(TypeError, match="takes 1 positional argument"):
+            ESM16Configuration("frozen", ESM16_N96_ATMOSPHERE)

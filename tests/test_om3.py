@@ -196,6 +196,7 @@ def test_om3_experiment_name_records_the_offset_of_a_shared_component(om3, tmp_p
 
     assert om3.layout_key(first) == "om3-layout_MC-25km_atm_24_cpl_48_ice_24_ocn_192_rof_24@24"
     assert om3.layout_key(second) == "om3-layout_MC-25km_atm_24_cpl_48_ice_24@24_ocn_192_rof_24@24"
+    assert _pelayout(om3, second) == {**pelayout, "ice_rootpe": 24}, "the offsets written back as they were read"
 
 
 def test_om3_shared_components_need_not_be_the_same_size(om3):
@@ -309,7 +310,7 @@ def test_om3_writes_the_waves_only_where_there_are_waves():
 
     layout = _om3_layout(OM3_MC_100KM, 312, OM3_MC_100KM_CORES)
     assert not any(key.startswith("wav_") for key in _pelayout(OM3_MC_100KM, layout))
-    assert [sub.name for sub in layout.sub_layouts] == [OM3_SHARED_NAME, OM3_OCEAN_NAME]
+    assert [sub.name for sub in layout.sub_layouts] == ["shared", "ocn"], "the names a strategy allocates by"
 
     layout = _om3_layout(OM3_MCW_100KM, 208, OM3_MCW_100KM_CORES)
     assert _pelayout(OM3_MCW_100KM, layout)["wav_ntasks"] == 56
@@ -349,6 +350,39 @@ def test_om3_large_presets_state_the_schemes_of_their_controls(
     assert not configuration.waves
     shared = max(cores[realm] for realm in (OM3_MEDIATOR_NAME, OM3_ATMOSPHERE_NAME, OM3_SEA_ICE_NAME, OM3_RUNOFF_NAME))
     assert shared + cores[OM3_OCEAN_NAME] == ncpus
+
+
+class TestOM3ExperimentNameOfEachControl:
+    """The key of the layout each control runs, for the presets no other test pins a key of."""
+
+    @pytest.mark.parametrize(
+        ("configuration", "cores", "key"),
+        [
+            (OM3_MCW_100KM, OM3_MCW_100KM_CORES, "om3-layout_MCW-100km_atm_56_cpl_56_ice_56_ocn_96_rof_56_wav_56"),
+            (OM3_MC_8KM, OM3_MC_8KM_CORES, "om3-layout_MC-8km_atm_1749_cpl_1749_ice_1749_ocn_6675_rof_1749"),
+            (OM3_MC_PANAN4KM, OM3_MC_PANAN4KM_CORES, "om3-layout_MC-panan4km_atm_256_cpl_256_ice_256_ocn_1408_rof_256"),
+            (
+                OM3_MC_PANAN4KM_ISF,
+                OM3_MC_PANAN4KM_ISF_CORES,
+                "om3-layout_MC-panan4km-isf_atm_364_cpl_364_ice_364_ocn_2626_rof_364",
+            ),
+        ],
+        ids=["MCW_100km", "MC_8km", "MC_panan4km", "MC_panan4km+isf"],
+    )
+    def test_its_key(self, tmp_path, configuration, cores, key):
+        """Read back from the PE layout the control states: the shared realms from the first core, then the ocean
+        and the waves."""
+
+        realms = (OM3_MEDIATOR_NAME, OM3_ATMOSPHERE_NAME, OM3_SEA_ICE_NAME, OM3_RUNOFF_NAME)
+        shared = max(cores[realm] for realm in realms)
+        rootpes = {OM3_OCEAN_NAME: shared, OM3_WAVE_NAME: shared + cores[OM3_OCEAN_NAME]}
+        pelayout = {f"{realm}_ntasks": n for realm, n in cores.items()} | {
+            f"{realm}_rootpe": rootpes.get(realm, 0) for realm in cores
+        }
+
+        layout = layout_of(configuration.parse_layout(_write_runconfig(tmp_path, pelayout)))
+
+        assert configuration.layout_key(layout) == key
 
 
 def test_om3_assigns_a_domain_only_where_the_sea_ice_leaves_one_to_choose():
@@ -574,24 +608,37 @@ class TestOM3ModelYears:
         (tmp_path / "nuopc.runconfig").write_text("\n".join(lines) + "\n")
         return tmp_path
 
-    def test_years_give_them(self, om3, tmp_path):
+    @pytest.mark.parametrize("stop_option", ["nyears", "nyear"])
+    def test_years_give_them(self, om3, tmp_path, stop_option):
         """The release runs a year at a time, which needs no calendar."""
-        path = self._clock(tmp_path, calendar="NO_LEAP", stop_n=1, stop_option="nyears", restart_option="nyears")
+        path = self._clock(tmp_path, calendar="NO_LEAP", stop_n=1, stop_option=stop_option, restart_option="nyears")
 
         assert om3.parse_model_years(path) == 1.0
 
-    def test_months_are_twelfths_of_a_year(self, om3, tmp_path):
+    @pytest.mark.parametrize("stop_option", ["nmonths", "nmonth"])
+    def test_months_are_twelfths_of_a_year(self, om3, tmp_path, stop_option):
         """A month is a twelfth of a year in every calendar."""
-        path = self._clock(tmp_path, calendar="GREGORIAN", stop_n=3, stop_option="nmonths")
+        path = self._clock(tmp_path, calendar="GREGORIAN", stop_n=3, stop_option=stop_option)
 
         assert om3.parse_model_years(path) == 0.25
 
-    def test_days_count_in_a_calendar_without_leap_years(self, om3, tmp_path):
-        """73 days of NO_LEAP are a fifth of a year, and 1752 hours, 73 days, are the same."""
-        assert om3.parse_model_years(self._clock(tmp_path, calendar="NO_LEAP", stop_n=73, stop_option="ndays")) == (
-            pytest.approx(0.2)
-        )
-        path = self._clock(tmp_path, calendar="NO_LEAP", stop_n=1752, stop_option="nhours")
+    @pytest.mark.parametrize(
+        ("stop_n", "stop_option"),
+        [
+            (73, "ndays"),
+            (73, "nday"),
+            (1752, "nhours"),
+            (1752, "nhour"),
+            (105120, "nminutes"),
+            (105120, "nminute"),
+            (6307200, "nseconds"),
+            (6307200, "nsecond"),
+        ],
+    )
+    def test_days_count_in_a_calendar_without_leap_years(self, om3, tmp_path, stop_n, stop_option):
+        """73 days of NO_LEAP are a fifth of a year, in whichever unit CMEPS is told them."""
+        path = self._clock(tmp_path, calendar="NO_LEAP", stop_n=stop_n, stop_option=stop_option)
+
         assert om3.parse_model_years(path) == pytest.approx(0.2)
 
     def test_days_in_the_gregorian_calendar_are_refused(self, om3, tmp_path):
@@ -703,26 +750,35 @@ class TestOM3ParseLayout:
 
         assert layout_of(om3.parse_layout(path)).find(OM3_SEA_ICE_NAME).n_cores == 48
 
-    def test_cores_between_the_ranges_that_belong_to_nothing(self, om3, tmp_path):
-        """The shared range ends at 24 and the ocean starts at 48, so 24 cores answer to no component."""
+    @pytest.mark.parametrize(
+        ("rootpe", "match"),
+        [
+            (0, "'ocn' starts at core 48, but the components before it end at 24"),
+            (24, "'shared' starts at core 24, but the components before it end at 0"),
+        ],
+        ids=["after the shared range", "before it"],
+    )
+    def test_cores_between_the_ranges_that_belong_to_nothing(self, om3, tmp_path, rootpe, match):
+        """The shared range ends at 24 and the ocean starts at 48, or the shared range starts at 24 rather than at the
+        first core: either way 24 cores answer to no component."""
 
         path = _write_runconfig(
             tmp_path,
             {
                 "cpl_ntasks": 24,
-                "cpl_rootpe": 0,
+                "cpl_rootpe": rootpe,
                 "atm_ntasks": 24,
-                "atm_rootpe": 0,
+                "atm_rootpe": rootpe,
                 "ice_ntasks": 24,
-                "ice_rootpe": 0,
+                "ice_rootpe": rootpe,
                 "rof_ntasks": 24,
-                "rof_rootpe": 0,
+                "rof_rootpe": rootpe,
                 "ocn_ntasks": 192,
                 "ocn_rootpe": 48,
             },
         )
 
-        with pytest.raises(ValueError, match=r"24 core\(s\) belong to nothing"):
+        with pytest.raises(ValueError, match=rf"{match}, so 24 core\(s\) belong to nothing"):
             om3.parse_layout(path)
 
     def test_a_shared_range_its_realms_leave_partly_idle(self, om3, tmp_path):
@@ -754,8 +810,20 @@ class TestOM3ParseLayout:
         (tmp_path / "nuopc.runconfig").write_text("ALLCOMP_attributes::\n     ATM_model = datm\n::\n")
         assert om3.parse_layout(tmp_path) is None
 
-    def test_a_pe_layout_missing_a_realm(self, om3, tmp_path):
-        path = _write_runconfig(tmp_path, {"cpl_ntasks": 48, "cpl_rootpe": 0})
+    @pytest.mark.parametrize(
+        "pelayout",
+        [
+            {"cpl_ntasks": 48, "cpl_rootpe": 0},
+            {
+                **{f"{realm}_ntasks": 48 for realm in ("cpl", "atm", "ice", "rof")},
+                **{f"{realm}_rootpe": 0 for realm in ("cpl", "atm", "ice", "rof", "ocn")},
+            },
+        ],
+        ids=["every realm but one", "the cores of one"],
+    )
+    def test_a_pe_layout_missing_a_realm(self, om3, tmp_path, pelayout):
+        """Either of its first core and its cores missing is too little to place it."""
+        path = _write_runconfig(tmp_path, pelayout)
         assert om3.parse_layout(path) is None
 
     def test_a_configuration_with_waves(self, tmp_path):
@@ -830,6 +898,35 @@ class TestOM3FromControl:
         )
         assert dataclasses.replace(read, sea_ice=chosen) == OM3_MC_100KM
 
+    @pytest.mark.parametrize(
+        ("preset", "grid", "distribution_type", "processor_shape", "wav_model"),
+        [
+            (OM3_MC_25KM, (1440, 1152), "roundrobin", "square-ice", "swav"),
+            (OM3_MCW_100KM, (360, 324), "roundrobin", "slenderX1", "ww3"),
+            (OM3_MC_8KM, (4320, 3360), "roundrobin", "square-ice", "swav"),
+            (OM3_MC_PANAN4KM, (4320, 1442), "sectrobin", "square-ice", "swav"),
+        ],
+        ids=["MC_25km", "MCW_100km", "MC_8km", "MC_panan4km"],
+    )
+    def test_the_other_configurations_read_as_their_presets_once_the_blocks_are_chosen(
+        self, tmp_path, preset, grid, distribution_type, processor_shape, wav_model
+    ):
+        """Each preset states the scheme its control's ice_in states, and reads its grid from ice_in at run time."""
+
+        ice_in = (
+            f'&domain_nml\n  block_size_x = 15\n  block_size_y = 20\n  distribution_type = "{distribution_type}"\n'
+            f"  max_blocks = -1\n  nx_global = {grid[0]}\n  ny_global = {grid[1]}\n"
+            f'  processor_shape = "{processor_shape}"\n/\n'
+        )
+        control = _om3_control(tmp_path, ice_in=ice_in, wav_model=wav_model)
+
+        read = OM3Configuration.from_control(control, name=preset.name)
+
+        chosen = dataclasses.replace(
+            read.sea_ice, block_shape=None, blocks_per_rank_range=OM3_CICE6_BLOCKS_PER_RANK_RANGE
+        )
+        assert dataclasses.replace(read, sea_ice=chosen) == preset
+
     def test_the_name_is_the_jobname_unless_one_is_given(self, tmp_path):
         assert OM3Configuration.from_control(_om3_control(tmp_path)).name == "MC_100km_jra_ryf"
 
@@ -879,20 +976,36 @@ def test_om3_ships_a_control_for_every_configuration():
 
     sources = {name: value for name, value in vars(om3).items() if name.endswith("_SOURCE")}
 
-    assert len(sources) == 12
-    assert all(source.repository == om3.OM3_CONFIGS_REPOSITORY for source in sources.values())
-    released = {name for name, source in sources.items() if source.start_point.startswith("release-")}
-    assert released == {
-        "OM3_MC_25KM_JRA_RYF_SOURCE",
-        "OM3_MC_25KM_JRA_IAF_SOURCE",
-        "OM3_MC_25KM_JRA_RYF_WOMBATLITE_SOURCE",
-        "OM3_MC_25KM_JRA_IAF_WOMBATLITE_SOURCE",
-        "OM3_MCW_100KM_ERA_IAF_SOURCE",
+    assert {source.repository for source in sources.values()} == {"git@github.com:ACCESS-NRI/access-om3-configs.git"}
+    assert {name: source.start_point for name, source in sources.items()} == {
+        "OM3_MC_25KM_JRA_RYF_SOURCE": "release-MC_25km_jra_ryf-2.0-beta",
+        "OM3_MC_25KM_JRA_IAF_SOURCE": "release-MC_25km_jra_iaf-2.0-beta",
+        "OM3_MC_25KM_JRA_RYF_WOMBATLITE_SOURCE": "release-MC_25km_jra_ryf+wombatlite-1.0-beta",
+        "OM3_MC_25KM_JRA_IAF_WOMBATLITE_SOURCE": "release-MC_25km_jra_iaf+wombatlite-1.0-beta",
+        "OM3_MCW_100KM_ERA_IAF_SOURCE": "release-MCW_100km_era_iaf-1.0-beta",
+        "OM3_MC_100KM_JRA_RYF_SOURCE": "dev-MC_100km_jra_ryf",
+        "OM3_MC_100KM_JRA_IAF_SOURCE": "dev-MC_100km_jra_iaf",
+        "OM3_MC_100KM_JRA_RYF_WOMBATLITE_SOURCE": "dev-MC_100km_jra_ryf+wombatlite",
+        "OM3_MC_100KM_JRA_IAF_WOMBATLITE_SOURCE": "dev-MC_100km_jra_iaf+wombatlite",
+        "OM3_MC_8KM_JRA_RYF_SOURCE": "dev-MC_8km_jra_ryf",
+        "OM3_MC_PANAN4KM_JRA_RYF_SOURCE": "dev-MC_panan4km_jra_ryf",
+        "OM3_MC_PANAN4KM_JRA_RYF_ISF_SOURCE": "archive-MC_panan4km_jra_ryf+isf",
     }
-    archived = {name for name, source in sources.items() if source.start_point.startswith("archive-")}
-    assert archived == {"OM3_MC_PANAN4KM_JRA_RYF_ISF_SOURCE"}
-    assert all(sources[name].start_point.startswith("dev-") for name in set(sources) - released - archived)
-    assert om3.OM3_MC_PANAN4KM_JRA_RYF_ISF_SOURCE.start_point == "archive-MC_panan4km_jra_ryf+isf"
+
+
+class TestOM3ConfigurationsAreValues:
+    """A configuration is a value that names experiments, so it cannot change once built, and its fields are named."""
+
+    def test_it_cannot_be_changed(self):
+        """Assigning to a field raises, rather than renaming the experiments of a study."""
+        configuration = OM3Configuration(name="frozen", sea_ice=OM3_MC_100KM.sea_ice)
+        with pytest.raises(dataclasses.FrozenInstanceError, match="cannot assign to field 'name'"):
+            configuration.name = "other"
+
+    def test_it_is_built_by_keyword(self):
+        """Positional arguments are refused."""
+        with pytest.raises(TypeError, match="takes 1 positional argument"):
+            OM3Configuration("frozen", OM3_MC_100KM.sea_ice)
 
 
 class TestOM3ControlChanges:
@@ -1040,11 +1153,12 @@ class TestBlockSizeChoices:
         assert choices[2].changes["ice_in"] == OM3_MC_100KM.config_changes(layouts[0])["ice_in"]
 
     def test_a_layout_with_no_block_size_for_a_range_is_left_out_of_it(self, layouts, caplog):
+        """And only that layout: 31 or 32 blocks are a block size for 20 ranks of the sea ice, but not for 24."""
         with caplog.at_level("INFO"):
-            choices = OM3_MC_100KM.block_size_choices(layouts, {"many": (10**5, 10**5)})
+            choices = OM3_MC_100KM.block_size_choices(layouts, {"many": (31, 32)})
 
-        assert choices == []
-        assert "No block size gives each of the 24 ranks of the sea ice 100000 to 100000 blocks" in caplog.text
+        assert [choice.layout for choice in choices] == [layouts[1]]
+        assert "No block size gives each of the 24 ranks of the sea ice 31 to 32 blocks" in caplog.text
 
     def test_the_label_and_the_rest_of_the_namelist_are_the_studys(self, layouts):
         """Other groups of the namelist are changed alongside the block size, and the label has the key asked for."""

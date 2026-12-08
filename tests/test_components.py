@@ -1,6 +1,8 @@
 # Copyright 2025 ACCESS-NRI and contributors. See the top-level COPYRIGHT file for details.
 # SPDX-License-Identifier: Apache-2.0
 
+import dataclasses
+
 import pytest
 from access.config import (
     ComponentLayout,
@@ -117,6 +119,7 @@ class TestMOM5Component:
 
         assert (spec.name, spec.component, spec.optional) == ("MOM5", "MOM5", False)
         assert isinstance(spec.parser, FMSProfilingParser)
+        assert not spec.parser.has_hits, "MOM5's clocks have no hits column, unlike MOM6's"
         assert spec.locator(tmp_path) == tmp_path / "access.out"
 
     def test_it_writes_its_layout_as_one_namelist_string(self):
@@ -231,3 +234,16 @@ class TestCICEComponent:
             _ = unknown.local_constraints
         with pytest.raises(ValueError, match="CICE5 states no partitioning"):
             unknown.config_changes(_undecomposed("CICE5", 24))
+
+
+class TestComponentsAreFrozen:
+    """A component is a value, as the configuration that runs it is, so nothing can change it once it is built."""
+
+    @pytest.mark.parametrize(
+        "component",
+        [UMComponent(N96), MOM5Component(ONE_DEGREE), MOM6Component(name="ocn", token="ocn"), CICEComponent(None)],
+        ids=["UM", "MOM5", "MOM6", "CICE"],
+    )
+    def test_a_component_cannot_be_changed(self, component):
+        with pytest.raises(dataclasses.FrozenInstanceError, match="cannot assign to field 'name'"):
+            component.name = "other"

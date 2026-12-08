@@ -42,6 +42,7 @@ def test_am3_states_its_process_grid_in_two_variables_and_ram3_its_nests_in_one_
     assert (um.threads_variable, um.io_server_variable) == ("MAIN_OMPTHR_ATM", "MAIN_IOS_NPROC")
     assert um.local_constraints == UM_CONSTRAINTS
     assert AM3_N96E.walltime_variable == "MAIN_CLOCK"
+    assert AM3_N96E.parallel_component.name == "ACCESS-AM3 n96e"
 
     assert [nest.variables for nest in RAM3.components] == [("rg01_rs01_m01_nproc",), ("rg01_rs02_m01_nproc",)]
     assert all(nest.threads_variable is None and nest.io_server_variable is None for nest in RAM3.components)
@@ -65,6 +66,8 @@ def test_ram3_occupies_the_cpus_of_its_larger_nest(tmp_path):
     conf = write_suite_conf(tmp_path, {"rg01_rs01_m01_nproc": "32,24", "rg01_rs02_m01_nproc": "16,24"})
 
     assert RAM3.occupied_cpus(conf) == 32 * 24
+    layout = RAM3.parse_layout(tmp_path)
+    assert (layout.name, RAM3.layout_key(layout)) == ("ACCESS-rAM3 ram3", "ram3-layout_ram3_rs01_32x24_rs02_16x24")
 
 
 def test_am3_n512e_is_n96e_on_another_grid():
@@ -101,6 +104,10 @@ def test_cm3_adds_the_ocean_and_the_sea_ice_to_the_um_s_request(tmp_path):
     assert CM3_O25KM.occupied_cpus(conf) == 1920
     layout = CM3_O25KM.parse_layout(tmp_path)
     assert [(sub.name, sub.n_cores) for sub in layout.sub_layouts] == [("UM", 576), ("MOM6", 1152), ("CICE6", 192)]
+    assert (layout.name, CM3_O25KM.layout_key(layout)) == (
+        "ACCESS-CM3 O25km",
+        "cm3-layout_O25km_atm_576_ocn_1152_ice_192",
+    )
     assert CM3_O25KM.components[0].threads_variable is None, "OMP_NUM_THREADS is fixed at 1 in its suite.rc"
     assert CM3_O25KM_SOURCE.start_point == "cm3_O25km", "a branch: ACCESS-CM3 has no release yet"
 
