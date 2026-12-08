@@ -115,8 +115,11 @@ def test_cm3_is_read_but_not_searched():
 def test_every_source_names_its_suite_s_repository():
     sources = {name: value for name, value in vars(um_suites).items() if name.endswith("_SOURCE")}
 
-    assert set(sources) == {"AM3_N96E_SOURCE", "AM3_N512E_SOURCE", "CM3_O25KM_SOURCE"}
-    assert sources["AM3_N512E_SOURCE"].repository == sources["AM3_N96E_SOURCE"].repository
+    assert {name: source.repository for name, source in sources.items()} == {
+        "AM3_N96E_SOURCE": "git@github.com:ACCESS-NRI/ACCESS-AM3-configs.git",
+        "AM3_N512E_SOURCE": "git@github.com:ACCESS-NRI/ACCESS-AM3-configs.git",
+        "CM3_O25KM_SOURCE": "git@github.com:ACCESS-NRI/access-cm3-configs.git",
+    }
     assert all(source.start_point for source in sources.values())
 
 

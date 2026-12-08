@@ -473,15 +473,11 @@ def _ideals(fig) -> list:
 class TestPlotComponentScaling:
     """The walltime of a component's regions against the cores that component was given."""
 
-    def test_one_line_per_region_of_every_component(self, component_scaling_data):
+    def test_one_line_per_region_of_every_component_with_the_label_it_was_given(self, component_scaling_data):
+        """The results settle the labels, so that a relabelled region can stand on its own name."""
+
         fig = plot_component_scaling(component_scaling_data, tavg).figure
         assert isinstance(fig, Figure)
-        assert len(_measured(fig)) == 3
-
-    def test_the_lines_carry_the_labels_they_were_given(self, component_scaling_data):
-        """The results settle those, so that a relabelled region can stand on its own name."""
-
-        fig = plot_component_scaling(component_scaling_data, tavg).figure
         assert list(_measured(fig)) == ["MOM6: Ocean dynamics", "MOM6: Ocean", "CICE6: Total"]
 
     def test_each_component_carries_its_own_cores(self, component_scaling_data):

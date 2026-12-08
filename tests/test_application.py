@@ -20,20 +20,14 @@ class TestLogAt:
         """One locator is declared once and then used for every output directory of every experiment.
 
         If it closed over a directory instead of over the relative path, every run would be read out of the
-        first directory looked at, which would silently plot one cycle's numbers for all of them.
+        first directory looked at, which would silently plot one cycle's numbers for all of them. Neither log is
+        there: whether one exists is resolve's question, so that "this run did not write that log" is told apart
+        from "this application does not say where that log is".
         """
         locate = log_at("ice/ice_diag.d")
 
         assert locate(tmp_path / "output000") == tmp_path / "output000" / "ice" / "ice_diag.d"
         assert locate(tmp_path / "output001") == tmp_path / "output001" / "ice" / "ice_diag.d"
-
-    def test_a_fixed_path_is_named_whether_or_not_the_file_is_there(self, tmp_path):
-        """Whether the log exists is resolve's question.
-
-        A locator that answered it too would make "this run did not write that log" indistinguishable from
-        "this application does not say where that log is", and only the second is worth reporting.
-        """
-        assert log_at("access.out")(tmp_path) == tmp_path / "access.out"
 
 
 class TestLogSpecResolve:

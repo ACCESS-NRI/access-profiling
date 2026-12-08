@@ -444,6 +444,7 @@ def setup_experiment_directory():
             Path("scratch/archive/output001/log.txt"),
             Path("scratch/archive/output001/data.nc"),
             Path("scratch/archive/restart001/data.nc"),
+            Path("scratch/archive/restart001/ocean_solo.res"),
         ]
         for file in files_in + files_out:
             (root / file).touch()
@@ -454,7 +455,7 @@ def setup_experiment_directory():
 
         # Link to files inside experiment directory
         file_link_in = root / Path("exp1/latest/logs/log.txt")
-        file_link_in.symlink_to(root / Path("exp1/profiling/log_01.txt"))
+        file_link_in.symlink_to(root / Path("exp1/logs/profiling/log_01.txt"))
 
         # Link to files outside experiment directory
         file_link_out = root / Path("exp1/another.log")
@@ -564,14 +565,9 @@ def test_profiling_experiment_archive_with_filters(mock_open, mock_replace, tmp_
     files, links = setup_experiment_directory(tmp_path, follow_symlinks=True)
     files_to_archive = []
     for file in files:
-        # Exclude files that match the exclude patterns
-        if not (
-            file.match("*.nc")
-            or file.match("restart*")
-            or file.match(".git")
-            or file.match(".git/*/*")
-            or file.match(".git/*")
-        ):
+        # Exclude the files that match a file pattern, and those in a directory that matches a directory pattern. A
+        # restart directory holds a file that is not a .nc file, so that its pattern alone leaves it out.
+        if not (file.match("*.nc") or {"restart001", ".git"} & set(file.parts[:-1])):
             files_to_archive.append(file)
 
     # Setup mock TarFile with context manager

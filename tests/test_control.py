@@ -47,11 +47,6 @@ class TestAGitControlNeedsBothCoordinates:
         with pytest.raises(TypeError, match="start_point"):
             GitControlSource(ESM16_CONFIGS)  # pyright: ignore[reportCallIssue]
 
-    def test_a_source_with_both_coordinates_is_accepted(self):
-        """The guard rejects what is missing and nothing else."""
-
-        assert GitControlSource(ESM16_CONFIGS, PI_CONTROL_RELEASE).start_point == PI_CONTROL_RELEASE
-
 
 class TestWhatAGitControlAnswersTo:
     """What a runner that clones the control itself is given, and what a study says it was run against."""
@@ -101,26 +96,14 @@ class TestWhatAGitControlAnswersTo:
 class TestAnExistingDirectoryMustBeFoundAgain:
     """The control outlives the working directory a study runs in, so where it is cannot be ambiguous."""
 
-    def test_a_relative_path_is_refused(self):
-        with pytest.raises(ValueError, match="path must be absolute"):
-            ExistingDirectoryControlSource(Path("roses/u-dg768"))
-
-    def test_the_refusal_names_the_path_and_says_why_it_cannot_be_used(self):
+    def test_a_relative_path_is_refused_naming_the_path_and_saying_why_it_cannot_be_used(self):
         """A bare "must be absolute" leaves the reader guessing which of several controls was the bad one."""
 
-        with pytest.raises(ValueError) as refusal:
+        with pytest.raises(ValueError, match="path must be absolute") as refusal:
             ExistingDirectoryControlSource(Path("roses/u-dg768"))
 
         assert "'roses/u-dg768'" in str(refusal.value)
         assert "different directories" in str(refusal.value)
-
-    def test_an_absolute_path_is_accepted(self, tmp_path):
-        """The guard rejects relative paths and nothing else - an existing checkout is the normal case."""
-
-        suite = tmp_path / "u-dg768"
-        suite.mkdir()
-
-        assert ExistingDirectoryControlSource(suite).origin == str(suite)
 
     def test_a_path_given_as_a_string(self, tmp_path):
         """As a notebook types it, which is the same control as the path."""

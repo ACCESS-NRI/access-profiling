@@ -21,52 +21,23 @@ from access.profiling.parser import (
 
 
 class MockProfilingParser(ProfilingParser):
-    """A Mock concrete Profiling Parser."""
+    """A Mock concrete Profiling Parser, stating its metrics as a parser does."""
 
-    def __init__(self, data: dict):
-        self._data = data
-
-    @property
-    def metrics(self) -> list:
-        return [count, tmin, tmax]
+    _metrics = [count, tmin, tmax]
 
     def parse(self, file_path: str | Path | os.PathLike) -> dict:
-        return self._data[_read_text_file(file_path)]
+        return {}
 
 
-@pytest.fixture(scope="module")
-def profiling_data():
-    """Fixture instantiating fake parsed profiling data."""
-    return {
-        "1cpu_stream": {
-            "region": ["Region 1", "Region 2", "Region 3"],
-            count: [1, 2, 3],
-            tmin: [1.0, 2.0, 3.0],
-            tmax: [4.0, 5.0, 6.0],
-        },
-        "2cpu_stream": {
-            "region": ["Region 1", "Region 2", "Region 3"],
-            count: [3, 4, 5],
-            tmin: [2.0, 3.0, 4.0],
-            tmax: [5.0, 6.0, 7.0],
-        },
-    }
+def test_base_parser():
+    """The base class gives the metrics a parser states, and refuses a parser that cannot parse."""
+    assert MockProfilingParser().metrics == [count, tmin, tmax]
 
+    class UnparsingParser(ProfilingParser):
+        _metrics = [count]
 
-@pytest.fixture(scope="module")
-def parser(profiling_data):
-    """Fixture instantiating the Mock parser."""
-    return MockProfilingParser(profiling_data)
-
-
-def test_base_parser(tmp_path, profiling_data, parser):
-    """Tests methods and properties of abstract base class, ProfilingParser."""
-    assert parser.metrics == [count, tmin, tmax], "Incorrect metrics returned in MockProfilingParser!"
-    for stream in ("1cpu_stream", "2cpu_stream"):
-        log_file = tmp_path / "1cpu.log"
-        log_file.write_text(stream)
-        assert parser.parse(log_file) == profiling_data[stream], f'Incorrect profiling stats returned for "{stream}"'
-        log_file.unlink()
+    with pytest.raises(TypeError, match="abstract method 'parse'"):
+        UnparsingParser()  # pyright: ignore[reportAbstractUsage]
 
 
 def test_str2num():

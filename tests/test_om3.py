@@ -462,28 +462,35 @@ def test_om3_blocks_tile_the_grid_wherever_the_search_chooses_them():
     """A configuration whose blocks are distributed cartesian needs them to tile the grid exactly.
 
     That is not a study's choice but the scheme's, so CICEPartitioning puts it in the component tree rather
-    than leaving each study to add it: a rank left without a block aborts the run. An allocation strategy
-    stating it again changes nothing, which is what this checks.
+    than leaving each study to add it: a rank left without a block aborts the run. The sea ice is given from 20 to
+    24 cores, of which only 20 and 24 divide the 360 points of the x extent, and an allocation strategy stating
+    the constraint again changes nothing.
     """
 
-    configuration = OM3_MC_100KM_TILED
-    allocations = RootAllocation(
-        subcomponents={
-            OM3_SHARED_NAME: FixedAllocation(
-                24,
-                subcomponents={
-                    OM3_MEDIATOR_NAME: FixedAllocation(24),
-                    OM3_ATMOSPHERE_NAME: FixedAllocation(24),
-                    OM3_SEA_ICE_NAME: FixedAllocation(24, local_constraints=(DomainDivisibleByRanksConstraint(),)),
-                    OM3_RUNOFF_NAME: FixedAllocation(24),
-                },
-            ),
-            OM3_OCEAN_NAME: FixedAllocation(216),
-        }
-    )
+    def allocations(*sea_ice_constraints):
+        sea_ice = FreeAllocation(min_cores=20, max_cores=24, local_constraints=sea_ice_constraints)
+        return RootAllocation(
+            subcomponents={
+                OM3_SHARED_NAME: FixedAllocation(
+                    24,
+                    subcomponents={
+                        OM3_MEDIATOR_NAME: FixedAllocation(24),
+                        OM3_ATMOSPHERE_NAME: FixedAllocation(24),
+                        OM3_SEA_ICE_NAME: sea_ice,
+                        OM3_RUNOFF_NAME: FixedAllocation(24),
+                    },
+                ),
+                OM3_OCEAN_NAME: FixedAllocation(216),
+            }
+        )
 
-    layouts = select_layouts(configuration, 240, allocations=allocations)
-    assert layouts, "the 100 km grid is tiled by 24 block columns"
+    configuration = OM3_MC_100KM_TILED
+    layouts = select_layouts(configuration, 240, allocations=allocations())
+    stated = select_layouts(configuration, 240, allocations=allocations(DomainDivisibleByRanksConstraint()))
+    assert [_om3_grids(layout)[OM3_SEA_ICE_NAME] for layout in layouts] == [(20,), (24,)]
+    assert [configuration.layout_key(layout) for layout in stated] == [
+        configuration.layout_key(layout) for layout in layouts
+    ]
     nx_global, ny_global = OM3_100KM_GRID
     for layout in layouts:
         (nx_ranks,) = _om3_grids(layout)[OM3_SEA_ICE_NAME]
@@ -491,17 +498,6 @@ def test_om3_blocks_tile_the_grid_wherever_the_search_chooses_them():
         domain_nml = configuration.config_changes(layout)["ice_in"]["domain_nml"]
         assert int(domain_nml["block_size_x"]) * nx_ranks == nx_global, "so the blocks tile the x extent"
         assert int(domain_nml["block_size_y"]) == ny_global, "each one spanning the full y extent"
-
-    # The same search without the strategy's rule finds the same layouts: the requirement is the scheme's.
-    without = RootAllocation(
-        subcomponents={
-            OM3_SHARED_NAME: FixedAllocation(
-                24, subcomponents={component.name: FixedAllocation(24) for component in configuration.shared}
-            ),
-            OM3_OCEAN_NAME: FixedAllocation(216),
-        }
-    )
-    assert len(select_layouts(configuration, 240, allocations=without)) == len(layouts)
 
 
 class TestOM3Logs:

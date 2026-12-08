@@ -698,6 +698,8 @@ class TestPlotComponentScalingData:
 
     @mock.patch("access.profiling.results.plot_component_scaling")
     def test_every_region_asked_for_is_plotted(self, mock_plot, component_scaling_data):
+        """Each labelled with its label alone, not with its log as well: two regions of one name are told apart by
+        labels of their own."""
         study, _ = component_scaling_data
         study.plot_component_scaling_data(
             [Region("component", "Region 1"), Region("component", "Region 2")], metric=tavg
@@ -705,16 +707,6 @@ class TestPlotComponentScalingData:
 
         (stat,) = mock_plot.call_args.args[0]
         assert list(stat["region"].values) == ["Region 1", "Region 2"]
-
-    @mock.patch("access.profiling.results.plot_component_scaling")
-    def test_a_region_is_labelled_with_its_label_alone(self, mock_plot, component_scaling_data):
-        """Not with its log as well: two regions of one name are told apart by labels of their own."""
-
-        study, _ = component_scaling_data
-        study.plot_component_scaling_data([Region("component", "Region 1")], metric=tavg)
-
-        (stat,) = mock_plot.call_args.args[0]
-        assert list(stat["region"].values) == ["Region 1"]
 
     @mock.patch("access.profiling.results.plot_component_scaling")
     def test_a_relabelled_region_stands_on_its_own_name(self, mock_plot, component_scaling_data):
@@ -1318,7 +1310,11 @@ class TestTable:
             )
 
     def test_values_python_finds_equal_are_one_column(self, block_study):
-        """A label read back as 4.0 is the 4 another call wrote, so the two share a column."""
+        """A label read back as 4.0 is the 4 another call wrote, so the two share a column, as the docstring says.
+
+        Nothing of the package decides this: numpy gathers 4 and 4.0 into one array of floats, and pandas would group
+        them anyway. It is checked so that the promise is kept if either changes.
+        """
         block_study.experiments["exp-0002"].labels = {"blocks": 4.0}
 
         table = block_study.table(BLOCK_STUDY_GROUP, component_cores("component"), "blocks", metric=tavg)
@@ -1621,15 +1617,8 @@ class TestPlotMetric:
         ]
 
     @mock.patch("access.profiling.results.plot_line_metrics")
-    def test_a_label_can_go_along_the_x_axis(self, mock_plot, block_study):
-        block_study.select_experiments("experiment", "exp-0004", "exp-0002").plot_metric(
-            [Region("component", "Region 1")], "blocks", metric=tavg
-        )
-
-        assert self._lines(mock_plot) == [("Region 1", [4, 8], [100.0, 80.0])]
-
-    @mock.patch("access.profiling.results.plot_line_metrics")
     def test_every_group_is_plotted(self, mock_plot, block_study):
+        """With a label along the x axis."""
         groups = [Region("component", "Region 2"), Region("component", "Region 1")]
         block_study.select_experiments("experiment", "exp-0002", "exp-0004").plot_metric(groups, "blocks", metric=tavg)
 
@@ -1717,10 +1706,10 @@ class TestPlotMetric:
         join.
         """
         block_study.data["exp-0001"] = make_component_dataset([math.nan, 9.0])
+        # The results keep the order of the study, whatever order select_experiments is given the names in.
+        block_study.experiments = {name: block_study.experiments[name] for name in order}
 
-        block_study.select_experiments("experiment", *order).plot_metric(
-            BLOCK_STUDY_GROUP, component_cores("component"), metric=tavg
-        )
+        block_study.plot_metric(BLOCK_STUDY_GROUP, component_cores("component"), metric=tavg)
 
         assert self._lines(mock_plot) == [("Dynamics", [120], [40.0]), ("Region 2", [120], [9.0])]
 
