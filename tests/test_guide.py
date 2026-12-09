@@ -135,14 +135,15 @@ def run_cell(cell, namespace):
     """Runs a code cell as a notebook does, and returns how it shows the value of its last line, if any.
 
     A notebook shows the value of a cell that ends with an expression, so its repr is taken here as the notebook takes
-    it, which exec alone would not.
+    it, which exec alone would not. A semicolon at the end of the cell keeps the notebook from showing it.
     """
     tree = ast.parse(cell)
     last = tree.body.pop() if tree.body and isinstance(tree.body[-1], ast.Expr) else None
     exec(compile(tree, "guide.md", "exec"), namespace)
     if last is None:
         return None
-    return repr(eval(compile(ast.Expression(last.value), "guide.md", "eval"), namespace))
+    value = eval(compile(ast.Expression(last.value), "guide.md", "eval"), namespace)
+    return None if cell.rstrip().endswith(";") else repr(value)
 
 
 class TestPrintingTheGuide:
@@ -208,6 +209,8 @@ class TestTheNotebookOfTheGuide:
 
         manager, plan = namespace["manager"], namespace["plan"]
         assert "<StudyPlan of plan_scaling_experiments:" in "".join(filter(None, shown)), "ending a cell with the plan"
+        plots = [value for cell, value in zip(code_cells(), shown, strict=True) if ".plot_" in cell]
+        assert set(plots) == {None}, "a cell that plots shows the figure alone, not what its last line returns"
         best = namespace["best"]
         assert sorted(e.ncpus for e in best.experiments.values()) == sorted(set(plan.table["cores"])), "one per size"
         assert set(manager.status()["status"]) == {"ARCHIVED"}, "the runs finished, were parsed and were archived"

@@ -282,9 +282,11 @@ class ProfilingManager(ABC, Generic[AppT]):
             none beyond the application's.
 
     Raises:
-        ValueError: If the study file records calls made with another application than this one, or if the record
-            of an experiment, in the working directory or in an archive, is not a JSON object, states no format
-            version or another one than this version of the package reads, or lacks one of its entries.
+        ValueError: If the history that the study file of the working directory records does not begin with that of
+            the archive directory's, as where the archive directory holds the archives of another study, if the study
+            file records calls made with another application than this one, or if the record of an experiment, in the
+            working directory or in an archive, is not a JSON object, states no format version or another one than
+            this version of the package reads, or lacks one of its entries.
 
     Attributes:
         work_dir (Path): Working directory where profiling experiments will be generated and run.
@@ -322,6 +324,7 @@ class ProfilingManager(ABC, Generic[AppT]):
         # Copied, so that a dictionary the notebook goes on editing does not change what the study generates.
         self.control_options = copy.deepcopy(control_options) if control_options is not None else {}
         self.experiments = {}
+        self._refuse_another_study()
         self._refuse_another_application()
 
         # The experiments of the working directory, each found again from the record in its directory.
@@ -440,6 +443,48 @@ class ProfilingManager(ABC, Generic[AppT]):
             if study_file.is_file():
                 return read_versioned(study_file.read_text(), study_file, "study file", STUDY_VERSION, _STUDY_KEYS)
         return {"version": STUDY_VERSION, "last_number": 0, "history": []}
+
+    def _refuse_another_study(self) -> None:
+        """Refuses an archive directory that holds the archives of another study than that of the working directory.
+
+        Every study numbers its experiments from exp-0001, and an archive replaces the experiment of the working
+        directory with its name, so a manager would take the other study's runs for its own, and archiving with
+        overwrite=True would replace that study's archives. Archiving copies the study file of the working directory
+        into the archive directory, so the history of the working directory that archived last begins with the
+        archive directory's. One that records only the beginning of the archive directory's history is refused too:
+        another working directory has taken the study up and archived since, or the file is an earlier copy, and
+        archiving from it would put its shorter history over the archive directory's.
+
+        Raises:
+            ValueError: If the history that the study file of the working directory records does not begin with the
+                history that the study file of the archive directory records.
+        """
+        files = [directory / STUDY_FILENAME for directory in (self.work_dir, self.archive_dir)]
+        if not all(file.is_file() for file in files):
+            return
+        work, archive = (
+            read_versioned(file.read_text(), file, "study file", STUDY_VERSION, _STUDY_KEYS)["history"]
+            for file in files
+        )
+        if work[: len(archive)] == archive:
+            return
+        # An empty history is not the beginning of the archive directory's: a working directory that takes a study up
+        # starts from that history, so one that records no call is another study's, as after a failed generation.
+        if work and archive[: len(work)] == work:
+            raise ValueError(
+                f"The study file of the working directory '{self.work_dir}' records only the beginning of the history "
+                f"that the study file of the archive directory '{self.archive_dir}' records: another working "
+                "directory has taken the study up and archived into it since, or this study file is an earlier copy. "
+                "Archiving from here would replace the archive directory's study file with this shorter one. Go on "
+                "with the study in one working directory: the one that archived last, or this one, once you copy the "
+                "study file of the archive directory into it."
+            )
+        raise ValueError(
+            f"The archive directory '{self.archive_dir}' holds the archives of another study than that of the "
+            f"working directory '{self.work_dir}': their study files record different histories. Every study "
+            "numbers its experiments from exp-0001, so this manager would take the experiments of that study for "
+            "its own, and archiving could replace its archives. Give each study an archive directory of its own."
+        )
 
     def _refuse_another_application(self) -> None:
         """Refuses a study that was made with another application than this manager's, as its study file records.
@@ -1497,8 +1542,10 @@ class ProfilingManager(ABC, Generic[AppT]):
                 `skipped: already archived`.
 
         Raises:
-            ValueError: If the archive directory is the working directory, or if an experiment has a status that is
-                neither archived nor skipped.
+            ValueError: If the archive directory is the working directory, if its study file records a history
+                that the working directory's does not begin with, as where it holds the archives of another study, or
+                if an experiment has a status that is neither archived nor skipped. Nothing is archived when it is
+                raised for either directory.
             FileExistsError: If an experiment to archive already has an archive and overwrite is False.
         """
         # The study file is copied beside the archives, which it cannot be where they are its own directory. Refused
@@ -1510,6 +1557,8 @@ class ProfilingManager(ABC, Generic[AppT]):
                 "still there once the working directory is gone, and the two must be different directories. Create "
                 "the manager with an archive directory of its own."
             )
+        # Again, since another study may have archived into the directory since this manager was built.
+        self._refuse_another_study()
         # Only DONE experiments are archived, so a run that finished since the last look should be counted
         # among them rather than skipped as still running.
         self.update_statuses()
@@ -1675,8 +1724,9 @@ class ProfilingManager(ABC, Generic[AppT]):
             **kwargs (Any): Runner-specific options forwarded to _delete_experiments.
 
         Raises:
-            ValueError: If both experiments and all_experiments are specified, or neither is, or if any of the
-                experiments is archived. Nothing is deleted when it is raised.
+            ValueError: If both experiments and all_experiments are specified, or neither is, if any of the
+                experiments is archived, or if the workflow engine refuses to delete one of them as it stands. Nothing
+                is deleted when it is raised.
             KeyError: If any experiment name is not managed by this instance.
         """
         if all_experiments and experiments is not None:

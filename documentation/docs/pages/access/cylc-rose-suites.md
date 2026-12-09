@@ -570,9 +570,26 @@ directory of the suite, or outside its run directory, is left out.
 ## Deleting experiments
 
 [`delete_experiments`][access.profiling.manager.ProfilingManager.delete_experiments] deletes the copy of each suite
-and its run directory, together with its record. Where the run directory is a link, as Rose makes it for a
-`root-dir`, the directory that it leads to is deleted, and then the link. The control suite is never deleted.
+and its run directory, together with its record. The control suite is never deleted.
 [Managing experiments](../user-guide/managing-experiments.md#deleting-experiments) describes the rest.
+
+Where a `root-dir` is set, Rose puts the run at `<root-dir>/cylc-run/<suite name>` and makes the run directory a
+link to it. The directory that the link leads to is deleted, and then the link. A `root-dir` can be set in
+`rose-suite.conf`, as in [The changes of an experiment](#the-changes-of-an-experiment). It can also be set in the
+`[rose-suite-run]` section of the site or user `rose.conf`, which configures Rose itself.
+
+The same goes for the `share`, `share/cycle` and `work` directories of a run. Where an absolute `root-dir` is set for
+one of them, such as `root-dir{share}`, Rose puts it at `<root-dir>/cylc-run/<suite name>/share` and links to it
+from the run directory. These directories hold the output of the run, so they are deleted with it.
+
+A link that leads anywhere else is deleted without what it leads to, with a warning, since that may not be the run's
+alone. This keeps, for example, the inputs that several runs share. It also keeps the directory of a relative
+`root-dir` for `share`, `share/cycle` or `work`, which Rose uses as the directory itself, rather than putting the
+directory in it. Where the run directory is such a link, nothing in the directory that it leads to is deleted. A link
+that leads to no directory, such as one to a directory on `/scratch` that has since been removed, is deleted alone.
+
+A suite whose directory in the working directory is a link, such as one that you registered by hand, is refused,
+since deleting it would delete the suite that it leads to. Nothing is deleted then. Remove the link by hand instead.
 
 ## Suites prepared by hand
 
@@ -582,7 +599,9 @@ hand. Put it in the working directory, and register it with
 the directory of the suite in the working directory, and the directory where Cylc runs the suite. This is usually
 `~/cylc-run/<suite>`, as in the example, so adapt it if Cylc runs your suites somewhere else. A relative path is
 taken from the current directory, and the manager records it as an absolute one. This means that a later session
-finds the run directory wherever it runs. The directory does not have to exist yet:
+finds the run directory wherever it runs. The path has to end in the name of the directory, since deleting the suite
+deletes the directory. A path that ends in `..`, such as `~/cylc-run/<suite>/..`, names the directory of every
+suite's run, so it is refused, and so are `.` and `/`. The directory does not have to exist yet:
 
 ```python
 suite = "am3-n96e-24x24-io0"

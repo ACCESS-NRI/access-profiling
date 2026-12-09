@@ -438,7 +438,7 @@ class RoseComponent(ABC):
             ComponentLayout | None: The layout, or None where the variables give the component no cores.
 
         Raises:
-            ValueError: If a variable the component names is not set, or does not hold whole numbers.
+            ValueError: If a variable that states the layout is not set, or does not hold whole numbers.
         """
 
     @abstractmethod
@@ -855,8 +855,9 @@ class RoseSuiteConfiguration(Application):
             FileNotFoundError: If the suite has no `rose-suite.conf`, or the optional configuration of a key of its
                 `opts=` not in brackets does not exist.
             ValueError: If the file, or an optional configuration, cannot be parsed, if its `opts=` cannot be split
-                into keys, if its `import=` is in use, if it has no `[jinja2:suite.rc]` section, or if a variable a
-                component names is not set in it or does not hold whole numbers.
+                into keys, if its `import=` is in use, if it has no `[jinja2:suite.rc]` section, if a variable a
+                component names is not set in it, but for that of an I/O server written ignored, or if a variable
+                does not hold whole numbers.
         """
         return self.read_layout(output_dir / SUITE_CONF)
 
@@ -879,10 +880,15 @@ class RoseSuiteConfiguration(Application):
             FileNotFoundError: If the file does not exist, or the optional configuration of a key of its `opts=` not in
                 brackets does not.
             ValueError: If the file, or an optional configuration, cannot be parsed, if its `opts=` cannot be split
-                into keys, if its `import=` is in use, if it has no `[jinja2:suite.rc]` section, or if a variable a
-                component names is not set in it or does not hold whole numbers.
+                into keys, if its `import=` is in use, if it has no `[jinja2:suite.rc]` section, if a variable a
+                component names is not set in it, but for that of an I/O server written ignored, or if a variable
+                does not hold whole numbers.
         """
-        variables = _suite_variables(conf_path)[0]
+        variables, ignored = _suite_variables(conf_path)
+        # The CPUs are counted too, though they are not part of the layout, so that a suite is refused for a variable
+        # it lacks, such as that of an I/O server, rather than read with a layout and no count of its CPUs.
+        for component in self.components:
+            component.occupied_cpus(variables, str(conf_path), ignored)
         sub_layouts = tuple(
             sub_layout
             for component in self.components

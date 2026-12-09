@@ -10,7 +10,7 @@ import re
 import shutil
 import tarfile
 import tempfile
-from datetime import datetime
+from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError
 from pathlib import Path
 from unittest import mock
@@ -2025,6 +2025,123 @@ class TestStudyFile:
 
         assert (tmp_path / "archive" / "expt.tar.gz").is_file()
         assert not (tmp_path / "archive" / STUDY_FILENAME).exists()
+
+
+class TestOneStudyPerArchiveDirectory:
+    """Every study numbers its experiments from exp-0001, and an archive replaces the experiment of the working
+    directory with its name. Archiving copies the study file of the working directory into the archive directory, so
+    an archive directory whose history the working directory's does not begin with is refused: one that another study
+    archived into, and one that the study archived into from another working directory since."""
+
+    @staticmethod
+    def made_on(day):
+        """Makes the calls of a study on the given day, as two studies that are not one are made at different times."""
+        clock = mock.Mock(wraps=datetime)
+        clock.now.return_value = datetime(2026, 1, day, tzinfo=UTC)
+        return mock.patch("access.profiling.manager.datetime", clock)
+
+    def test_a_manager_of_another_study_is_refused(self, tmp_path):
+        """Rather than taking the first study's run for the second's experiment of the same name."""
+        with self.made_on(1):
+            first = added(tmp_path / "first")
+        with self.made_on(2):
+            second = added(tmp_path / "second")
+        first.archive_experiments()
+
+        with pytest.raises(ValueError, match="holds the archives of another study than that of the working directory"):
+            MockProfilingManager([], work_dir=second.work_dir, archive_dir=first.archive_dir)
+
+    def test_archiving_into_it_is_refused(self, tmp_path):
+        """As where the other study archived only once this manager was built: with overwrite=True, the archives of
+        that study would be replaced."""
+        with self.made_on(1):
+            first = added(tmp_path / "first")
+        with self.made_on(2):
+            second = added(tmp_path / "second")
+        sharing = MockProfilingManager([], work_dir=second.work_dir, archive_dir=first.archive_dir)
+        sharing._mock_ncpus = {"release": 4}
+        first.archive_experiments()
+        archive = first.archive_dir / "release.tar.gz"
+        before = archive.read_bytes()
+
+        with pytest.raises(ValueError, match="holds the archives of another study"):
+            sharing.archive_experiments(overwrite=True)
+
+        assert archive.read_bytes() == before
+        assert later(first).experiments["release"].status == ProfilingExperimentStatus.ARCHIVED
+
+    def test_a_study_with_a_longer_history_is_refused_too(self, tmp_path):
+        """Two studies are told apart by what their histories record, not by how long they are."""
+        with self.made_on(1):
+            first = added(tmp_path / "first")
+        with self.made_on(2):
+            second = added(tmp_path / "second")
+            second.forget_experiment("release")
+        first.archive_experiments()
+
+        with pytest.raises(ValueError, match="holds the archives of another study"):
+            MockProfilingManager([], work_dir=second.work_dir, archive_dir=first.archive_dir)
+
+    def test_a_study_whose_first_generation_failed_is_refused(self, tmp_path):
+        """Its study file records no call, since the numbers are written before the engine is called and the call
+        only once it has succeeded. It is still another study: a working directory that takes a study up starts from
+        the history of the archive directory."""
+        second = choosing(tmp_path / "second")
+        with (
+            mock.patch.object(MockProfilingManager, "_create_experiments", side_effect=RuntimeError("engine")),
+            pytest.raises(RuntimeError, match="engine"),
+        ):
+            second.generate(second.plan_experiments([ConfigurationChoice(CARTESIAN)]))
+        first = added(tmp_path / "first")
+        first.archive_experiments()
+
+        with pytest.raises(ValueError, match="holds the archives of another study"):
+            MockProfilingManager([], work_dir=second.work_dir, archive_dir=first.archive_dir)
+
+    def test_a_working_directory_left_by_a_study_taken_up_elsewhere_is_refused(self, tmp_path):
+        """A manager with a new working directory takes the study up from its archive directory. Once that study has
+        archived there, the working directory it left behind is refused, by a manager built before as by one built
+        after: archiving from it would put its shorter history over the archive directory's."""
+        first = added(tmp_path / "first")
+        first.archive_experiments()
+        (tmp_path / "second" / "work" / "next").mkdir(parents=True)
+        second = MockProfilingManager([], work_dir=tmp_path / "second" / "work", archive_dir=first.archive_dir)
+        second._mock_ncpus = {"next": 4}
+        second.add_experiment_from_directory("next", Path("next"))
+        second.archive_experiments()
+        study = (first.archive_dir / STUDY_FILENAME).read_text()
+
+        with pytest.raises(ValueError, match="records only the beginning of the history"):
+            first.archive_experiments()
+        with pytest.raises(ValueError, match="records only the beginning of the history"):
+            later(first)
+
+        assert (first.archive_dir / STUDY_FILENAME).read_text() == study
+
+    def test_a_working_directory_whose_study_file_is_an_earlier_copy_is_refused(self, tmp_path):
+        """The trade-off of telling a study by the history its working directory begins with: a study file restored
+        from an earlier copy cannot be told from that of a working directory left behind, so it is refused as well.
+        Copying the study file of the archive directory into the working directory, as the error says, takes the
+        study up again."""
+        manager = added(tmp_path)
+        before = (manager.work_dir / STUDY_FILENAME).read_text()
+        manager.forget_experiment("release")
+        manager.archive_experiments()
+        (manager.work_dir / STUDY_FILENAME).write_text(before)
+
+        with pytest.raises(ValueError, match="copy the study file of the archive directory into it"):
+            later(manager)
+
+        shutil.copy(manager.archive_dir / STUDY_FILENAME, manager.work_dir / STUDY_FILENAME)
+        later(manager).archive_experiments()
+
+    def test_one_study_is_not_refused(self, tmp_path):
+        """Where its working directory records calls made since it archived."""
+        manager = added(tmp_path)
+        manager.archive_experiments()
+        manager.forget_experiment("release")
+
+        later(manager).archive_experiments()
 
 
 CARTESIAN = {"ice_in": {"domain_nml": {"distribution_type": "'cartesian'"}}}

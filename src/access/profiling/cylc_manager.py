@@ -551,6 +551,138 @@ def _replace_text(text: str, layers: list[dict], file: str) -> str:
     return text
 
 
+# The directories of a run that Rose puts elsewhere and links to, where a root-dir is set for them, in the order they
+# are deleted in: share/cycle is in share.
+_ROSE_LINKED_DIRECTORIES = ("share/cycle", "share", "work")
+
+
+def _realpath(path: Path) -> Path:
+    """Returns where a path leads, with every link on the way followed.
+
+    `Path.resolve` raises `RuntimeError` on a loop of links before Python 3.13, which would stop a deletion after the
+    experiments before it had lost their directories. `os.path.realpath` returns a link in a loop as it is.
+
+    Args:
+        path (Path): The path.
+
+    Returns:
+        Path: Where it leads.
+    """
+    return Path(os.path.realpath(path))
+
+
+def _rose_target(run_path: Path, directory: str = "") -> Path | None:
+    """Returns where a link of a run leads, where that is where Rose puts the directory the link stands for.
+
+    Where a `root-dir` is set, Rose puts the run directory at `<root-dir>/cylc-run/<suite name>` and makes
+    `~/cylc-run/<suite name>` a link to it. Where an absolute root-dir is set for the `share`, `share/cycle` or
+    `work` directory of the run, such as `root-dir{share}`, Rose puts that directory at
+    `<root-dir>/cylc-run/<suite name>/share` and links to it from the run directory. A link that leads anywhere else
+    is not Rose's, such as one to inputs that runs share, and what it leads to may not be the run's alone. This holds
+    for the directory of a relative root-dir too, which Rose uses as the directory itself, not named after the suite.
+
+    Args:
+        run_path (Path): The run directory, or a link to it.
+        directory (str): The directory of the run whose link it is, such as `"share"`. `""` (the default) is the
+            run directory itself.
+
+    Returns:
+        Path | None: Where the link leads, or None where that is not where Rose puts the directory.
+    """
+    target = _realpath(run_path / directory)
+    tail = ("cylc-run", run_path.name, *PurePosixPath(directory).parts)
+    return target if target.parts[-len(tail) :] == tail else None
+
+
+def _rose_links(run_path: Path) -> list[tuple[Path, Path | None]]:
+    """Returns the links of a run directory to the directories of the run that Rose put elsewhere.
+
+    A run directory that is a link Rose did not make has none: what it leads to may not be the run's, and nothing in
+    it is deleted.
+
+    Args:
+        run_path (Path): The run directory, or a link to it.
+
+    Returns:
+        list[tuple[Path, Path | None]]: Each link, in the order to delete them in, with where it leads, or None where
+            Rose did not make it, as `_rose_target` returns it.
+    """
+    if run_path.is_symlink() and _rose_target(run_path) is None:
+        return []
+    return [
+        (run_path / directory, _rose_target(run_path, directory))
+        for directory in _ROSE_LINKED_DIRECTORIES
+        if (run_path / directory).is_symlink()
+    ]
+
+
+def _log_dry_run(exp_path: Path, run_path: Path | None, links: list[tuple[Path, Path | None]]) -> None:
+    """Logs what deleting an experiment would delete.
+
+    Args:
+        exp_path (Path): The experiment directory.
+        run_path (Path | None): The run directory, or a link to it, or None where the experiment has none.
+        links (list[tuple[Path, Path | None]]): Its links to the directories Rose put elsewhere, as `_rose_links`
+            returns them.
+    """
+    if run_path is None:
+        run = "no run directory, since it has none"
+    elif not run_path.is_symlink():
+        run = f"run directory '{run_path}'"
+    elif (target := _rose_target(run_path)) is not None and target.is_dir():
+        run = f"run directory '{target}', which '{run_path}' links to, and then the link"
+    else:
+        run = f"the link '{run_path}', but not '{_realpath(run_path)}', which it leads to"
+    logger.info(f"Dry run: would delete experiment directory '{exp_path}' and {run}.")
+    for link, target in links:
+        if target is not None and target.is_dir():
+            logger.info(f"Dry run: would delete '{target}', which '{link}' links to, and then the link.")
+        else:
+            logger.info(f"Dry run: would delete the link '{link}', but not '{_realpath(link)}', which it leads to.")
+
+
+def _delete_link(link: Path, target: Path | None, suite: str) -> None:
+    """Deletes a link of a run, and first the directory it leads to, where Rose put the directory there.
+
+    Args:
+        link (Path): The link.
+        target (Path | None): Where it leads, or None where Rose did not make it, as `_rose_target` returns it.
+        suite (str): The name of the suite, which names its run directory.
+    """
+    if target is None:
+        logger.warning(
+            f"Leaving '{_realpath(link)}', which '{link}' links to, since it is not in 'cylc-run/{suite}' of a "
+            "root-dir, where Rose puts a run, and may not be the run's alone. Deleting the link."
+        )
+    elif target.is_dir():
+        logger.info(f"Deleting '{target}', which '{link}' links to, and then the link.")
+        shutil.rmtree(target)
+    else:
+        logger.info(f"Deleting the link '{link}', which leads to no directory.")
+    link.unlink()
+
+
+def _delete_run(run_path: Path | None, links: list[tuple[Path, Path | None]]) -> None:
+    """Deletes a run directory, and first the directories of the run that Rose put elsewhere.
+
+    Args:
+        run_path (Path | None): The run directory, or a link to it, or None where the experiment has none.
+        links (list[tuple[Path, Path | None]]): Its links to the directories Rose put elsewhere, as `_rose_links`
+            returns them.
+    """
+    if run_path is None:
+        return
+    for link, target in links:
+        _delete_link(link, target, run_path.name)
+    if run_path.is_symlink():
+        _delete_link(run_path, _rose_target(run_path), run_path.name)
+    elif run_path.is_dir():
+        logger.info(f"Deleting run directory '{run_path}'.")
+        shutil.rmtree(run_path)
+    else:
+        logger.warning(f"Run directory '{run_path}' does not exist. Skipping deletion.")
+
+
 class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
     """Profiling of any application driven by a Cylc Rose suite, such as the ACCESS models.
 
@@ -1018,13 +1150,23 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         Raises:
             ValueError: If the rose is not the name of a single directory, is named as generated experiments are,
                 `exp-<digits>`, or is the name of an experiment the study holds, if the experiment path does not
-                exist, or if the labels are not JSON values or one has a key of `RESERVED_LABELS`. Nothing is added
-                when it is raised.
+                exist, if the run directory does not end in the name of a directory, as `.`, `/` and a path ending in
+                `..` do not, or if the labels are not JSON values or one has a key of `RESERVED_LABELS`. Nothing is
+                added when it is raised.
         """
         self._refuse_added_name(rose)
-        # Absolute, as a manager built later reads the record's run directory from wherever it runs. Not resolved, so
-        # that a link the user named is kept.
-        run_path = Path(run_path).expanduser().absolute() if run_path is not None else None
+        if run_path is not None:
+            run_path = Path(run_path).expanduser()
+            # Deleting the experiment deletes its run directory, which has to be a directory of its own.
+            if run_path.name in ("", ".."):
+                raise ValueError(
+                    f"The run directory '{run_path}' does not end in the name of a directory, and deleting the "
+                    "experiment would delete the directory that it leads to, such as every suite's run where it ends "
+                    "in '..'. Name the run directory itself, such as '~/cylc-run/<suite>'."
+                )
+            # Absolute, as a manager built later reads the record's run directory from wherever it runs. Not resolved,
+            # so that a link the user named is kept.
+            run_path = run_path.absolute()
         experiment_path = self.work_dir / rose
         if not experiment_path.is_dir():
             raise ValueError(f"Experiment path '{experiment_path}' does not exist or is not a directory.")
@@ -1127,46 +1269,50 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
     def _delete_experiments(self, names: list[str], dry_run: bool, **kwargs) -> None:
         """Deletes the experiment and run directories of Rose Cylc experiments.
 
-        A run directory that is a symbolic link, as `rose suite-run` makes it where the suite states a `root-dir`, is
-        deleted where the link leads, and then the link.
+        A run directory that is a symbolic link, as `rose suite-run` makes it where a `root-dir` is set, is deleted
+        where the link leads, and then the link. So are the `share/cycle`, `share` and `work` directories of the run,
+        which Rose puts at `<root-dir>/cylc-run/<suite name>/` and links to where an absolute `root-dir` is set for
+        them. A root-dir is set in `rose-suite.conf`, or in the `[rose-suite-run]` section of the site or user
+        `rose.conf`.
+
+        A link that leads anywhere else is deleted without what it leads to, with a warning, since that may not be the
+        run's alone. So is a link to the directory of a relative root-dir, which Rose uses as the directory itself.
+        Where the run directory is such a link, nothing in what it leads to is deleted. A link that leads to no
+        directory is deleted alone.
 
         Args:
             names (list[str]): Names of the experiments to delete.
             dry_run (bool): If True, logs what would be deleted without making any changes.
             **kwargs: Ignored. Accepted so that this stays substitutable for the base method, whose callers
                 may pass options other runners take.
+
+        Raises:
+            ValueError: If the directory of an experiment in the working directory is a link, as that of a suite
+                added by hand can be, since deleting it would delete the suite it leads to. Nothing is deleted when
+                it is raised.
         """
+        linked = [name for name in names if self.experiments[name].path.is_symlink()]
+        if linked:
+            raise ValueError(
+                f"The directories of the experiments {linked} in the working directory are links, and deleting one "
+                "would delete the suite it leads to. Nothing was deleted. Remove the links by hand, after which a "
+                "manager built again no longer finds them, or leave the experiments out."
+            )
         for name in names:
             exp = self.experiments[name]
             exp_path = exp.path
             run_path = exp.run_path
+            # Found before anything is deleted, since the link of share/cycle can be in the directory share leads to.
+            links = [] if run_path is None else _rose_links(run_path)
             if dry_run:
-                if run_path is None:
-                    run = "no run directory, since it has none"
-                elif run_path.is_symlink():
-                    run = f"run directory '{run_path.resolve()}', which '{run_path}' links to, and then the link"
-                else:
-                    run = f"run directory '{run_path}'"
-                logger.info(f"Dry run: would delete experiment directory '{exp_path}' and {run}.")
+                _log_dry_run(exp_path, run_path, links)
                 continue
             if exp_path.is_dir():
                 logger.info(f"Deleting experiment directory '{exp_path}'.")
                 shutil.rmtree(exp_path)
             else:
                 logger.warning(f"Experiment directory '{exp_path}' does not exist. Skipping deletion.")
-            if run_path is not None:
-                if run_path.is_symlink():
-                    target = run_path.resolve()
-                    if target.is_dir():
-                        logger.info(f"Deleting run directory '{target}', which '{run_path}' links to.")
-                        shutil.rmtree(target)
-                    logger.info(f"Deleting the link '{run_path}'.")
-                    run_path.unlink()
-                elif run_path.is_dir():
-                    logger.info(f"Deleting run directory '{run_path}'.")
-                    shutil.rmtree(run_path)
-                else:
-                    logger.warning(f"Run directory '{run_path}' does not exist. Skipping deletion.")
+            _delete_run(run_path, links)
 
     def archive_experiments(
         self,

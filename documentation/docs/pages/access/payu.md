@@ -37,6 +37,9 @@ The application can also need changes of its own, which it applies to the contro
 [`control_changes`][access.profiling.application.Application.control_changes]. ACCESS-OM3 turns on the ESMF profiling
 summary in this way, through two environment variables of `config.yaml`. The control options are merged over these
 changes, key by key, so where both change the same setting, the control options win. Printing the manager shows both.
+In both, the changes to `config.yaml` are given as a dictionary of its keys and their values, such as
+`{"queue": "normalsr"}`. Anything else, even a mapping of another type, is refused with a `ValueError` before any
+experiment is created.
 
 The releases of ACCESS-OM2 need two more options. The first one concerns the ocean. In the releases, MOM5 runs a
 parallelisation layout with a mask. A mask table, which is one of the inputs of the ocean submodel, lists the ranks
@@ -250,6 +253,13 @@ experiment-runner. The branch of each experiment is cloned into its own director
 default. Payu runs the experiment from there, and `payu run` submits the PBS job. Payu keeps the outputs of each run
 in the archive of the experiment, under `archive/outputNNN`, and the records of its jobs under `archive/payu_jobs`.
 
+experiment-runner counts the runs that an experiment has done by the entries of its archive whose names start with
+`output` and three digits, and it submits only the runs still to do. This means that a copy you make in the archive,
+such as `output000-old`, would be counted as a run. If the experiment failed after archiving some output, the copy
+would be deleted instead, since its archive is cleaned before it is submitted again, as described in
+[Running failed experiments again](#running-failed-experiments-again). The manager therefore refuses an experiment
+whose archive holds such an entry, with a `ValueError`, and submits nothing. Move the entry out of the archive first.
+
 A manager created without a control reads `<directory>` from the records of the experiments it submits, since a study
 can clone its control under any name. experiment-runner takes one name for the whole call, so the manager takes it
 from the first experiment the study generated among them, or from the first experiment where it generated none. This
@@ -329,16 +339,16 @@ has its job, the experiment is RUNNING. Otherwise it is DONE or FAILED.
 There is one special case. If PBS kills a run, for example because it ran out of walltime or lost a node, the run
 never gets the chance to record that it failed. When a job file has no result, the manager therefore asks PBS
 about the job, with `qstat -x`. If PBS says that the job has finished, or does not know the job any more, the job
-was killed, and the experiment is FAILED. Note that if `qstat` is not available or does not answer, the experiment
-stays RUNNING.
+was killed, and the experiment is FAILED. Note that if PBS cannot be asked, for example because `qstat` is not
+available or does not answer, or if its answer cannot be read, the experiment stays RUNNING.
 
 An experiment run with `nruns` greater than 1 is a second special case. Payu submits one run at a time: the job of
 each run records its result, and then submits the next run. The next job file only appears at that point. When a
 run has succeeded and more runs are to follow, the manager therefore asks PBS about its job too. While PBS still has
 the job, the experiment is RUNNING. By the time the job is over, the job file of the next run is written, and the
 manager reads that one instead. If there is still no next job file, Payu stopped early, for example because of a
-`stop_run` file in the control directory, and the experiment is DONE. Here too, if `qstat` is not available or does
-not answer, the experiment stays RUNNING.
+`stop_run` file in the control directory, and the experiment is DONE. Here too, if PBS cannot be asked, or if its
+answer cannot be read, the experiment stays RUNNING.
 
 In a later session, the manager finds your experiments again from their records, as described in
 [Managing experiments](../user-guide/managing-experiments.md#picking-a-study-up-in-a-later-session). You can also

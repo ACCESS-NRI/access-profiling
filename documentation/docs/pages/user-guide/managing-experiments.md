@@ -220,6 +220,20 @@ means that the history of a study is still there once its working directory is g
 directory has to be another directory than the working directory: `archive_experiments` refuses to archive anything
 otherwise.
 
+Each study needs an archive directory of its own, too. Every study numbers its experiments from `exp-0001`, so a
+manager would take the archives of another study for its own experiments, and archiving with `overwrite=True` could
+replace them. A manager therefore checks the two study files, when it is created and again before it archives
+anything. The history in the study file of the working directory has to begin with the history in the study file of
+the archive directory. Otherwise the manager refuses the archive directory, with a `ValueError`. This is always so
+for the working directory that archived last, since archiving copies its study file.
+
+A manager created with a new working directory and the archive directory of a study takes that study up again, as it
+should. Once that manager has generated, added, deleted or forgotten experiments and then archived, a manager of the
+working directory it took the study up from refuses the archive directory. Archiving from there would put back a
+history without the calls made since. The same goes for a working directory whose study file you restored from an
+earlier copy. To go on with the study in such a working directory rather than the new one, copy the study file of the
+archive directory into it.
+
 An archive is written whole, to a temporary file that takes the name of the archive only once it is complete. If
 archiving stops part way, no archive is left, and you can simply archive the experiment again. You can also call
 `archive_experiments` again at any time: an experiment that is already archived is passed over with an INFO
@@ -307,6 +321,8 @@ and what they mean:
 | `Experiment '<name>' was given a layout that is not a layout of '<application>', ...` | The manager was created with another application than the one its experiments were generated with, and the study file does not say so, for example because it is missing. Printing the manager shows `Layout: not a layout of <application>` for them. Create the manager with their application, or give it directories of its own. |
 | `The record '<file>' states the format version <N>, and this version of access-profiling reads version <M>. ...` | A record or the study file was written in a format that the installed version of the package does not read. Update the package if a later version of it wrote the file. The message begins `The study file` for the study file, and `The record in the archive` for the record of an archive. |
 | `The record '<file>' cannot be read, since ...` | A record or the study file is damaged, or was not written by the package. The message begins `The study file` for the study file, and `The record in the archive` for the record of an archive. Restore the file. Without its record, an experiment is no longer known to the manager, so it has to be added or generated again. Do not remove the study file: the highest number it records is what keeps the numbers of deleted experiments from being given again. |
+| `The archive directory '<archive_dir>' holds the archives of another study than that of the working directory '<work_dir>': ...` | The study files of the two directories record different histories, so the archive directory belongs to another study. Nothing is archived. Create the manager with an archive directory of its own. |
+| `The study file of the working directory '<work_dir>' records only the beginning of the history that the study file of the archive directory '<archive_dir>' records: ...` | Another working directory took the study up and has archived since, or the study file of this one is an earlier copy. Nothing is archived. Go on with the study in one working directory. To go on in this one, copy the study file of the archive directory into it. |
 | `The archive directory '<archive_dir>' is the working directory '<work_dir>'. ...` | The manager was created with one directory as both. Nothing is archived. Create the manager with an archive directory of its own. |
 | `Skipping the archive '<file>', which cannot be read: ...` | An archive is damaged, for example because an archiving with an earlier version of the package stopped part way. Archive the experiment again with `overwrite=True`, or remove the file. |
 | `The number of CPUs of experiment '<name>' could not be read (...), ...` | The experiment was archived without its number of CPUs. The manager reads it from the archive when the experiment is parsed. |
