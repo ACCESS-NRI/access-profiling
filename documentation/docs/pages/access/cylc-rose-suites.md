@@ -588,6 +588,13 @@ alone. This keeps, for example, the inputs that several runs share. It also keep
 directory in it. Where the run directory is such a link, nothing in the directory that it leads to is deleted. A link
 that leads to no directory, such as one to a directory on `/scratch` that has since been removed, is deleted alone.
 
+A run directory that another experiment of the study also uses is left, with a warning. This means a run directory
+that is, holds or is in the run directory of an experiment that you do not delete in the same call, once every link is
+followed. A run directory whose path ends in `..` is left too, since it names the directory of every suite's run.
+[`add_rose_experiment`][access.profiling.cylc_manager.CylcRoseManager.add_rose_experiment] refuses both, so only a
+record written by an earlier version of the package can hold one. The copy of the suite and its record are deleted all
+the same.
+
 A suite whose directory in the working directory is a link, such as one that you registered by hand, is refused,
 since deleting it would delete the suite that it leads to. Nothing is deleted then. Remove the link by hand instead.
 
@@ -601,7 +608,10 @@ the directory of the suite in the working directory, and the directory where Cyl
 taken from the current directory, and the manager records it as an absolute one. This means that a later session
 finds the run directory wherever it runs. The path has to end in the name of the directory, since deleting the suite
 deletes the directory. A path that ends in `..`, such as `~/cylc-run/<suite>/..`, names the directory of every
-suite's run, so it is refused, and so are `.` and `/`. The directory does not have to exist yet:
+suite's run, so it is refused, and so are `.` and `/`. Cylc runs each suite in a run directory of its own, so a path
+that is, holds or is in the run directory of another experiment of the study is refused as well. The paths are compared
+by the directories that they lead to, which means that a link to the run directory of another suite is refused too. The
+directory does not have to exist yet:
 
 ```python
 suite = "am3-n96e-24x24-io0"

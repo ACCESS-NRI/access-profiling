@@ -501,6 +501,35 @@ class TestAddRoseExperiment:
         assert self.ROSE not in manager.experiments
         assert not (manager.work_dir / self.ROSE / RECORD_FILENAME).exists()
 
+    @pytest.mark.parametrize(
+        "run_path",
+        ["cylc-run/u-aa123", "cylc-run/latest", "cylc-run/u-aa123/share", "cylc-run"],
+        ids=["the same", "a link to it", "in it", "holding it"],
+    )
+    def test_the_run_directory_of_an_experiment_held_is_refused(self, manager, tmp_path, run_path):
+        """Cylc runs each suite in a run directory of its own, so this one would not be the suite's: the two
+        experiments would read one run, or deleting either would delete some of the other's. Nothing is added."""
+        held = tmp_path / "cylc-run" / self.ROSE
+        TestParseStatus._suite_db(held, [0])
+        (held.parent / "latest").symlink_to(held)
+        manager.add_rose_experiment(self.ROSE, run_path=held)
+        (manager.work_dir / "u-bb456").mkdir()
+
+        with pytest.raises(ValueError, match=rf"is in the run directory of the experiments \['{self.ROSE}'\], which"):
+            manager.add_rose_experiment("u-bb456", run_path=tmp_path / run_path)
+
+        assert "u-bb456" not in manager.experiments
+        assert not (manager.work_dir / "u-bb456" / RECORD_FILENAME).exists()
+
+    def test_a_run_directory_beside_that_of_an_experiment_held_is_added(self, manager, tmp_path):
+        """One whose name begins with the name of the other is not in it."""
+        manager.add_rose_experiment(self.ROSE, run_path=tmp_path / "cylc-run" / self.ROSE)
+        (manager.work_dir / "u-aa1234").mkdir()
+
+        manager.add_rose_experiment("u-aa1234", run_path=tmp_path / "cylc-run" / "u-aa1234")
+
+        assert manager.experiments["u-aa1234"].run_path == tmp_path / "cylc-run" / "u-aa1234"
+
     def test_without_a_run_directory(self, manager):
         manager.add_rose_experiment(self.ROSE)
 
@@ -633,6 +662,82 @@ def test_a_dry_run_of_a_suite_without_a_run_directory(tmp_path, caplog):
         manager.delete_experiments(experiments=["u-aa123"], dry_run=True)
 
     assert f"would delete experiment directory '{exp_path}' and no run directory, since it has none." in caplog.text
+
+
+class TestRunDirectoriesOfOtherExperiments:
+    """A record written before add_rose_experiment refused it can name the run directory of another experiment, or one
+    ending in `..`. Deleting the experiment leaves such a run directory, with a warning, and deletes the rest."""
+
+    @staticmethod
+    def study(tmp_path, run_paths):
+        """Returns a manager holding a suite, u-bb456, that has run, and suites with the given run directories."""
+        manager = mock_manager(tmp_path / "work", tmp_path / "archive")
+        TestParseStatus._suite_db(tmp_path / "cylc-run" / "u-bb456", [0])
+        for name, run_path in {**run_paths, "u-bb456": tmp_path / "cylc-run" / "u-bb456"}.items():
+            (manager.work_dir / name).mkdir(parents=True)
+            manager.experiments[name] = ProfilingExperiment(path=manager.work_dir / name, run_path=run_path)
+        return manager
+
+    @pytest.mark.parametrize(
+        "run_path",
+        ["cylc-run/u-bb456", "cylc-run/latest", "cylc-run", "cylc-run/u-bb456/share"],
+        ids=["the same", "a link to it", "holding it", "in it"],
+    )
+    def test_a_run_directory_another_experiment_uses_is_left(self, tmp_path, caplog, run_path):
+        """The other suite keeps its run, and with it its status."""
+        manager = self.study(tmp_path, {"u-aa123": tmp_path / run_path})
+        (tmp_path / "cylc-run" / "latest").symlink_to(tmp_path / "cylc-run" / "u-bb456")
+        (tmp_path / "cylc-run" / "u-bb456" / "share").mkdir()
+
+        with caplog.at_level(logging.WARNING):
+            manager.delete_experiments(experiments=["u-aa123"])
+
+        assert not (manager.work_dir / "u-aa123").exists() and "u-aa123" not in manager.experiments
+        assert (tmp_path / run_path).exists() and (tmp_path / "cylc-run/u-bb456/cylc-suite.db").is_file()
+        assert (
+            f"Leaving run directory '{tmp_path / run_path}' of experiment 'u-aa123', since it is, holds or is in the "
+            "run directory of the experiments ['u-bb456'], which are not deleted with it." in caplog.text
+        )
+        manager.update_statuses()
+        assert manager.experiments["u-bb456"].status == ProfilingExperimentStatus.DONE
+
+    def test_experiments_deleted_together_delete_their_run(self, tmp_path):
+        """None of them is left to use it."""
+        manager = self.study(tmp_path, {"u-aa123": tmp_path / "cylc-run" / "u-bb456"})
+
+        manager.delete_experiments(experiments=["u-aa123", "u-bb456"])
+
+        assert not (tmp_path / "cylc-run" / "u-bb456").exists()
+        assert not manager.experiments
+
+    def test_a_run_directory_ending_in_dotdot_is_left(self, tmp_path, caplog):
+        """It names the directory of every suite's run, those of other studies included."""
+        (tmp_path / "cylc-run" / "u-aa123").mkdir(parents=True)
+        manager = self.study(tmp_path, {"u-aa123": tmp_path / "cylc-run" / "u-aa123" / ".."})
+        del manager.experiments["u-bb456"]
+
+        with caplog.at_level(logging.WARNING):
+            manager.delete_experiments(experiments=["u-aa123"])
+
+        assert (tmp_path / "cylc-run" / "u-bb456" / "cylc-suite.db").is_file()
+        assert "since it does not end in the name of a directory, and deleting it would delete" in caplog.text
+
+    def test_a_dry_run_says_the_run_directory_would_be_left(self, tmp_path, caplog):
+        """And names nothing in it, not even a directory of the run that Rose put elsewhere and links to."""
+        run = tmp_path / "cylc-run" / "u-bb456"
+        manager = self.study(tmp_path, {"u-aa123": run})
+        share = tmp_path / "scratch" / "cylc-run" / "u-bb456" / "share"
+        share.mkdir(parents=True)
+        (run / "share").symlink_to(share)
+
+        with caplog.at_level(logging.INFO):
+            manager.delete_experiments(experiments=["u-aa123"], dry_run=True)
+
+        assert (
+            f"Dry run: would delete experiment directory '{manager.work_dir / 'u-aa123'}' and leave run directory "
+            f"'{run}', since it is, holds or is in the run directory of the experiments ['u-bb456']" in caplog.text
+        )
+        assert f"which '{run / 'share'}' links to" not in caplog.text
 
 
 @mock.patch("access.profiling.cylc_manager.subprocess.run")

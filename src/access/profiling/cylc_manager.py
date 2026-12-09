@@ -616,7 +616,46 @@ def _rose_links(run_path: Path) -> list[tuple[Path, Path | None]]:
     ]
 
 
-def _log_dry_run(exp_path: Path, run_path: Path | None, links: list[tuple[Path, Path | None]]) -> None:
+def _overlap(run_path: Path, other: Path) -> bool:
+    """Returns whether two run directories are one, or one is in the other, once every link on the way is followed.
+
+    Args:
+        run_path (Path): A run directory, or a link to it.
+        other (Path): Another one.
+
+    Returns:
+        bool: Whether deleting either would delete some of the other.
+    """
+    run_path, other = _realpath(run_path), _realpath(other)
+    return run_path.is_relative_to(other) or other.is_relative_to(run_path)
+
+
+def _why_left(run_path: Path, kept: dict[str, Path]) -> str | None:
+    """Returns why deleting an experiment leaves its run directory, if it does.
+
+    `add_rose_experiment` refuses both cases, but a record written before it did can hold either.
+
+    Args:
+        run_path (Path): The run directory of the experiment, or a link to it.
+        kept (dict[str, Path]): The run directories of the experiments that are not deleted with it, by name.
+
+    Returns:
+        str | None: Why the run directory is left, as a clause that follows "since", or None where it is deleted.
+    """
+    if run_path.name in ("", ".."):
+        return (
+            "it does not end in the name of a directory, and deleting it would delete the directory it leads to, "
+            "such as every suite's run"
+        )
+    sharing = [name for name, other in kept.items() if _overlap(run_path, other)]
+    if sharing:
+        return f"it is, holds or is in the run directory of the experiments {sharing}, which are not deleted with it"
+    return None
+
+
+def _log_dry_run(
+    exp_path: Path, run_path: Path | None, links: list[tuple[Path, Path | None]], left: str | None
+) -> None:
     """Logs what deleting an experiment would delete.
 
     Args:
@@ -624,9 +663,13 @@ def _log_dry_run(exp_path: Path, run_path: Path | None, links: list[tuple[Path, 
         run_path (Path | None): The run directory, or a link to it, or None where the experiment has none.
         links (list[tuple[Path, Path | None]]): Its links to the directories Rose put elsewhere, as `_rose_links`
             returns them.
+        left (str | None): Why the run directory would be left, as `_why_left` returns it, or None where it would
+            be deleted.
     """
     if run_path is None:
         run = "no run directory, since it has none"
+    elif left is not None:
+        run = f"leave run directory '{run_path}', since {left}"
     elif not run_path.is_symlink():
         run = f"run directory '{run_path}'"
     elif (target := _rose_target(run_path)) is not None and target.is_dir():
@@ -1151,8 +1194,9 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
             ValueError: If the rose is not the name of a single directory, is named as generated experiments are,
                 `exp-<digits>`, or is the name of an experiment the study holds, if the experiment path does not
                 exist, if the run directory does not end in the name of a directory, as `.`, `/` and a path ending in
-                `..` do not, or if the labels are not JSON values or one has a key of `RESERVED_LABELS`. Nothing is
-                added when it is raised.
+                `..` do not, if it is, holds or is in the run directory of an experiment the study holds, once every
+                link is followed, or if the labels are not JSON values or one has a key of `RESERVED_LABELS`. Nothing
+                is added when it is raised.
         """
         self._refuse_added_name(rose)
         if run_path is not None:
@@ -1167,6 +1211,17 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
             # Absolute, as a manager built later reads the record's run directory from wherever it runs. Not resolved,
             # so that a link the user named is kept.
             run_path = run_path.absolute()
+            sharing = [
+                name
+                for name, held in self.experiments.items()
+                if held.run_path is not None and _overlap(run_path, held.run_path)
+            ]
+            if sharing:
+                raise ValueError(
+                    f"The run directory '{run_path}' is, holds or is in the run directory of the experiments "
+                    f"{sharing}, which the study holds. Cylc runs each suite in a run directory of its own, so this "
+                    "cannot be the suite's. Name the run directory of this suite, such as '~/cylc-run/<suite>'."
+                )
         experiment_path = self.work_dir / rose
         if not experiment_path.is_dir():
             raise ValueError(f"Experiment path '{experiment_path}' does not exist or is not a directory.")
@@ -1280,6 +1335,11 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         Where the run directory is such a link, nothing in what it leads to is deleted. A link that leads to no
         directory is deleted alone.
 
+        A run directory that is, holds or is in the run directory of an experiment not deleted with it, once every link
+        is followed, is left, with a warning, and so is one that does not end in the name of a directory, such as one
+        ending in `..`. `add_rose_experiment` refuses both, but a record written before it did can hold either. The
+        experiment directory and the record are deleted all the same.
+
         Args:
             names (list[str]): Names of the experiments to delete.
             dry_run (bool): If True, logs what would be deleted without making any changes.
@@ -1298,21 +1358,30 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
                 "would delete the suite it leads to. Nothing was deleted. Remove the links by hand, after which a "
                 "manager built again no longer finds them, or leave the experiments out."
             )
+        kept = {
+            name: exp.run_path
+            for name, exp in self.experiments.items()
+            if name not in names and exp.run_path is not None
+        }
         for name in names:
             exp = self.experiments[name]
             exp_path = exp.path
             run_path = exp.run_path
+            left = None if run_path is None else _why_left(run_path, kept)
             # Found before anything is deleted, since the link of share/cycle can be in the directory share leads to.
-            links = [] if run_path is None else _rose_links(run_path)
+            links = [] if run_path is None or left is not None else _rose_links(run_path)
             if dry_run:
-                _log_dry_run(exp_path, run_path, links)
+                _log_dry_run(exp_path, run_path, links, left)
                 continue
             if exp_path.is_dir():
                 logger.info(f"Deleting experiment directory '{exp_path}'.")
                 shutil.rmtree(exp_path)
             else:
                 logger.warning(f"Experiment directory '{exp_path}' does not exist. Skipping deletion.")
-            _delete_run(run_path, links)
+            if left is None:
+                _delete_run(run_path, links)
+            else:
+                logger.warning(f"Leaving run directory '{run_path}' of experiment '{name}', since {left}.")
 
     def archive_experiments(
         self,
