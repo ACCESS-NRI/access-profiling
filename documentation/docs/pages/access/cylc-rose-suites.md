@@ -277,26 +277,32 @@ argument gives.
 Rose applies the optional configurations of a Rose configuration over it when it runs the suite, as in
 [Reading a configuration from its control](#reading-a-configuration-from-its-control). A change that they would undo is
 refused, because the experiment would not run with the value that it records. The optional configurations checked are
-those that the `opts=` setting of the file names. Rose applies them in that order, so the last of them to write a
+those that the `opts=` setting of the file names. For the `rose-app.conf` of an app, they also include the one that the
+app's task applies, which a variable of `rose-suite.conf` selects. This holds where the configuration names that
+variable, as [Other suites](#other-suites) describes. The ACCESS-AM3 presets name `EXPT_HORIZ_ATM`, the resolution, for
+the UM's `app/um/rose-app.conf`. Rose applies the optional configurations in that order, so the last of them to write a
 setting decides the value that the suite runs with. That one undoes a change where it writes the setting ignored, or in
 use with another value. It undoes nothing where it writes the value of the change, in use. The last of them to write the
 header of a section also decides whether the section is ignored, which undoes every setting of it. Where one of them
 writes the header more than once, the header written last decides. The message names the optional configuration that
-undoes each change. To make such a change, make it in that optional configuration instead, or remove its key from
-`opts=`, in the control. An `import=` setting undoes nothing, since Rose reads an imported setting only where the file
-itself has none.
+undoes each change, and the variable that selects it where one does. To make such a change, make it in that optional
+configuration instead, in the control. Where `opts=` names every optional configuration that the message names, you can
+instead remove their keys from `opts=`. An `import=` setting undoes nothing, since Rose reads an imported setting only
+where the file itself has none.
 
 An optional configuration that cannot be read is refused, since whether it undoes a change cannot be told. So is a
 Rose configuration that you change, if it cannot be read. Rose reads some files that the package cannot. One is a file
 with an empty header `[]`, which takes Rose back to the settings of no section. Others have a header with blanks before
 it or inside its brackets, or a setting whose name starts with `[`, such as `[a]=1`.
 
-The keys given when the suite runs are not known when the experiments are generated. These are the keys of
-`rose suite-run -O`, and of the variables `ROSE_SUITE_OPT_CONF_KEYS` and `ROSE_APP_OPT_CONF_KEYS`, such as the
-resolution that selects the optional configuration of the UM in ACCESS-AM3. Their optional configurations are not
-checked. The manager never passes `-O`, and it refuses to run the suites while `ROSE_SUITE_OPT_CONF_KEYS` names a key,
+The other keys given when the suite runs are not known when the experiments are generated. These are the keys of
+`rose suite-run -O`, of the variables `ROSE_SUITE_OPT_CONF_KEYS` and `ROSE_APP_OPT_CONF_KEYS`, and of the variables of
+the suite that the configuration does not name. For example, the ACCESS-AM3 suites select other optional configurations
+of the UM through variables other than its resolution. Their optional configurations are not checked. The manager never
+passes `-O`, and it refuses to run the suites while `ROSE_SUITE_OPT_CONF_KEYS` or `ROSE_APP_OPT_CONF_KEYS` names a key,
 as [Running the suites](#running-the-suites) describes. The `opts=` setting is read as the changes leave it, so a key
-that they add to it is checked, and one that they take out of it is not. The optional configurations themselves are
+that they add to it is checked, and one that they take out of it is not. The variable that selects the optional
+configuration of an app is also read as the changes leave `rose-suite.conf`. The optional configurations themselves are
 checked as the suite has them before the changes. This means that a change to an optional configuration is not taken
 into account, and is not checked against those that Rose applies after it either.
 
@@ -395,6 +401,10 @@ every suite, after those of its `opts=`. Generation does not check them, so the 
 experiments record. For this reason, `run_experiments` refuses to run any suite while the variable names a key. Unset
 it, for example with `del os.environ["ROSE_SUITE_OPT_CONF_KEYS"]`, or add its keys to the `opts=` setting of
 `rose-suite.conf`, in the control or in the changes, where they are checked.
+
+The variable `ROSE_APP_OPT_CONF_KEYS` is refused in the same way. Its keys select optional configurations of the
+`rose-app.conf` of an app, which `rose task-run` applies when a task of the app runs, if the variable reaches the task.
+Unset it too, or add its keys to the `opts=` setting of the app's `rose-app.conf`.
 
 ## Running failed suites again
 
@@ -631,7 +641,8 @@ These are the messages you may see when you generate and run the experiments of 
 | `The control suite is not in ...: there is no rose-suite.conf there. ...` | The manager has no suite to copy. Check the suite out into the directory that the message names, and try again. |
 | `... states its walltime in no variable of rose-suite.conf, ...` | The suite states its walltime in another file, as ACCESS-rAM3 does. Plan its experiments with `plan_experiments`, as in [The changes of an experiment](#the-changes-of-an-experiment). |
 | `The changes of a scaling study set <variable> in rose-suite.conf, ...` | The `changes` of `plan_scaling_experiments` set the variable that states the walltime, which its `walltime` argument gives. Remove it from the changes. |
-| `The changes to ... set ..., which ... writes ignored or with another value. ...` or `..., whose section ... ignores. ...` | The optional configurations that the `opts=` of the file names would undo the change when Rose runs the suite. The message names the one that undoes each change. Make the change in it instead, or remove its key from `opts=`, in the control. |
+| `The changes to ... set ..., which ... writes ignored or with another value. ...` or `..., whose section ... ignores. ...` | The optional configurations that the `opts=` of the file names, or the one that the app's task applies, would undo the change when Rose runs the suite. The message names the one that undoes each change, and the variable that selects it where one does. Make the change in it instead, in the control. Where `opts=` names every one that the message names, you can instead remove their keys from `opts=`. |
+| `The variable ... of ... is ..., which is not a quoted string. It names the optional configuration that the task of the app of ... applies, ...` | The variable that selects the optional configuration of an app is a Jinja2 expression, so the configuration cannot be told, and the changes to the app cannot be checked against it. State the variable as a string, such as `'n512e'`, in the control or in the changes. |
 | `... cannot be read (...). Rose reads some files that cannot be read here: ...` | The Rose configuration holds what the package cannot read, at the line that the message gives. This can be an empty header `[]`, a header with blanks before it or inside its brackets, or a setting whose name starts with `[`. Write the file without them, in the control. Where the message says that the file is an optional configuration that `opts=` names, you can also remove its key from `opts=`. |
 | `There is no ..., the optional configuration of the key '...' for .... ...` | The `opts=` of a file of the control names a key whose optional configuration does not exist. Rose refuses to run the suite too. Add the file, or write the key in brackets, as `(key)`, where the file may be missing. |
 | `Cannot add ... to [...] of ..., which writes the section under ... headers: ...` | The file writes the header of the section more than once, and the setting is not in the section, so it cannot be added. Write the setting in the control under one of the headers, with any value, or write the section under one header. |
@@ -642,6 +653,7 @@ These are the messages you may see when you generate and run the experiments of 
 | `The changes name the file ..., which is reached through the symbolic link ... to a directory. ...` | Writing the file would change a file in the directory that the link leads to. Name the file through that directory instead, if it is in the suite. |
 | `The name of the application, '...', cannot begin the name of a suite, ...` | The name has a character that the name of a directory of a suite cannot have. Give the configuration another name. |
 | `ROSE_SUITE_OPT_CONF_KEYS is set, to '...'. ...` | Rose would apply the optional configurations of these keys over every suite, and generation did not check them. Unset the variable, or add its keys to `opts=`, as in [Running the suites](#running-the-suites). |
+| `ROSE_APP_OPT_CONF_KEYS is set, to '...'. ...` | Rose would apply the optional configurations of these keys over the app of each task that the variable reaches, and generation did not check them. Unset the variable, or add its keys to the `opts=` of the app's `rose-app.conf`, as in [Running the suites](#running-the-suites). |
 | `[exp-...] [FAIL] Suite "..." appears to be running` | Cylc is still running the failed suite that you asked to run again. Stop it with `cylc stop --kill`, as in [Running failed suites again](#running-failed-suites-again). |
 
 ## Other suites
@@ -700,6 +712,17 @@ The `walltime_variable` of the configuration is the variable of `[jinja2:suite.r
 job that runs the layout. The manager writes the walltime there as an ISO 8601 duration, such as `'PT2H00M'`.
 Without one, the manager refuses to write a walltime for the suite, as it does for ACCESS-rAM3. A variable is used
 for one setting only, so a configuration that names the same variable twice is refused.
+
+The `app_opt_conf_variables` of the configuration name the variables of `[jinja2:suite.rc]` that select an optional
+configuration of an app, keyed by the app's `rose-app.conf` as a path relative to the suite directory. For example,
+`{"app/um/rose-app.conf": "EXPT_HORIZ_ATM"}` says that the task of the UM applies `app/um/opt/rose-app-<value>.conf`,
+where the app has it, as in the ACCESS-AM3 presets. Generation then refuses a change to the app's file that this
+optional configuration would undo, as in [The changes of an experiment](#the-changes-of-an-experiment). The variable
+holds a Jinja2 string, such as `'n512e'`. An expression is refused, since the optional configuration that it selects
+cannot be told. A configuration is refused where a key is not the `rose-app.conf` of an app inside the suite, where it
+names one file in two ways, such as `./app/um/rose-app.conf` beside `app/um/rose-app.conf`, or where it gives a file no
+variable. It is also refused where one of these variables states another setting too, such as the walltime. Two apps can
+share one variable.
 
 A code that is given a number of ranks and nothing else is a
 [`RoseRanks`][access.profiling.rose_configuration.RoseRanks], with the name of its variable. This is how

@@ -31,7 +31,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from access.config import (
     ComponentLayout,
@@ -67,16 +67,17 @@ _NO_SECTION: str = "access-profiling:no-section"
 _HEADER = re.compile(r"^\[", re.MULTILINE)
 
 
-def _head(conf_path: Path) -> str:
+def _head(conf_path: Path, text: str | None = None) -> str:
     """Returns the text of a Rose configuration file above its first header, which holds its settings of no section.
 
     Args:
         conf_path (Path): The file.
+        text (str | None): The text of the file, where it is other than the file's own. By default, the file is read.
 
     Returns:
         str: The text.
     """
-    return _HEADER.split(conf_path.read_text(encoding="utf-8"), maxsplit=1)[0]
+    return _HEADER.split(conf_path.read_text(encoding="utf-8") if text is None else text, maxsplit=1)[0]
 
 
 def _parse(text: str, conf_path: Path) -> RoseConfig:
@@ -130,7 +131,7 @@ def opt_conf_paths(conf_path: Path, opt_keys: Sequence[str] = (), text: str | No
         ValueError: If the settings above the file's first header cannot be parsed, or if its `opts=` cannot be split
             into keys, such as where it leaves a quote open, which Rose refuses too.
     """
-    head = _head(conf_path) if text is None else _HEADER.split(text, maxsplit=1)[0]
+    head = _head(conf_path, text)
     opts = _parse(head, conf_path).active().get("opts")
     try:
         # As Rose splits it.
@@ -153,7 +154,7 @@ def opt_conf_paths(conf_path: Path, opt_keys: Sequence[str] = (), text: str | No
     return paths
 
 
-def refuse_import(conf_path: Path, opt_paths: Sequence[Path]) -> None:
+def refuse_import(conf_path: Path, opt_paths: Sequence[Path], text: str | None = None) -> None:
     """Refuses a Rose configuration file whose `import=` is in use, with its optional configurations over it.
 
     Rose reads `import=` once the optional configurations are applied, as it reads any setting of no section, so one of
@@ -164,6 +165,8 @@ def refuse_import(conf_path: Path, opt_paths: Sequence[Path]) -> None:
         conf_path (Path): The file, such as a suite's `rose-suite.conf` or an app's `rose-app.conf`.
         opt_paths (Sequence[Path]): Its optional configurations, in the order Rose applies them, which
             `opt_conf_paths` gives.
+        text (str | None): The text of the file, where it is other than the file's own, such as the file with changes
+            made to it. By default, the file is read.
 
     Raises:
         FileNotFoundError: If the file, or an optional configuration, does not exist.
@@ -171,7 +174,7 @@ def refuse_import(conf_path: Path, opt_paths: Sequence[Path]) -> None:
             parsed, or if `import=` is in use.
     """
     # Each optional configuration is parsed alone first, so that an error is placed in it.
-    heads = [_head(conf_path)]
+    heads = [_head(conf_path, text)]
     for opt_path in opt_paths:
         heads.append(_head(opt_path))
         _parse(heads[-1], opt_path)
@@ -218,7 +221,7 @@ def read_section(conf_path: Path, section: str, opt_paths: Sequence[Path] = ()) 
 
 
 def _read_section(
-    conf_path: Path, section: str, opt_paths: Sequence[Path] = ()
+    conf_path: Path, section: str, opt_paths: Sequence[Path] = (), text: str | None = None
 ) -> tuple[dict[str, str], frozenset[str]]:
     """Returns what `read_section` does, and the names of the settings of the section that Rose ignores.
 
@@ -229,6 +232,7 @@ def _read_section(
         conf_path (Path): The file.
         section (str): The section, as its header names it without the brackets.
         opt_paths (Sequence[Path]): Optional configurations of the file, in the order Rose applies them.
+        text (str | None): The text of the file, where it is other than the file's own. By default, the file is read.
 
     Returns:
         tuple[dict[str, str], frozenset[str]]: The values of the settings in use, keyed by setting, and the names of
@@ -239,9 +243,11 @@ def _read_section(
         ValueError: If the file, or an optional configuration, cannot be parsed, or if the file holds no such section,
             or ignores it where it writes it last.
     """
+    if text is None:
+        text = conf_path.read_text(encoding="utf-8")
     if not opt_paths:
         source = str(conf_path)
-        conf = _parse(conf_path.read_text(encoding="utf-8"), conf_path)
+        conf = _parse(text, conf_path)
     else:
         source = f"{conf_path} with {', '.join(map(str, opt_paths))}"
         # Each optional configuration is parsed alone first, so that an error in it is placed at its own line and
@@ -249,10 +255,10 @@ def _read_section(
         # error in the file, whose lines come first and keep their numbers.
         for opt_path in opt_paths:
             _parse(opt_path.read_text(encoding="utf-8"), opt_path)
-        text = conf_path.read_text(encoding="utf-8") + "".join(
-            f"\n[{_NO_SECTION}]\n{opt_path.read_text(encoding='utf-8')}" for opt_path in opt_paths
+        conf = _parse(
+            text + "".join(f"\n[{_NO_SECTION}]\n{opt_path.read_text(encoding='utf-8')}" for opt_path in opt_paths),
+            conf_path,
         )
-        conf = _parse(text, conf_path)
     settings = conf.active().get(section)
     if not isinstance(settings, RoseConfig):
         raise ValueError(f"The Rose configuration {source} has no section [{section}] in use.")
@@ -268,7 +274,7 @@ def _read_section(
     return active, frozenset(written_ignored - active.keys())
 
 
-def _suite_variables(conf_path: Path) -> tuple[dict[str, str], frozenset[str]]:
+def _suite_variables(conf_path: Path, text: str | None = None) -> tuple[dict[str, str], frozenset[str]]:
     """Returns the variables of a suite as Rose runs it, and the names of those it ignores, as `_read_section` does.
 
     The optional configurations that the file's `opts=` names are read over it, in the order Rose applies them. The
@@ -276,6 +282,8 @@ def _suite_variables(conf_path: Path) -> tuple[dict[str, str], frozenset[str]]:
 
     Args:
         conf_path (Path): The suite's `rose-suite.conf`, or the copy of it the run recorded.
+        text (str | None): The text of the file, where it is other than the file's own, such as the file with changes
+            made to it. By default, the file is read.
 
     Returns:
         tuple[dict[str, str], frozenset[str]]: The values of the variables in use, keyed by variable, and the names
@@ -287,9 +295,9 @@ def _suite_variables(conf_path: Path) -> tuple[dict[str, str], frozenset[str]]:
         ValueError: If the file, or an optional configuration, cannot be parsed, if its `opts=` cannot be split into
             keys, if its `import=` is in use, or if it has no `[jinja2:suite.rc]` section in use.
     """
-    opt_paths = opt_conf_paths(conf_path)
-    refuse_import(conf_path, opt_paths)
-    return _read_section(conf_path, SUITE_VARIABLES, opt_paths)
+    opt_paths = opt_conf_paths(conf_path, text=text)
+    refuse_import(conf_path, opt_paths, text)
+    return _read_section(conf_path, SUITE_VARIABLES, opt_paths, text)
 
 
 def _integers(variables: Mapping[str, str], name: str, source: str, count: int = 1) -> tuple[int, ...]:
@@ -610,6 +618,51 @@ class RoseRanks(RoseComponent):
         return _integers(variables, self.variable, source)[0]
 
 
+def _app_variables(variables: Mapping[str, str], configuration: str) -> dict[str, str]:
+    """Returns the variables that select an optional configuration of an app, each app's file keyed in one spelling.
+
+    A file is keyed by its path as `PurePosixPath` writes it, as the manager keys the files that changes name, so that
+    `./app/um/rose-app.conf` and `app/um/rose-app.conf` are one file. Keyed otherwise, it would match no changes.
+
+    Args:
+        variables (Mapping[str, str]): The variables, keyed by the `rose-app.conf` of each app.
+        configuration (str): The configuration, for a message.
+
+    Returns:
+        dict[str, str]: The same variables, keyed by each file's path in its one spelling.
+
+    Raises:
+        ValueError: If they are not a mapping, if a key is not the `rose-app.conf` of an app as a path inside the
+            suite, if two keys name one file, or if a variable is empty or not a string.
+    """
+    if not isinstance(variables, Mapping):
+        raise ValueError(
+            f"The app_opt_conf_variables of {configuration} are not a mapping. Key each variable by the rose-app.conf "
+            "of its app, such as {'app/um/rose-app.conf': 'EXPT_HORIZ_ATM'}."
+        )
+    by_app: dict[str, str] = {}
+    for file, variable in variables.items():
+        path = PurePosixPath(file)
+        if path.is_absolute() or ".." in path.parts or path.name != "rose-app.conf":
+            raise ValueError(
+                f"The app_opt_conf_variables of {configuration} name the file {file!r}, which is not the "
+                "rose-app.conf of an app of the suite. Name it by its path relative to the suite directory, such as "
+                "'app/um/rose-app.conf'."
+            )
+        if not isinstance(variable, str) or not variable:
+            raise ValueError(
+                f"The app_opt_conf_variables of {configuration} give {path} the variable {variable!r}. Give it the "
+                "name of a variable of [jinja2:suite.rc], such as 'EXPT_HORIZ_ATM'."
+            )
+        if str(path) in by_app:
+            raise ValueError(
+                f"The app_opt_conf_variables of {configuration} name the file {path} in two ways, so which of their "
+                "variables selects its optional configuration cannot be told. Name it once."
+            )
+        by_app[str(path)] = variable
+    return by_app
+
+
 @dataclass(frozen=True, kw_only=True)
 class RoseSuiteConfiguration(Application):
     """A configuration of a model driven by a Cylc Rose suite: the codes it runs, and which parsers read its logs.
@@ -636,10 +689,17 @@ class RoseSuiteConfiguration(Application):
         calendar_variable (str | None): The variable of `[jinja2:suite.rc]` naming the calendar the suite cycles in,
             such as `EXPT_CALENDAR` in ACCESS-AM3: `'360day'`, `'365day'`, `'366day'` or `'gregorian'`. It is read
             only for a run length in days or shorter units. None (the default) for a suite where it is not known.
+        app_opt_conf_variables (Mapping[str, str]): The variable of `[jinja2:suite.rc]` naming the key of an optional
+            configuration that the task of an app applies, keyed by the app's `rose-app.conf` as a path relative to
+            the suite directory, such as `EXPT_HORIZ_ATM` for `app/um/rose-app.conf` in ACCESS-AM3. A path
+            is kept in one spelling, so `./app/um/rose-app.conf` is kept as `app/um/rose-app.conf`. Generation checks
+            the changes to that file against that optional configuration too. Empty (the default) for a suite that
+            names none, or where it is not known.
 
     Raises:
-        ValueError: If the name is empty, if the configuration runs no component, or if it uses one variable for
-            two settings.
+        ValueError: If the name is empty, if the configuration runs no component, if it uses one variable for
+            two settings, or if `app_opt_conf_variables` is not a mapping, names a file that is not the
+            `rose-app.conf` of an app inside the suite, names one file twice, or gives a file no variable's name.
     """
 
     name: str
@@ -651,6 +711,7 @@ class RoseSuiteConfiguration(Application):
     walltime_variable: str | None = None
     run_length_variable: str | None = None
     calendar_variable: str | None = None
+    app_opt_conf_variables: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.name:
@@ -659,14 +720,20 @@ class RoseSuiteConfiguration(Application):
             raise ValueError(
                 f"{self.model_name} configuration {self.name!r} runs no component. There is nothing to profile."
             )
+        object.__setattr__(
+            self,
+            "app_opt_conf_variables",
+            _app_variables(self.app_opt_conf_variables, f"{self.model_name} configuration {self.name!r}"),
+        )
         # A variable states one setting: two settings written into it would overwrite each other, and the layout
-        # read back would not be the one written.
+        # read back would not be the one written. Two apps may apply the optional configuration of one variable.
         names = [name for component in self.components for name in component.suite_variables]
         names += [
             name
             for name in (self.walltime_variable, self.run_length_variable, self.calendar_variable)
             if name is not None
         ]
+        names += sorted(set(self.app_opt_conf_variables.values()))
         shared = sorted({name for name in names if names.count(name) > 1})
         if shared:
             raise ValueError(
@@ -834,6 +901,47 @@ class RoseSuiteConfiguration(Application):
             sub_layouts=sub_layouts,
             core_sharing=self.core_sharing,
         )
+
+    def app_opt_conf_keys(self, file: str, suite_conf: Path, text: str | None = None) -> list[str]:
+        """Returns the keys of the optional configurations that the task of an app applies.
+
+        The variable that `app_opt_conf_variables` names for the app holds the key as a quoted string. It is returned
+        in brackets, since Rose skips the optional configuration of such a key where the app does not have it, as
+        ACCESS-AM3 applies that of its UM's resolution only where it exists. Where the suite does not set the
+        variable, the task applies none. The optional configurations that the `opts=` of `rose-suite.conf` names are
+        read over it, as Rose applies them.
+
+        Args:
+            file (str): The app's `rose-app.conf`, as a path in the suite, such as `app/um/rose-app.conf`.
+            suite_conf (Path): The suite's `rose-suite.conf`.
+            text (str | None): The text of `rose-suite.conf`, where it is other than the file's own, such as the file
+                with changes made to it. By default, the file is read.
+
+        Returns:
+            list[str]: The key, or none where the configuration names no variable for the app, or where the suite does
+                not set it.
+
+        Raises:
+            FileNotFoundError: If `rose-suite.conf` does not exist, or the optional configuration of a key of its
+                `opts=` not in brackets does not.
+            ValueError: If `rose-suite.conf`, or an optional configuration, cannot be parsed, if its `opts=` cannot be
+                split into keys, if its `import=` is in use, if it has no `[jinja2:suite.rc]` section in use, or if
+                the variable is not a quoted string, which makes the key an expression whose value cannot be told.
+        """
+        variable = self.app_opt_conf_variables.get(file)
+        if variable is None:
+            return []
+        variables = _suite_variables(suite_conf, text)[0]
+        if variable not in variables:
+            return []
+        try:
+            key = _string(variables, variable, str(suite_conf))
+        except ValueError as error:
+            raise ValueError(
+                f"{error} It names the optional configuration that the task of the app of {file} applies, which "
+                "therefore cannot be told."
+            ) from error
+        return [f"({key})"]
 
     def read_model_years(self, conf_path: Path) -> float | None:
         """Returns the model years one task of the model simulates, from the file the suite's variables are read from.

@@ -931,35 +931,37 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         Returns:
             int | None: Recorded number of CPUs, or None if no job file records one.
         """
-        return PayuManager._job_ncpus(PayuManager._latest_run_job(path))
+        job_file = PayuManager._latest_run_job_file(path)
+        return None if job_file is None else PayuManager._job_ncpus(job_file)
 
     @staticmethod
-    def _job_ncpus(job_info: dict | None) -> int | None:
+    def _job_ncpus(job_file: Path) -> int | None:
         """Returns the number of CPUs the scheduler recorded in one Payu job file, if it recorded any.
 
         Payu writes one job file per run, holding the job information it read back from the scheduler. Under PBS
         that is the output of `qstat -f -F json`, whose Resource_List.ncpus is the request the job was charged
         for - the whole-node figure, not the sum over the submodels. Where there is none, the reason is logged at
-        DEBUG level.
+        DEBUG level, naming the file.
 
         Args:
-            job_info (dict | None): What the job file records, or None where it could not be read.
+            job_file (Path): Path to the Payu job file.
 
         Returns:
-            int | None: Recorded number of CPUs, or None if the job file records none.
+            int | None: Recorded number of CPUs, or None if the job file cannot be read or records none.
         """
+        job_info = PayuManager._read_job_file(job_file)
         if job_info is None:
             return None
 
         if job_info.get("scheduler_type") != "pbs":
-            logger.debug("A Payu job file records no PBS job information.")
+            logger.debug(f"The Payu job file {job_file} records no PBS job information.")
             return None
 
         try:
             job_id = job_info["scheduler_job_id"]
             return int(job_info["scheduler_job_info"]["Jobs"][job_id]["Resource_List"]["ncpus"])
         except (KeyError, TypeError, ValueError) as error:
-            logger.debug(f"A Payu job file has no usable Resource_List.ncpus: {error}.")
+            logger.debug(f"The Payu job file {job_file} has no usable Resource_List.ncpus: {error}.")
             return None
 
     def _runs_of_one_size(self, path: Path, run_path: Path | None) -> bool:
@@ -980,7 +982,7 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
             bool: True where the job file of every run records the same request.
         """
         job_files = self._run_job_files(path)
-        requests = {self._job_ncpus(self._read_job_file(job_file)) for job_file in job_files.values()}
+        requests = {self._job_ncpus(job_file) for job_file in job_files.values()}
         return self._output_dirs(path).keys() <= job_files.keys() and len(requests) == 1 and None not in requests
 
     @staticmethod
@@ -1054,12 +1056,27 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         Returns:
             dict | None: The parsed job file of the most recent run, or None if there is none to read.
         """
+        job_file = PayuManager._latest_run_job_file(path)
+        return None if job_file is None else PayuManager._read_job_file(job_file)
+
+    @staticmethod
+    def _latest_run_job_file(path: Path) -> Path | None:
+        """Returns the job file of the latest attempt at the most recent run of an experiment, if there is one.
+
+        Where there is none, as for an experiment that has not run yet, that is logged at DEBUG level.
+
+        Args:
+            path (Path): Path to the Payu experiment directory.
+
+        Returns:
+            Path | None: The job file, or None if Payu wrote none.
+        """
         job_files = PayuManager._run_job_files(path)
         if not job_files:
             logger.debug(f"No Payu job file found under {path / 'archive/payu_jobs'}.")
             return None
 
-        return PayuManager._read_job_file(job_files[max(job_files)])
+        return job_files[max(job_files)]
 
     @staticmethod
     def _read_job_file(job_file: Path) -> dict | None:
