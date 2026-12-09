@@ -264,6 +264,10 @@ class ParsedExperiment:
     whole, since a value of either can be a list. Such a value is the results' own, as a dataset is, and the results
     a selection returns share it, so it is copied before it is changed.
 
+    An experiment is equal only to itself, and is hashed by its identity, so that it can be held in a set. Comparing
+    two experiments field by field would compare their datasets, and two datasets with the same variables read as
+    equal whatever their values.
+
     Args:
         data (Mapping[str, xr.Dataset]): The parsed profiling data, keyed by the name of the log. A dataset has a
             `run` dimension where several runs of the experiment produced the log.
@@ -323,6 +327,9 @@ class ProfilingResults:
     `ProfilingManager.parse_profiling_data` returns one, and every selection and reduction returns another: nothing
     changes the results a method is called on. An experiment is read from the results by its name, and told apart
     from the others by coordinates: the key of one of its labels, or an `ExperimentCoordinate` read from its layout.
+
+    Results are equal only to themselves, as the experiments in them are, and are hashed by their identity, so that
+    they can be held in a set.
 
     Args:
         application (Application): The application the experiments are of, which says which component each of its
