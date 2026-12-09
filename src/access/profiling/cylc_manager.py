@@ -1150,13 +1150,23 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         Raises:
             ValueError: If the rose is not the name of a single directory, is named as generated experiments are,
                 `exp-<digits>`, or is the name of an experiment the study holds, if the experiment path does not
-                exist, or if the labels are not JSON values or one has a key of `RESERVED_LABELS`. Nothing is added
-                when it is raised.
+                exist, if the run directory does not end in the name of a directory, as `.`, `/` and a path ending in
+                `..` do not, or if the labels are not JSON values or one has a key of `RESERVED_LABELS`. Nothing is
+                added when it is raised.
         """
         self._refuse_added_name(rose)
-        # Absolute, as a manager built later reads the record's run directory from wherever it runs. Not resolved, so
-        # that a link the user named is kept.
-        run_path = Path(run_path).expanduser().absolute() if run_path is not None else None
+        if run_path is not None:
+            run_path = Path(run_path).expanduser()
+            # Deleting the experiment deletes its run directory, which has to be a directory of its own.
+            if run_path.name in ("", ".."):
+                raise ValueError(
+                    f"The run directory '{run_path}' does not end in the name of a directory, and deleting the "
+                    "experiment would delete the directory that it leads to, such as every suite's run where it ends "
+                    "in '..'. Name the run directory itself, such as '~/cylc-run/<suite>'."
+                )
+            # Absolute, as a manager built later reads the record's run directory from wherever it runs. Not resolved,
+            # so that a link the user named is kept.
+            run_path = run_path.absolute()
         experiment_path = self.work_dir / rose
         if not experiment_path.is_dir():
             raise ValueError(f"Experiment path '{experiment_path}' does not exist or is not a directory.")

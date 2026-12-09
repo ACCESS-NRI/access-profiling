@@ -599,7 +599,9 @@ hand. Put it in the working directory, and register it with
 the directory of the suite in the working directory, and the directory where Cylc runs the suite. This is usually
 `~/cylc-run/<suite>`, as in the example, so adapt it if Cylc runs your suites somewhere else. A relative path is
 taken from the current directory, and the manager records it as an absolute one. This means that a later session
-finds the run directory wherever it runs. The directory does not have to exist yet:
+finds the run directory wherever it runs. The path has to end in the name of the directory, since deleting the suite
+deletes the directory. A path that ends in `..`, such as `~/cylc-run/<suite>/..`, names the directory of every
+suite's run, so it is refused, and so are `.` and `/`. The directory does not have to exist yet:
 
 ```python
 suite = "am3-n96e-24x24-io0"

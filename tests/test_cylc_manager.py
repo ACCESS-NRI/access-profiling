@@ -491,6 +491,16 @@ class TestAddRoseExperiment:
         assert found.experiments[self.ROSE].run_path == notebooks / "cylc-run" / self.ROSE
         assert found.experiments[self.ROSE].status == ProfilingExperimentStatus.DONE
 
+    @pytest.mark.parametrize("run_path", ["cylc-run/u-aa123/..", "~/..", ".", "", "/"])
+    def test_a_run_directory_not_ending_in_a_name_is_refused(self, manager, run_path):
+        """Deleting the suite would delete the directory it leads to, such as every suite's run for one ending in
+        `..`. Nothing is added."""
+        with pytest.raises(ValueError, match=r"does not end in the name of a directory"):
+            manager.add_rose_experiment(self.ROSE, run_path=run_path)
+
+        assert self.ROSE not in manager.experiments
+        assert not (manager.work_dir / self.ROSE / RECORD_FILENAME).exists()
+
     def test_without_a_run_directory(self, manager):
         manager.add_rose_experiment(self.ROSE)
 
