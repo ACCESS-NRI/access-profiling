@@ -329,8 +329,9 @@ guide with the change.
   because it is written once and read from an archive long after, by whatever version of the package is installed
   then, while the study file is rewritten at every call and cannot speak for it. A change to what either file holds
   is a new version, and a reader for the old one. The exception is what a history entry's `control` and `engine`
-  hold: nothing reads them back (only `application` is read, by `_refuse_another_application`), so a key added
-  there is not a new version, until something reads it.
+  hold: nothing reads them back (only `application` is read, by `_refuse_another_application`, and
+  `_refuse_another_study` compares whole entries with the copy that archiving made of them), so a key added there is
+  not a new version, until something reads it.
 - **An experiment is identified by its record, not its name**: the layout it was given, compared by
   `Application.layout_key`, and its `changes`. `layout_key` must therefore be distinct for every layout and the same
   every time for the same one, and changing how a model keys its layouts means generation no longer recognises
@@ -341,6 +342,15 @@ guide with the change.
   (`_refuse_another_application`). Where there is no study file, a layout the application refuses makes
   `ProfilingManager.layout_key` raise with the experiment's name, and so does generation. `__repr__` says so instead,
   since it never raises.
+- **An archive directory holds one study.** Every study numbers its experiments from `exp-0001`, and an archive
+  replaces the experiment of `work_dir` with its name, so a manager refuses, when it is built and again before it
+  archives, an archive directory whose study file records a history that the working directory's does not begin with
+  (`_refuse_another_study`). Archiving copies the working directory's study file there, so the working directory that
+  archived last always passes. Only that direction is checked: a working directory left behind by a study taken up
+  from the archive directory elsewhere, or whose study file is an earlier copy, is refused too, since archiving from it
+  would put its shorter history over the archive directory's, and the message tells the user to copy the archive
+  directory's study file in. A working directory whose history is empty, as after a failed first generation, is told
+  instead that the archive directory holds another study's archives: one taking a study up starts from its history.
 - **A number is never given twice**, not even a deleted experiment's: Payu keeps the branch, and the generator would
   apply a new experiment's changes on top of it. The numbers of a call are written to the study file before the
   engine is called, and stay taken if it fails. A call the engine refuses beforehand takes none: `_refuse_plans` is
