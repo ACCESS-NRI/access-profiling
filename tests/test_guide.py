@@ -227,6 +227,7 @@ class TestTheNotebookOfTheGuide:
         argument given on its own, such as `series="dt"`, is a parameter of one of them. The names alone are checked
         by the test below, which leaves out any text with a space in it."""
         signatures = api_signatures()
+        known = api_names()
         refused = []
         for token in re.findall(r"`([^`]+)`", prose()):
             alone = re.match(r"\w+=", token) is not None
@@ -236,10 +237,13 @@ class TestTheNotebookOfTheGuide:
                 continue
             if not isinstance(call, ast.Call):
                 continue
+            name = call.func.attr if isinstance(call.func, ast.Attribute) else getattr(call.func, "id", None)
+            if not alone and name not in signatures and name in known:
+                continue  # A call of Python or of another library, such as `print(plan)` or `ax.set(...)`.
             if alone:
                 callables = [signature for found in signatures.values() for signature in found]
             else:
-                callables = signatures.get(call.func.attr if isinstance(call.func, ast.Attribute) else call.func.id, [])
+                callables = signatures.get(name, [])
             if not any(binds(signature, call, partial=alone) for signature in callables):
                 refused.append(token)
         assert refused == []

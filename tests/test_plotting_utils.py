@@ -153,6 +153,14 @@ def test_plot_bar_metrics_puts_the_bars_of_a_region_side_by_side():
     assert centres == pytest.approx([-width, 1 - width, 0, 1, width, 1 + width])
 
 
+def test_plot_bar_metrics_puts_an_even_number_of_bars_either_side_of_the_tick():
+    """Two bars, 0.4 wide, centred 0.2 either side of the tick of their region, none on it."""
+    ax = plot_bar_metrics({"exp_A": [100.0, 50.0], "exp_B": [80.0, 40.0]}, ["Region 1", "Region 2"], tavg)
+
+    centres = [bar.get_x() + bar.get_width() / 2 for bar in ax.patches if isinstance(bar, Rectangle)]
+    assert centres == pytest.approx([-0.2, 0.8, 0.2, 1.2])
+
+
 def test_plot_bar_metrics_single_experiment():
     """Test plot_bar_metrics with a single experiment."""
     data = {"exp_A": [10.0, 20.0, 30.0, 40.0, 50.0]}

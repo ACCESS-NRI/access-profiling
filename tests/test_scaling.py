@@ -338,6 +338,16 @@ class TestSeriesOfDifferentSizes:
         assert ideals == [[48, 96, 192], [960, 1920, 3840]]
         assert speedup.get_ylim()[1] < 5, "the axis fits the curves, whose speedup is at most 4"
 
+    def test_the_ideal_efficiency_spans_every_size_of_any_series(self):
+        """Unlike an ideal speedup, it is the same for every series, so one line runs over the sizes of all of them."""
+        first = self.dataset([1, 2], [100.0, 50.0], "first")
+        second = self.dataset([2, 4], [80.0, 40.0], "second")
+
+        _, efficiency = plot_scaling_metrics(stats=[first, second], metric=tavg)
+
+        (ideal,) = [line for line in efficiency.get_lines() if line.get_linestyle() == ":"]
+        assert ideal.get_xydata().tolist() == [[1, 100], [2, 100], [4, 100]]
+
     @pytest.mark.parametrize("longer_first", [False, True], ids=["shorter-first", "longer-first"])
     def test_series_with_one_start_share_an_ideal_over_the_longer(self, longer_first):
         """Whichever of them comes first."""

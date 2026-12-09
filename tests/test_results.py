@@ -633,7 +633,7 @@ class TestRunsAreRefusedUntilReduced:
     def test_one_log_with_runs_is_enough(self):
         """A log that one run alone wrote has none, but the other logs of the experiment still have the runs."""
         once = make_component_dataset([1.0, 2.0])["component"]
-        data = {"component": runs_of([[400.0, 1.0], [200.0, 9.0]]), "other": once}
+        data = {"other": once, "component": runs_of([[400.0, 1.0], [200.0, 9.0]])}
         results = ParsedStudy([Path("exp1")], ncpus=[4], datasets=[data]).results()
 
         with pytest.raises(ValueError, match="experiments \\['exp1'\\] still has a 'run' dimension"):
@@ -1934,13 +1934,16 @@ class TestResults:
             results.experiments["exp-0001"].ncpus = 4
 
     def test_two_are_equal_only_where_they_are_one(self, block_study):
-        """Comparing them field by field would compare their datasets, and two datasets with the same variables compare
-        equal whatever their values. Being compared by identity, they can also be held in a set."""
-        first, second = block_study.results(), block_study.results()
-        one, other = first.experiments["exp-0001"], first.experiments["exp-0002"]
+        """Comparing experiments field by field would compare their datasets, and two datasets with the same variables
+        compare equal whatever their values. Being compared by identity, results and experiments can also be held in
+        a set."""
+        one = ParsedExperiment(make_component_dataset([50.0, 9.0]), ncpus=240)
+        other = ParsedExperiment(make_component_dataset([100.0, 10.0]), ncpus=240)
+        first = ProfilingResults(block_study.application, {"exp-0001": one})
+        second = ProfilingResults(block_study.application, {"exp-0001": one})
 
-        assert first == first and first != second
-        assert one == one and one != other
+        assert one == one and one != other, "the same fields but for the values of the data"
+        assert first == first and first != second, "the same fields"
         assert len({first, second}) == 2 and len({one, other}) == 2
 
     def test_the_repr_names_each_experiment_with_its_logs_and_labels(self, block_study):
