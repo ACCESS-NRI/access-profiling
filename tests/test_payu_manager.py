@@ -229,6 +229,8 @@ class TestRequestedNcpus:
         # 208 cores at 52 per node is four nodes, and four nodes cost 4 x 104 cores whatever runs on them.
         config = {"ncpus": 208, "npernode": 52, "platform": {"nodesize": 104}}
         assert PayuManager._requested_ncpus(config) == 416
+        # Payu requests the cores of a job that fits in one node as they are, whatever npernode says.
+        assert PayuManager._requested_ncpus({"queue": "normal", "ncpus": 48, "npernode": 24}) == 48
 
     def test_the_node_size_defaults_to_payus_own(self):
         # Nothing declares a node size or a queue, so Payu's queue, normal, has nodes of 48 cores, and 100 cores
@@ -2266,15 +2268,18 @@ class TestDeletingWhereTheRecordsSay:
         assert (work_dir / "analysis").is_dir()
         assert f"Keeping '{work_dir / 'analysis'}'" in caplog.text
 
+    @pytest.mark.parametrize(
+        "names", [["release", "exp-0001"], ["exp-0001", "release"]], ids=["added first", "generated first"]
+    )
     @mock.patch("experiment_runner.experiment_runner.subprocess.run")
-    def test_without_a_control_a_generated_experiment_of_the_call_names_the_clone(self, mock_sweep, tmp_path):
-        """An added experiment deleted beside it does not make the clone unknown again."""
+    def test_without_a_control_a_generated_experiment_of_the_call_names_the_clone(self, mock_sweep, tmp_path, names):
+        """An added experiment deleted beside it does not make the clone unknown again, whichever is named first."""
         work_dir = self.generated(tmp_path)
         (work_dir / "release" / "my-control").mkdir(parents=True)
         manager = PayuManager(work_dir, tmp_path / "archive", MockPayuConfiguration())
         manager.add_experiment_from_directory("release", "release/my-control")
 
-        manager.delete_experiments(experiments=["release", "exp-0001"], remove_repo_dir=True)
+        manager.delete_experiments(experiments=names, remove_repo_dir=True)
 
         assert mock_sweep.call_count == 2
         assert not (work_dir / "my-control").exists(), "the clone, which no experiment left needs"

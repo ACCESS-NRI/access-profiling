@@ -418,8 +418,9 @@ def test_an_integer_float64_would_round_is_kept_as_it_is():
     ],
 )
 def test_a_column_takes_a_nullable_type_only_where_it_holds_every_value_exactly(values, dtype):
-    """`Int64` holds the integers of 64 bits, and `Float64` those of up to 53 bits beside a float, so one past either
-    bound leaves the column one of objects. A boolean beside a number does too, since `boolean` would make 3 True."""
+    """`Int64` holds the integers from `-(2**63)` to `2**63 - 1`, and `Float64` those from `-(2**53)` to `2**53` beside
+    a float, so one past any of those bounds leaves the column one of objects. A boolean beside a number does too,
+    since `Int64` would make True 1 and `boolean` refuses the number."""
     table = _frame([{"seed": value} for value in values], [])
 
     assert table["seed"].dtype == dtype
