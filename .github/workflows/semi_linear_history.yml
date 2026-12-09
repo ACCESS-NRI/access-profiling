@@ -2,7 +2,7 @@ name: Enforce Semi-Linear History
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
-    branches: [main]
+    branches: [main, "release/**", "hotfix/**"]
 
 permissions:
   contents: read
@@ -18,8 +18,20 @@ jobs:
       # The ruleset of main requires the branch to be up to date with it, so this step
       # checks only what depends on the head: a pull request edited without a push, once
       # main has moved, would otherwise fail.
+      #
+      # OneFlow (Branches, in the contributing guide): a release or hotfix branch is merged back without being rebased,
+      # and holds the merge commits of the fixes and of the hotfix branches merged into it. Only a branch of this
+      # repository is passed, so that a fork cannot skip the check by naming its branch so.
       - name: Verify there are no merge commits
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
+          if [[ "$SAME_REPO" == true && ( "$HEAD_REF" == release/* || "$HEAD_REF" == hotfix/* ) ]]; then
+            echo "$HEAD_REF is a release or hotfix branch, which is merged back without being rebased: not checked."
+            exit 0
+          fi
+
           BASE_SHA="$(git rev-parse "origin/${{ github.base_ref }}")"
           HEAD_SHA="${{ github.event.pull_request.head.sha }}"
 

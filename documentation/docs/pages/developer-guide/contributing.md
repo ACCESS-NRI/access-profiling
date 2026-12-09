@@ -152,8 +152,10 @@ git switch -c release/1.0 origin/main
 git push -u origin release/1.0
 ```
 
-The fixes that the release needs are then merged into the release branch, as [Branches](#branches) describes. Once
-the release is ready, tag the tip of the release branch with its version, and push the tag to publish the release:
+The fixes that the release needs are then merged into the release branch, as [Branches](#branches) describes. The
+`CI` workflow runs at every push to a release or hotfix branch, and for every pull request into one, as it does for
+`main`. Once the release is ready, and the `CI` workflow passes on the tip of the release branch, tag the tip with its
+version, and push the tag to publish the release:
 
 ```bash
 git switch release/1.0
@@ -164,7 +166,9 @@ git push origin v1.0
 
 Then merge the release branch into `main` through a pull request, and delete the release branch. The pull request is
 merged with a merge commit, and the release branch is never rebased. This keeps the tagged commit in the history of
-`main`. Otherwise, setuptools-scm would work out the version of the later commits of `main` from an earlier tag.
+`main`. Otherwise, setuptools-scm would work out the version of the later commits of `main` from an earlier tag. The
+release branch holds the merge commits of the fixes merged into it, so the `Enforce Semi-Linear History` workflow
+passes the pull request of a release or hotfix branch of the repository without checking it.
 
 A published release is fixed on a hotfix branch, which starts from the tag of the release:
 

@@ -21,18 +21,19 @@ The first five are jobs of `ci.yml`:
 | `build (3.11\|3.12\|3.13)` | a test, or a difference between versions | `python -m pytest`, on that Python |
 | `Documentation` | an unreadable docstring, a broken reference, a page not in `nav` | the strict build of AGENTS.md |
 | `check-links / check-links` | a broken link, or a false positive (below) | none |
-| `check-semi-linear` | a merge commit (`semi_linear_history.yml`) | `git rev-list --merges origin/main..` |
+| `check-semi-linear` | a merge commit (`semi_linear_history.yml`) | `git rev-list --merges origin/<base>..` |
 | `codecov/patch`, `codecov/project` | a line the tests do not run | the coverage command of AGENTS.md |
 | `check-links / check-build-status` | the Read the Docs build, or a commit not among its 10 latest builds | its log |
 
 `check-links / get-rtd-info` and the status `docs/readthedocs.org:access-profiling` follow the Read the Docs build
 too; read its log when they fail.
 
-`ci.yml` and `semi_linear_history.yml` run for pull requests into `main`, and for a pull request in a GitHub stack,
-whatever its base: `gh api repos/{owner}/{repo}/pulls/{n}` gives such a pull request a `stack` field whose base is
-`main`. A pull request based on another's branch with no `stack` field shows `check-links` alone until it is
-retargeted. A pull request into a release branch (OneFlow, in AGENTS.md) runs neither, and so gets no Codecov status:
-run their checks locally, as Before pushing says. `cd.yml` runs only on `v*` tags.
+`ci.yml` and `semi_linear_history.yml` run for pull requests into `main` and into release and hotfix branches
+(OneFlow, in AGENTS.md), and for a pull request in a GitHub stack, whatever its base:
+`gh api repos/{owner}/{repo}/pulls/{n}` gives such a pull request a `stack` field whose base is `main`. A pull request
+based on another's branch with no `stack` field shows `check-links` alone until it is retargeted.
+`semi_linear_history.yml` passes a pull request whose head is a release or hotfix branch of this repository without
+checking it. `cd.yml` runs only on `v*` tags.
 
 `claude.yml` answers a mention of Claude by someone with write access, which includes the login this session posts
 under. It makes a paid Messages API request and posts the answer as `github-actions[bot]`, in the review thread where

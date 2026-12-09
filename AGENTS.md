@@ -681,7 +681,8 @@ The variable stands in for the one Read the Docs sets, without which the build r
 foot of each page comes from git, so a page that has not been committed yet makes the strict build warn.
 
 CI (`.github/workflows/ci.yml`) runs pre-commit, a PyPA build, a conda build, pytest on 3.11, 3.12 and 3.13 with the
-coverage uploaded to Codecov, and the strict documentation build. The ruleset of `main` requires a pull request's
+coverage uploaded to Codecov, and the strict documentation build, for every push to `main` or to a release or hotfix
+branch (below) and every pull request into one. The ruleset of `main` requires a pull request's
 branch to be up to date with `main`, and `semi_linear_history.yml` fails one whose branch contains a merge commit:
 rebase it rather than merging `main` into it. Releases are tag-driven (`v*`, to PyPI and the
 accessnri conda channel); there is nothing to run locally for one.
@@ -695,8 +696,10 @@ tagged `v<version>` (setuptools-scm reads the version from the tag, so no commit
 `main` with a merge commit and deleted. A published release is fixed on `hotfix/<version>`, cut from its tag, tagged
 and merged back the same way, but into the release branch where one is being prepared, so that release has the fix
 too. A fix for a release being prepared is therefore a pull request into its release branch, not into `main`. A
-release or hotfix branch is never rebased, which would leave its tag out of the history of `main`. The releases up to
-0.3 were tagged on `main`.
+release or hotfix branch is never rebased, which would leave its tag out of the history of `main`, and holds the merge
+commits of what was merged into it: `semi_linear_history.yml` checks the pull requests into one as it checks those into
+`main`, but passes one whose head is a release or hotfix branch of this repository without checking it. The releases
+up to 0.3 were tagged on `main`.
 
 `claude.yml` answers an `@claude` mention in an issue, a pull request or a review by someone with write access, for
 example a request to review a pull request against this file. `.github/scripts/claude_reply.py` sends this file, the
