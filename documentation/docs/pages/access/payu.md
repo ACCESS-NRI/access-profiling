@@ -37,6 +37,9 @@ The application can also need changes of its own, which it applies to the contro
 [`control_changes`][access.profiling.application.Application.control_changes]. ACCESS-OM3 turns on the ESMF profiling
 summary in this way, through two environment variables of `config.yaml`. The control options are merged over these
 changes, key by key, so where both change the same setting, the control options win. Printing the manager shows both.
+In both, the changes to `config.yaml` are given as a dictionary of its keys and their values, such as
+`{"queue": "normalsr"}`. Anything else, even a mapping of another type, is refused with a `ValueError` before any
+experiment is created.
 
 The releases of ACCESS-OM2 need two more options. The first one concerns the ocean. In the releases, MOM5 runs a
 parallelisation layout with a mask. A mask table, which is one of the inputs of the ocean submodel, lists the ranks

@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import subprocess
+from collections import UserDict
 from pathlib import Path
 from unittest import mock
 
@@ -2697,13 +2698,34 @@ class TestLaboratory:
         mock_experiment_generator.assert_not_called()
         assert not (manager.work_dir / STUDY_FILENAME).exists(), "nor is a number taken"
 
-    @pytest.mark.parametrize("config", [["umask"], "umask: 0o2"], ids=["a list", "text"])
+    @pytest.mark.parametrize(
+        ("control_options", "control_changes"),
+        [
+            ({"config.yaml": ["umask"]}, {}),
+            ({"config.yaml": "umask: 0o2"}, {}),
+            (
+                {"config.yaml": UserDict({"queue": "normalsr"})},
+                {"config.yaml": {"env": {"ESMF_RUNTIME_PROFILE": "ON"}}},
+            ),
+            ({}, {"config.yaml": ["umask"]}),
+        ],
+        ids=["a list", "text", "another mapping", "a list of the application"],
+    )
     @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
-    def test_changes_to_config_yaml_that_are_no_mapping_are_refused(self, mock_experiment_generator, manager, config):
-        """Before a number is taken. The generator takes them as a mapping, and would fail on them only once the call
-        had taken its numbers, which are never given again."""
-        with pytest.raises(ValueError, match="give config.yaml a (list|str), but experiment-generator takes them as a"):
-            self.generate(manager, {"config.yaml": config})
+    def test_changes_to_config_yaml_that_are_no_dict_are_refused(
+        self, mock_experiment_generator, manager, control_options, control_changes
+    ):
+        """The study's or the application's, before a number is taken. The generator would fail on anything but a
+        mapping only once the call had taken its numbers, which are never given again, and the control options giving
+        a mapping that is not a dict would replace the application's changes to config.yaml rather than be merged with
+        them."""
+        with (
+            mock.patch.object(
+                MockPayuConfiguration, "control_changes", new_callable=mock.PropertyMock, return_value=control_changes
+            ),
+            pytest.raises(ValueError, match="give config.yaml a (list|str|UserDict), but they are to be a dict of the"),
+        ):
+            self.generate(manager, control_options)
         mock_experiment_generator.assert_not_called()
         assert not (manager.work_dir / STUDY_FILENAME).exists(), "nor is a number taken"
 

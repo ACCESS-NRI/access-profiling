@@ -457,7 +457,7 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
                 needs to branch from, if the application and the control options both give a list for one key, if
                 the changes made to the control name a file by a path that is absolute or not normalised, such as
                 `./config.yaml`, if those of a plan name `config.yaml` by another spelling of its path, if the
-                changes made to the control give `config.yaml` anything but a mapping, if the control options name a
+                changes made to the control give `config.yaml` anything but a dict, if the control options name a
                 laboratory, if the changes made to the control name an experiment, if the
                 changes of a plan name a laboratory or an experiment, or if they name a walltime and the plan has one
                 of its own.
@@ -475,12 +475,14 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         for plan in plans:
             _refuse_config_yaml_spelling(plan.changes)
         config_changes = self._control_options().get("config.yaml", {})
+        # A dict, not any mapping: _merge_changes merges dicts alone, so the control options giving another mapping
+        # would replace the application's changes to config.yaml rather than be merged with them.
         if not isinstance(config_changes, dict):
             raise ValueError(
-                f"The changes made to the control give config.yaml a {type(config_changes).__name__}, but "
-                "experiment-generator takes them as a mapping of the keys of config.yaml to their values, such as "
-                "{'queue': 'normalsr'}. Give 'config.yaml' a mapping in the control options, or in the control changes "
-                "of the application."
+                f"The changes made to the control give config.yaml a {type(config_changes).__name__}, but they are to "
+                "be a dict of the keys of config.yaml to their values, such as {'queue': 'normalsr'}, which the "
+                "manager merges key by key and experiment-generator applies. Give 'config.yaml' a dict in the control "
+                "options, or in the control changes of the application."
             )
         # Merged here, before a number is taken, rather than first in _create_experiments.
         if "experiment" in self._control_options().get("config.yaml", {}):
@@ -543,11 +545,12 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
 
         Raises:
             ValueError: If this manager has no control or no `lab_dir`, if the control states no start point,
-                which the generator needs to branch from, if the changes made to the control name a file by a path
-                that is absolute or not normalised, if those of a plan name `config.yaml` by another spelling of its
-                path, if the control options name a laboratory, if the changes made to the control name an
-                experiment, if the changes of a plan name a laboratory or an experiment, or if they name a walltime
-                and the plan has one.
+                which the generator needs to branch from, if the application and the control options both give a list
+                for one key, if the changes made to the control name a file by a path that is absolute or not
+                normalised, if those of a plan name `config.yaml` by another spelling of its path, if the changes made
+                to the control give `config.yaml` anything but a dict, if the control options name a laboratory, if
+                the changes made to the control name an experiment, if the changes of a plan name a laboratory or an
+                experiment, or if they name a walltime and the plan has one.
             RuntimeError: If `PAYU_LAB_PATH` is set in the environment.
             Exception: Whatever the experiment generator raises, unchanged.
         """
