@@ -62,6 +62,7 @@ jobs:
           auto-update-conda: false
           auto-activate-base: false
           show-channel-urls: true
+          conda-remove-defaults: true
 
       - name: Build and upload conda package
         uses: ACCESS-NRI/action-build-and-upload-conda-packages@v3.1.0
