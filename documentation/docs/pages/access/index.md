@@ -155,7 +155,7 @@ the total number of cores of the layout as `ncpureq`. The decompositions of the 
 | Components | `YATM`, the data atmosphere, on one core; `MOM5` on the grid of the resolution, 360 × 300, 1440 × 1080 or 3600 × 2700; `CICE5` on the same grid |
 | Whole model | `ACCESS-OM2 1deg`, `ACCESS-OM2 025deg` and `ACCESS-OM2 01deg` |
 | Release cores | `MOM5` 216 and `CICE5` 24 at one degree ([`OM2_1DEG_CORES`][access.profiling.models.om2.OM2_1DEG_CORES]), 1456 and 361 at a quarter ([`OM2_025DEG_CORES`][access.profiling.models.om2.OM2_025DEG_CORES]), 4358 and 722 at a tenth ([`OM2_01DEG_CORES`][access.profiling.models.om2.OM2_01DEG_CORES]), and `YATM` 1 in each |
-| Model time | `restart_period` in the `date_manager_nml` group of `accessom2.nml`: years, months and seconds. Seconds are refused, since the calendar is that of the forcing, which no file states. Change the length of a run there, not with `calendar: runtime:` in `config.yaml`. Payu writes that into a group of `ocean/input.nml` where the MOM5 of ACCESS-OM2 does not declare it, so MOM5 stops when it reads the namelist |
+| Model time | `restart_period` in the `date_manager_nml` group of `accessom2.nml`: years, months and seconds. Seconds are refused, since the calendar is that of the forcing, which no file states. Change the length of a run there, not with `calendar: runtime:` in `config.yaml`. Payu writes that into a group of `ocean/input.nml` where the MOM5 of ACCESS-OM2 does not declare it. By its sources, MOM5 should then stop when it reads the namelist |
 
 YATM is serial, so every layout gives it one core. The subdomains of MOM5 are at most four times longer than they
 are wide, as in ACCESS-ESM1.6. CICE5 keeps the block size that its control fixes. At one degree, the blocks are

@@ -398,7 +398,7 @@ def _refuse_undone(
 ) -> None:
     """Refuses changes to a Rose configuration that the optional configurations Rose applies over it would undo.
 
-    These are those that its `opts=` names, then those of the keys that the suite has the task of an app apply, which
+    These are those that its `opts=` names, then those that the task of an app applies, whose keys
     `RoseSuiteConfiguration.app_opt_conf_keys` reads from the suite's variables, such as the configuration of the UM's
     resolution in ACCESS-AM3. Rose applies them over the file, one after another, so the last of them to write a setting
     decides what the suite runs with. That one undoes the change where it writes the setting ignored, which leaves the
@@ -417,8 +417,8 @@ def _refuse_undone(
         text (str): The text of the file with the changes made to it.
         changes (list[dict]): The changes made to it, `{section: {setting: value}}`, which `_edit_conf` has made.
         file (str): The file's path in the suite, for a message.
-        opt_keys (Sequence[str]): The keys of the optional configurations that the suite has the task of the file's
-            app apply, after those of `opts=`. None are, by default.
+        opt_keys (Sequence[str]): The keys of the optional configurations that the task of the file's app applies,
+            after those of `opts=`. None are, by default.
         selected_by (str | None): The variable of the suite that selects the optional configurations of `opt_keys`,
             for a message. None (the default) where there are none.
 
@@ -469,8 +469,8 @@ def _refuse_undone(
         )
         raise ValueError(
             f"The changes to {file} set {'; '.join(undone)}. Rose applies the optional configurations that the opts= "
-            "of the file names over it, in that order, and then any that the suite has the task of its app apply, so "
-            "the experiment would not run with the values written. Make each change in the optional configuration "
+            "of the file names over it, in that order, and then any that the task of its app applies, so the "
+            "experiment would not run with the values written. Make each change in the optional configuration "
             f"named, the last to write the setting or the header of its section, instead{remedy}"
         )
 

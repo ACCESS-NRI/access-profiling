@@ -962,7 +962,7 @@ class TestModelYears:
 
 
 class TestAppOptConfKeys:
-    """The key of the optional configuration that a suite has the task of an app apply is read from the variable the
+    """The key of the optional configuration that the task of an app applies is read from the variable the
     configuration names for the app, as ACCESS-AM3 names the UM's resolution in `EXPT_HORIZ_ATM`."""
 
     APP = "app/um/rose-app.conf"
@@ -1039,7 +1039,7 @@ class TestAppOptConfKeys:
         with pytest.raises(
             ValueError,
             match=r"^The variable RES of .*rose-suite.conf is 'n512e' if HIRES else 'n96e', which is not a quoted "
-            r"string\. It names the optional configuration that the suite has the task of app/um/rose-app.conf apply, "
+            r"string\. It names the optional configuration that the task of the app of app/um/rose-app.conf applies, "
             r"which therefore cannot be told\.$",
         ):
             self.NAMING.app_opt_conf_keys(self.APP, tmp_path / SUITE_CONF)

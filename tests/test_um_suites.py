@@ -387,7 +387,11 @@ class TestAM3FromControl:
         suite = self.suite(tmp_path, self.N96E_SIZES, resolution=resolution, opt=opt)
 
         with pytest.raises(
-            ValueError, match=f"states EXPT_HORIZ_ATM as {re.escape(resolution)}, which is not a quoted"
+            ValueError,
+            match=rf"^The variable EXPT_HORIZ_ATM of .*rose-suite.conf is {re.escape(resolution)}, which is not a "
+            r"quoted string\. It names the optional configuration that the task of the app of app/um/rose-app.conf "
+            r"applies, which therefore cannot be told\. The UM's grid, which the optional configuration of the "
+            r"resolution may state, therefore cannot be read either\.$",
         ):
             am3_from_control(suite)
 

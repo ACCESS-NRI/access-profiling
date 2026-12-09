@@ -1791,7 +1791,7 @@ class TestChangesTheOptionalConfigurationOfAnAppWouldUndo:
             match=rf"^The changes to app/um/rose-app.conf set \[namelist:prnt_param\]ltimer, which "
             rf"{re.escape(str(opt))} \(selected by RES\) writes ignored or with another value\. Rose applies the "
             r"optional configurations that the opts= of the file names over it, in that order, and then any that the "
-            r"suite has the task of its app apply, so the experiment would not run with the values written\. Make each "
+            r"task of its app applies, so the experiment would not run with the values written\. Make each "
             r"change in the optional configuration named, the last to write the setting or the header of its section, "
             r"instead, in the control\.$",
         ):

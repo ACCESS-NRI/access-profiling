@@ -690,8 +690,8 @@ class RoseSuiteConfiguration(Application):
             such as `EXPT_CALENDAR` in ACCESS-AM3: `'360day'`, `'365day'`, `'366day'` or `'gregorian'`. It is read
             only for a run length in days or shorter units. None (the default) for a suite where it is not known.
         app_opt_conf_variables (Mapping[str, str]): The variable of `[jinja2:suite.rc]` naming the key of an optional
-            configuration that the suite has the task of an app apply, keyed by the app's `rose-app.conf` as a path
-            relative to the suite directory, such as `EXPT_HORIZ_ATM` for `app/um/rose-app.conf` in ACCESS-AM3. A path
+            configuration that the task of an app applies, keyed by the app's `rose-app.conf` as a path relative to
+            the suite directory, such as `EXPT_HORIZ_ATM` for `app/um/rose-app.conf` in ACCESS-AM3. A path
             is kept in one spelling, so `./app/um/rose-app.conf` is kept as `app/um/rose-app.conf`. Generation checks
             the changes to that file against that optional configuration too. Empty (the default) for a suite that
             names none, or where it is not known.
@@ -903,13 +903,13 @@ class RoseSuiteConfiguration(Application):
         )
 
     def app_opt_conf_keys(self, file: str, suite_conf: Path, text: str | None = None) -> list[str]:
-        """Returns the keys of the optional configurations that the suite has the task of an app apply.
+        """Returns the keys of the optional configurations that the task of an app applies.
 
         The variable that `app_opt_conf_variables` names for the app holds the key as a quoted string. It is returned
         in brackets, since Rose skips the optional configuration of such a key where the app does not have it, as
-        ACCESS-AM3 applies that of its UM's resolution only where it exists. A suite that does not set the variable
-        has the task apply none. The optional configurations that the `opts=` of `rose-suite.conf` names are read
-        over it, as Rose applies them.
+        ACCESS-AM3 applies that of its UM's resolution only where it exists. Where the suite does not set the
+        variable, the task applies none. The optional configurations that the `opts=` of `rose-suite.conf` names are
+        read over it, as Rose applies them.
 
         Args:
             file (str): The app's `rose-app.conf`, as a path in the suite, such as `app/um/rose-app.conf`.
@@ -938,7 +938,7 @@ class RoseSuiteConfiguration(Application):
             key = _string(variables, variable, str(suite_conf))
         except ValueError as error:
             raise ValueError(
-                f"{error} It names the optional configuration that the suite has the task of {file} apply, which "
+                f"{error} It names the optional configuration that the task of the app of {file} applies, which "
                 "therefore cannot be told."
             ) from error
         return [f"({key})"]
