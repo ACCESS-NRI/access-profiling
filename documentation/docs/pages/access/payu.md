@@ -250,6 +250,11 @@ experiment-runner. The branch of each experiment is cloned into its own director
 default. Payu runs the experiment from there, and `payu run` submits the PBS job. Payu keeps the outputs of each run
 in the archive of the experiment, under `archive/outputNNN`, and the records of its jobs under `archive/payu_jobs`.
 
+experiment-runner counts the runs that an experiment has done by the entries of its archive whose names start with
+`output` and three digits, and it submits only the runs still to do. This means that a copy you make in the archive,
+such as `output000-old`, would be counted as a run. The manager therefore refuses an experiment whose archive holds
+such an entry, with a `ValueError`, and submits nothing. Move the entry out of the archive first.
+
 A manager created without a control reads `<directory>` from the records of the experiments it submits, since a study
 can clone its control under any name. experiment-runner takes one name for the whole call, so the manager takes it
 from the first experiment the study generated among them, or from the first experiment where it generated none. This

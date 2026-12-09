@@ -32,8 +32,11 @@ from access.profiling.run_length import MODEL_YEARS
 
 logger = logging.getLogger(__name__)
 
-# The name Payu gives the output directory of a run, the run number following it.
-_OUTPUT_DIR = re.compile(r"output(\d+)")
+# The name Payu gives the output directory of a run, the run number following it in three digits or more.
+_OUTPUT_DIR = re.compile(r"output([0-9]{3,})")
+
+# What experiment-runner counts as a run an experiment has done, in its archive.
+_RUNNER_OUTPUTS = "output[0-9][0-9][0-9]*"
 
 # The defaults Payu applies to queue and ncpus in payu.subcommands.run_cmd.runcmd, which _requested_ncpus mirrors.
 # They are copied rather than imported because Payu states them as bare literals in the body of that function, and
@@ -454,7 +457,8 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
                 needs to branch from, if the application and the control options both give a list for one key, if
                 the changes made to the control name a file by a path that is absolute or not normalised, such as
                 `./config.yaml`, if those of a plan name `config.yaml` by another spelling of its path, if the
-                control options name a laboratory, if the changes made to the control name an experiment, if the
+                changes made to the control give `config.yaml` anything but a mapping, if the control options name a
+                laboratory, if the changes made to the control name an experiment, if the
                 changes of a plan name a laboratory or an experiment, or if they name a walltime and the plan has one
                 of its own.
             RuntimeError: If `PAYU_LAB_PATH` is set in the environment.
@@ -470,6 +474,14 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         _refuse_control_paths(self._control_options())
         for plan in plans:
             _refuse_config_yaml_spelling(plan.changes)
+        config_changes = self._control_options().get("config.yaml", {})
+        if not isinstance(config_changes, dict):
+            raise ValueError(
+                f"The changes made to the control give config.yaml a {type(config_changes).__name__}, but "
+                "experiment-generator takes them as a mapping of the keys of config.yaml to their values, such as "
+                "{'queue': 'normalsr'}. Give 'config.yaml' a mapping in the control options, or in the control changes "
+                "of the application."
+            )
         # Merged here, before a number is taken, rather than first in _create_experiments.
         if "experiment" in self._control_options().get("config.yaml", {}):
             raise ValueError(
@@ -605,9 +617,9 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
     def _output_dirs(path: Path) -> dict[int, Path]:
         """Returns the output directories Payu archived for an experiment, keyed by run number.
 
-        Payu names them outputNNN, NNN being the number of the run, so output003 holds the same run as
-        payu_jobs/3. Anything else in the archive whose name starts with "output" is not one of them, and is passed
-        over rather than taken for a run.
+        Payu names them outputNNN, NNN being the number of the run in three digits or more, so output003 holds the
+        same run as payu_jobs/3. Anything else in the archive whose name starts with "output", such as `output1`, a
+        file or a copy named `output000-old`, is not one of them, and is passed over rather than taken for a run.
 
         Args:
             path (Path): Path to the Payu experiment directory.
@@ -616,7 +628,37 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
             dict[int, Path]: The output directories, keyed by run number, in increasing order of it.
         """
         numbered = ((_OUTPUT_DIR.fullmatch(entry.name), entry) for entry in (path / "archive").glob("output*"))
-        return dict(sorted((int(match[1]), entry) for match, entry in numbered if match is not None))
+        return dict(sorted((int(match[1]), entry) for match, entry in numbered if match is not None and entry.is_dir()))
+
+    def _refuse_entries_counted_as_runs(self, branches: list[str]) -> None:
+        """Refuses experiments whose archive holds an entry that experiment-runner counts as a run, but Payu did not
+        write.
+
+        The runner counts the runs an experiment has done by the entries of its archive whose names start with
+        `output` and three digits, and submits only those still to do. Such an entry that is not an output directory
+        of Payu, such as a copy named `output000-old`, would be counted as a run done, so that fewer runs than asked,
+        or none, would be submitted, and the experiment would be reported submitted all the same.
+
+        Args:
+            branches (list[str]): The experiments to submit.
+
+        Raises:
+            ValueError: If the archive of one of them holds such an entry.
+        """
+        counted = {}
+        for branch in branches:
+            path = self.experiments[branch].path
+            outputs = set(self._output_dirs(path).values())
+            entries = sorted(entry.name for entry in (path / "archive").glob(_RUNNER_OUTPUTS) if entry not in outputs)
+            if entries:
+                counted[branch] = entries
+        if counted:
+            raise ValueError(
+                f"The archives of experiments hold entries that experiment-runner counts as runs done, but that are "
+                f"not output directories of Payu: {counted}. It would submit fewer runs than asked, or none. Nothing "
+                "was submitted. Move these entries out of the archives, or rename them so that their names do not "
+                "start with 'output' and three digits."
+            )
 
     @staticmethod
     def _sweep_for_resubmission(branch: str, path: Path) -> None:
@@ -672,7 +714,9 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
                 or `skipped: its run failed (retry_failed=False)`.
 
         Raises:
-            ValueError: If nruns is less than 1, or if the manager has no control and an experiment to submit is not at
+            ValueError: If nruns is less than 1, if the archive of an experiment to submit holds an entry that
+                experiment-runner counts as a run but that is not an output directory of Payu, such as a copy named
+                `output000-old`, or if the manager has no control and an experiment to submit is not at
                 `<work_dir>/<name>/<directory>`, for the directory of the first generated experiment among them, or of
                 the first where none is generated (`_run_directory`). Nothing is submitted when it is.
             RuntimeError: If `PAYU_LAB_PATH` is set in the environment. Nothing is submitted when it is.
@@ -694,6 +738,7 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         if not branches:
             logger.info("No new experiments to run. Will skip execution.")
             return self._table(outcomes)
+        self._refuse_entries_counted_as_runs(branches)
 
         # The directory is read before anything is swept, so that a refusal leaves every experiment as it was.
         # No keep_uuid: it would have every clone reuse one experiment_uuid, so each run's metadata.yaml
@@ -1005,7 +1050,8 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
             tuple[int, float]: Sort key placing the latest attempt last.
         """
         leading = job_file.name.split(".")[0]
-        if leading.isdigit():
+        # ASCII digits alone, which int() reads: isdigit() also takes such as '²', which it does not.
+        if leading.isascii() and leading.isdigit():
             return (int(leading), 0.0)
 
         try:
@@ -1034,7 +1080,7 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         latest: dict[int, Path] = {}
         for job_file in sorted(path.glob("archive/payu_jobs/*/run/*.json"), key=PayuManager._attempt_order):
             # The directory is named after the run number: one named anything else is not Payu's.
-            if job_file.parts[-3].isdigit():
+            if job_file.parts[-3].isascii() and job_file.parts[-3].isdigit():
                 latest[int(job_file.parts[-3])] = job_file
         return latest
 
@@ -1216,6 +1262,10 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         """
         job_id = job_info.get("scheduler_job_id")
         if job_info.get("scheduler_type") != "pbs" or not isinstance(job_id, str) or not job_id:
+            logger.debug(
+                f"The Payu job file names no PBS job to ask about: its scheduler_type is "
+                f"{job_info.get('scheduler_type')!r}, and its scheduler_job_id {job_id!r}."
+            )
             return False
 
         try:

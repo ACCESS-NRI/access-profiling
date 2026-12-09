@@ -376,6 +376,24 @@ class TestKilledJobs:
     def job_in_state(self, state):
         return self.reply(json.dumps({"Jobs": {self.JOB: {"job_state": state}}}))
 
+    @pytest.mark.parametrize(
+        ("scheduler", "job_id"),
+        [("pbs", 149764665), ("pbs", None), ("pbs", ""), ("slurm", JOB)],
+        ids=["a number", "none", "empty", "another scheduler"],
+    )
+    @mock.patch("access.profiling.payu_manager.subprocess.run")
+    def test_a_job_file_naming_no_pbs_job_is_logged(self, mock_run, caplog, scheduler, job_id):
+        """Its run reads as running, as the job file alone says, and why PBS was not asked is logged, as for any other
+        job that cannot be asked about."""
+        with caplog.at_level(logging.DEBUG, logger="access.profiling.payu_manager"):
+            assert not PayuManager._job_is_over({"scheduler_type": scheduler, "scheduler_job_id": job_id})
+
+        mock_run.assert_not_called()
+        assert (
+            f"names no PBS job to ask about: its scheduler_type is {scheduler!r}, and its scheduler_job_id {job_id!r}."
+            in caplog.text
+        )
+
     @mock.patch("access.profiling.payu_manager.subprocess.run")
     def test_a_finished_job_without_a_verdict_was_killed(self, mock_run, manager, tmp_path):
         write_job_file(tmp_path, 0, self.WITHOUT_VERDICT)
@@ -1734,6 +1752,27 @@ class TestRetryFailed:
 
     @mock.patch("access.profiling.payu_manager.subprocess.run")
     @mock.patch("access.profiling.payu_manager.ExperimentRunner")
+    def test_an_archive_with_entries_the_runner_counts_as_runs_is_refused(
+        self, mock_experiment_runner, mock_run, manager, tmp_path
+    ):
+        """experiment-runner counts every entry named `output` and three digits as a run done. It would submit no run
+        for a copy named output000-old, and the experiment would be reported submitted all the same. Nothing is swept
+        or submitted, not even another experiment."""
+        failed = self._archived(tmp_path, "branch1", outputs=1)
+        (failed.path / "archive" / "output000-old").mkdir()
+        (failed.path / "archive" / "output001.tar").touch()
+        (failed.path / "archive" / "output_old").mkdir()  # which the runner does not count
+        new = _experiment(tmp_path / "branch2", ProfilingExperimentStatus.NEW)
+        with mock.patch.dict(manager.experiments, {"branch1": failed, "branch2": new}):
+            with pytest.raises(ValueError, match=re.escape("{'branch1': ['output000-old', 'output001.tar']}")):
+                manager.run_experiments(retry_failed=True)
+            assert (failed.status, new.status) == (ProfilingExperimentStatus.FAILED, ProfilingExperimentStatus.NEW)
+
+        mock_run.assert_not_called()
+        mock_experiment_runner.assert_not_called()
+
+    @mock.patch("access.profiling.payu_manager.subprocess.run")
+    @mock.patch("access.profiling.payu_manager.ExperimentRunner")
     def test_a_sweep_that_fails_submits_nothing(self, mock_experiment_runner, mock_run, manager, tmp_path):
         """Better to stop than to call an experiment running when the runner was never reached."""
 
@@ -1904,7 +1943,7 @@ def test_profiling_logs(mock_glob, mock_is_dir, manager):
     ) as mock_get_logs:
         logs = manager.profiling_logs(Path("/fake/path"))
         # Check correct path access
-        assert mock_is_dir.call_count == 1  # Called to check archive directory
+        assert mock_is_dir.call_count == 1 + 3  # Called to check the archive directory, and each output directory
         assert mock_glob.call_count == 2  # Called for payu_jobs and output directories
 
         # Every output directory is visited, not just the first one
@@ -2343,6 +2382,32 @@ class TestOnlyPayusEntriesAreRuns:
         assert PayuManager._archived_output(tmp_path)
 
 
+class TestOutputDirectoriesAreNamedAsPayuNamesThem:
+    """`outputNNN`, a directory, with the number of its run in three ASCII digits or more, as Payu's own pattern
+    `^output[0-9][0-9][0-9]+$` reads them. A job directory or a job file is numbered in ASCII digits too."""
+
+    def test_output_directories(self, tmp_path):
+        archive = tmp_path / "archive"
+        for name in ("output000", "output1000", "output1", "output01", "output\u0663\u0663\u0663"):
+            (archive / name).mkdir(parents=True)
+        (archive / "output002").touch()
+
+        assert PayuManager._output_dirs(tmp_path) == {0: archive / "output000", 1000: archive / "output1000"}
+
+    def test_a_job_directory_named_with_other_digits_is_not_a_run(self, manager, tmp_path):
+        """str.isdigit() takes '\u00b2', which int() does not read, and parse_status never raises."""
+        job_file = write_job_file(tmp_path, 0, {"payu_run_status": 0, "payu_n_runs": 0})
+        other = tmp_path / "archive/payu_jobs/\u00b2/run/149764600.gadi-pbs.json"
+        other.parent.mkdir(parents=True)
+        other.write_text(job_file.read_text())
+
+        assert PayuManager._run_job_files(tmp_path) == {0: job_file}
+        assert manager.parse_status(tmp_path) == ProfilingExperimentStatus.DONE
+
+    def test_a_job_file_named_with_other_digits_is_ordered_by_its_time(self, tmp_path):
+        assert PayuManager._attempt_order(tmp_path / "\u00b2\u00b3.gadi-pbs.json") == (-1, 0.0)
+
+
 class TestCloneControl:
     """Cloning the control before the manager exists, so that a configuration can be read out of it."""
 
@@ -2583,6 +2648,16 @@ class TestLaboratory:
             ValueError, match=rf"The changes made to the control name the file '{re.escape(key)}'.* such as '{written}'"
         ):
             self.generate(manager, {key: {"grp": {"x": 2}}})
+        mock_experiment_generator.assert_not_called()
+        assert not (manager.work_dir / STUDY_FILENAME).exists(), "nor is a number taken"
+
+    @pytest.mark.parametrize("config", [["umask"], "umask: 0o2"], ids=["a list", "text"])
+    @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
+    def test_changes_to_config_yaml_that_are_no_mapping_are_refused(self, mock_experiment_generator, manager, config):
+        """Before a number is taken. The generator takes them as a mapping, and would fail on them only once the call
+        had taken its numbers, which are never given again."""
+        with pytest.raises(ValueError, match="give config.yaml a (list|str), but experiment-generator takes them as a"):
+            self.generate(manager, {"config.yaml": config})
         mock_experiment_generator.assert_not_called()
         assert not (manager.work_dir / STUDY_FILENAME).exists(), "nor is a number taken"
 
