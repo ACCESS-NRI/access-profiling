@@ -11,6 +11,7 @@ import runpy
 import sys
 from importlib.resources import files
 from pathlib import Path
+from types import FunctionType
 from unittest import mock
 
 import pytest
@@ -63,6 +64,37 @@ def api_names():
                     names |= set(inspect.signature(function).parameters)
     # The names the guide's own notebook gives its values.
     return names | {"manager", "plan"}
+
+
+def api_signatures():
+    """The signatures of what the guide could call, by name: the callables the package exports, and the methods of the
+    types a study calls, without their `self`."""
+    signatures = {}
+    for name in access.profiling.__all__:
+        value = getattr(access.profiling, name)
+        if callable(value):
+            signatures.setdefault(name, []).append(inspect.signature(value))
+    for kind in (PayuManager, CylcRoseManager, ProfilingResults, StudyPlan, OM3Configuration):
+        for name in dir(kind):
+            member = inspect.getattr_static(kind, name)
+            if name.startswith("_") or not isinstance(member, (FunctionType, classmethod, staticmethod)):
+                continue
+            signature = inspect.signature(getattr(kind, name))
+            if isinstance(member, FunctionType):
+                signature = signature.replace(parameters=list(signature.parameters.values())[1:])
+            signatures.setdefault(name, []).append(signature)
+    return signatures
+
+
+def binds(signature, call, *, partial):
+    """Whether the arguments of a call, whatever their values, are ones the signature takes by those names: all that it
+    needs, or some of them if partial."""
+    named = {keyword.arg for keyword in call.keywords}
+    try:
+        (signature.bind_partial if partial else signature.bind)(*call.args, **dict.fromkeys(named))
+    except TypeError:
+        return False
+    return named <= set(signature.parameters)
 
 
 def finish_runs(manager, plan):
@@ -188,6 +220,29 @@ class TestTheNotebookOfTheGuide:
         costed = namespace["costed"]
         assert all(service_units_per_model_year in data["cost"] for data in costed.data.values()), "a year per run"
         assert all(model_years_per_day in data["throughput"] for data in costed.data.values()), "the years per day"
+
+    def test_every_call_the_prose_gives_is_one_the_package_takes(self):
+        """A call outside the code, such as `select_experiments("dt", 900)`, binds to a function or a method of that
+        name, and does so where a method differs between the managers, as `run_experiments(nruns=3)` does to Payu's. An
+        argument given on its own, such as `series="dt"`, is a parameter of one of them. The names alone are checked
+        by the test below, which leaves out any text with a space in it."""
+        signatures = api_signatures()
+        refused = []
+        for token in re.findall(r"`([^`]+)`", prose()):
+            alone = re.match(r"\w+=", token) is not None
+            try:
+                call = ast.parse(f"_({token})" if alone else token, mode="eval").body
+            except SyntaxError:  # Text that is not code: a name of an experiment, a magic, a command.
+                continue
+            if not isinstance(call, ast.Call):
+                continue
+            if alone:
+                callables = [signature for found in signatures.values() for signature in found]
+            else:
+                callables = signatures.get(call.func.attr if isinstance(call.func, ast.Attribute) else call.func.id, [])
+            if not any(binds(signature, call, partial=alone) for signature in callables):
+                refused.append(token)
+        assert refused == []
 
     def test_the_cells_name_no_experiment(self):
         """As the guide asks: an experiment is picked out by a coordinate, never by its name."""

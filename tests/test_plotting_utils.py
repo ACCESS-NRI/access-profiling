@@ -72,6 +72,19 @@ def test_calculate_column_widths_fixed(table_data):
     assert col_widths == [0.25, 0.25, 0.5]  # Proportional to content length
 
 
+def test_calculate_column_widths_of_one_column_of_data():
+    """As the table of timings of a study of one size has: the row labels, and the timings of that size."""
+    table = [["ncpus", "48"], ["Region 1", "1.00"]]
+
+    assert calculate_column_widths(table) == pytest.approx([2 / 3, 1 / 3])
+    assert calculate_column_widths(table, 0.4) == pytest.approx([0.4, 0.6])
+
+
+def test_a_first_column_fraction_of_zero_sizes_every_column_by_its_content(table_data):
+    """As None does, which the docstring says."""
+    assert calculate_column_widths(table_data, 0.0) == calculate_column_widths(table_data)
+
+
 def test_wrong_column_widths(table_data):
     with pytest.raises(ValueError):
         calculate_column_widths(table_data, first_col_fraction=1.0)
@@ -124,6 +137,20 @@ def test_plot_bar_metrics_returns_figure():
     # which is where get_height lives.
     heights = [p.get_height() for p in ax.patches if isinstance(p, Rectangle)]
     assert heights == pytest.approx([100.0, 50.0, 75.0, 30.0, 80.0, 40.0, 60.0, 20.0, 90.0, 45.0, 70.0, 25.0])
+
+
+def test_plot_bar_metrics_puts_the_bars_of_a_region_side_by_side():
+    """One bar per experiment in the group of each region, in the order of the experiments, the group 0.8 wide and
+    centred on the tick of its region."""
+    data = {"exp_A": [100.0, 50.0], "exp_B": [80.0, 40.0], "exp_C": [90.0, 45.0]}
+
+    ax = plot_bar_metrics(data, ["Region 1", "Region 2"], tavg)
+
+    bars = [patch for patch in ax.patches if isinstance(patch, Rectangle)]
+    width = 0.8 / 3
+    assert [bar.get_width() for bar in bars] == pytest.approx([width] * 6)
+    centres = [bar.get_x() + bar.get_width() / 2 for bar in bars]
+    assert centres == pytest.approx([-width, 1 - width, 0, 1, width, 1 + width])
 
 
 def test_plot_bar_metrics_single_experiment():
