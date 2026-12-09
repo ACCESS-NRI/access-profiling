@@ -9,11 +9,15 @@ but not for Claude Code's. This means that Claude sees only what the script send
 and its tests on the default branch, the thread of the issue or pull request and, for a pull request, its diff and the
 new version of every file it changes. It cannot run code or push a change, so it proposes changes as diffs.
 
-Only a mention by someone with write access is answered, since every request is paid for.
+Only a mention by someone with write access is answered, since every request is paid for. For the same reason, an
+answer is never lost to a limit of GitHub's. A pull request whose diff GitHub refuses as too large is sent without it,
+since the new versions of its files are still sent. The whole answer is printed to the workflow run's log, and an
+answer longer than GitHub takes in a comment is posted cut short, with a note that links to the run.
 """
 
 import json
 import os
+import secrets
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -25,6 +29,7 @@ import anthropic
 MODEL = "claude-opus-5-5"
 WRITE_PERMISSIONS = {"admin", "write"}
 MAX_FILE_BYTES = 200_000
+MAX_COMMENT_CHARACTERS = 65_536  # GitHub refuses a longer comment
 GITHUB_API = os.environ.get("GITHUB_API_URL", "https://api.github.com")
 
 INSTRUCTIONS = """\
@@ -140,15 +145,18 @@ def changed_file(repo: str, path: str, sha: str) -> str:
 def changes(repo: str, number: int) -> str:
     """The diff of a pull request and the new version of every file it changes."""
     sha = json.loads(github(f"repos/{repo}/pulls/{number}"))["head"]["sha"]
-    diff = github(f"repos/{repo}/pulls/{number}", accept="application/vnd.github.diff").decode()
+    try:
+        diff = f"```diff\n{github(f'repos/{repo}/pulls/{number}', accept='application/vnd.github.diff').decode()}\n```"
+    except urllib.error.HTTPError as error:
+        if error.code != 406:  # how GitHub refuses the diff of a pull request it finds too large
+            raise
+        diff = f"(left out: {json.loads(error.read())['message']})"
     files = [
         changed_file(repo, file["filename"], sha)
         for file in github_list(f"repos/{repo}/pulls/{number}/files")
         if file["status"] != "removed"
     ]
-    return f"# Diff\n\n```diff\n{diff}\n```\n\n# The changed files, as the pull request leaves them\n\n" + "\n\n".join(
-        files
-    )
+    return f"# Diff\n\n{diff}\n\n# The changed files, as the pull request leaves them\n\n" + "\n\n".join(files)
 
 
 def ask_claude(context: str, request: str) -> anthropic.types.beta.BetaMessage:
@@ -177,6 +185,21 @@ def answer(message: anthropic.types.beta.BetaMessage) -> str:
     if message.stop_reason == "max_tokens":
         return f"{text}\n\n*This answer was cut off at its length limit.*"
     return text
+
+
+def comment(reply: str, footer: str, run: str) -> str:
+    """The comment that posts `reply`, cut short where GitHub would refuse it whole."""
+    body = f"{reply}\n\n---\n{footer}"
+    if len(body) <= MAX_COMMENT_CHARACTERS:
+        return body
+    note = (
+        f"\n\n*This answer was cut short at GitHub's limit of {MAX_COMMENT_CHARACTERS} characters for a comment. "
+        f"The log of the [workflow run]({run}) has the whole of it.*\n\n---\n{footer}"
+    )
+    cut = reply[: MAX_COMMENT_CHARACTERS - len(note) - len("\n```")]
+    if sum(line.startswith("```") for line in cut.splitlines()) % 2:  # cut inside a code block, closed before the note
+        cut += "\n```"
+    return cut + note
 
 
 def post(repo: str, event_name: str, event: dict[str, Any], number: int, body: str) -> None:
@@ -211,8 +234,12 @@ def main() -> None:
     except anthropic.APIError as error:
         post(repo, event_name, event, number, f"Claude could not answer: {error}\n\n[Workflow run]({run})")
         raise
+    reply = answer(message)
+    # Actions reads a line of the output starting with `::` as a workflow command, so they are stopped for the answer.
+    token = secrets.token_hex(16)
+    print(f"::stop-commands::{token}\n{reply}\n::{token}::")
     footer = f"<sub>Answered by `{message.model}` for @{login} · [workflow run]({run})</sub>"
-    post(repo, event_name, event, number, f"{answer(message)}\n\n---\n{footer}")
+    post(repo, event_name, event, number, comment(reply, footer, run))
 
 
 if __name__ == "__main__":
