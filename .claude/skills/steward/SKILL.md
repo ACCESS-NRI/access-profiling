@@ -45,8 +45,8 @@ and report a false positive in a comment.
 
 ### `Conda Build`
 
-It solves against the channels `conda/environment.yml` lists: conda-forge, accessnri and `default`. Two failures are
-not the pull request's:
+It solves against the channels `conda/environment.yml` lists: conda-forge and accessnri. Two failures are not the
+pull request's:
 
 - `access-config-utils >=<version> * does not exist (perhaps a typo or a missing channel)`: the version that the
   `dependencies` of `pyproject.toml` require, which `conda/meta.yaml` reads, is not on the accessnri channel yet. Say so
