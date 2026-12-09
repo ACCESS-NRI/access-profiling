@@ -562,8 +562,8 @@ guide with the change.
   so that generation reuses it. `CylcRoseManager` copies a control already on disk, at the path of an
   `ExistingDirectoryControlSource` or at `<work_dir>/<control.directory>`, and refuses to generate where it has no
   `rose-suite.conf` (`_control_directory`).
-- **`from_control` reads the application's own files, never the engine's**: `config.yaml` and the CICE namelist for
-  the submodel models, `nuopc.runconfig` and `ice_in` for OM3, by the Payu model types the control
+- **`from_control` reads the application's own files, never the engine's**: `config.yaml` for the submodel models, and
+  the CICE namelist where one runs CICE5, `nuopc.runconfig` and `ice_in` for OM3, by the Payu model types the control
   names, and `app/um/rose-app.conf` for `am3_from_control`, with the optional configurations that its `opts=` names
   and then that which `EXPT_HORIZ_ATM` in `rose-suite.conf` selects (N512e states its grid there), read over it in
   the order Rose applies them (`opt_conf_paths`, and `read_section`'s `opt_paths`). `EXPT_HORIZ_ATM` is read with
