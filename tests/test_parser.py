@@ -146,8 +146,8 @@ def test_aggregate_pe_data_is_keyed_by_metrics_with_units(per_pe_dataset):
     for metric in result.data_vars:
         assert result[metric].pint.units == metric.units
     assert result[pe_statistic(tmin, "max")].pint.units == tmin.units
-    assert result[pe_statistic(tmin, "argmax")].pint.units == Unit("dimensionless")
-    assert result[pe_statistic(tmin, "imbalance")].pint.units == Unit("dimensionless")
+    for stat in ("argmin", "argmax", "imbalance"):
+        assert result[pe_statistic(tmin, stat)].pint.units == Unit("dimensionless"), stat
 
 
 def test_aggregate_pe_data_without_units():

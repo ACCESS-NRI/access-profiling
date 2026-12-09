@@ -1366,10 +1366,11 @@ class TestRefusedBeforeANumberIsTaken:
         self.assert_nothing_was_written(manager)
 
     def test_a_setting_added_to_a_section_written_under_several_headers(self, tmp_path, home):
-        """`RoseConfig` adds a setting to none, so the refusal says why, and how to set it all the same."""
+        """`RoseConfig` adds a setting to none, so the refusal says why, and how to set it all the same. Another
+        section that has the setting does not give it to this one."""
         manager = generating_manager(tmp_path)
         (manager.work_dir / "config/rose-suite.conf").write_text(
-            "[jinja2:suite.rc]\nPROCX=6\n[env]\nZ=1\n[jinja2:suite.rc]\nPROCY=4\n"
+            "[jinja2:suite.rc]\nPROCX=6\n[env]\nIOS=1\n[jinja2:suite.rc]\nPROCY=4\n"
         )
         changes = {"rose-suite.conf": {"jinja2:suite.rc": {"IOS": "16"}}}
 
@@ -1379,6 +1380,35 @@ class TestRefusedBeforeANumberIsTaken:
             r"headers: .* Write the setting in the control under one of its headers",
         ):
             manager.generate(manager.plan_experiments([ConfigurationChoice(changes)]))
+
+        self.assert_nothing_was_written(manager)
+
+    def test_a_setting_named_with_its_ignore_marks_in_a_section_written_under_several_headers(self, tmp_path, home):
+        """It is refused for its marks, as in a section written under one header, not as a setting added."""
+        manager = generating_manager(tmp_path)
+        (manager.work_dir / "config/rose-suite.conf").write_text(
+            "[jinja2:suite.rc]\nPROCX=6\n[env]\nZ=1\n[jinja2:suite.rc]\nPROCY=4\n"
+        )
+        changes = {"rose-suite.conf": {"jinja2:suite.rc": {"!IOS": "0"}}}
+
+        with pytest.raises(
+            ValueError, match=r"set !IOS in \[jinja2:suite.rc\] of rose-suite.conf, a setting named with"
+        ):
+            manager.generate(manager.plan_experiments([ConfigurationChoice(changes)]))
+
+        self.assert_nothing_was_written(manager)
+
+    def test_a_setting_not_named_by_a_string_in_a_section_written_under_several_headers(self, tmp_path, home):
+        """Refused as in a section written under one header, rather than failing on the name with an AttributeError.
+        It is a control option, since a configuration choice refuses a key its record would give back as a string."""
+        manager = generating_manager(tmp_path)
+        (manager.work_dir / "config/rose-suite.conf").write_text(
+            "[jinja2:suite.rc]\nPROCX=6\n[env]\nZ=1\n[jinja2:suite.rc]\nPROCY=4\n"
+        )
+
+        with pytest.raises(ValueError, match=r"set 5 in \[jinja2:suite.rc\] of rose-suite.conf, which is not a string"):
+            manager.control_options = {"rose-suite.conf": {"jinja2:suite.rc": {5: "2"}}}
+            manager.generate(manager.plan_experiments([ConfigurationChoice({})]))
 
         self.assert_nothing_was_written(manager)
 
@@ -1590,7 +1620,15 @@ class TestChangesAnOptionalConfigurationWouldUndo:
 
         TestRefusedBeforeANumberIsTaken.assert_nothing_was_written(manager)
 
-    @pytest.mark.parametrize("opt", ["root-dir=*=/scratch/a\n", "!root-dir=*=/scratch/a\n"], ids=["in use", "ignored"])
+    @pytest.mark.parametrize(
+        "opt",
+        [
+            "root-dir=*=/scratch/a\n",
+            "!root-dir=*=/scratch/a\n",
+            "root-dir=*=/scratch/tm70\n!root-dir=*=/scratch/tm70\n",
+        ],
+        ids=["in use", "ignored", "written in use, then ignored, with the value of the change"],
+    )
     def test_a_setting_of_no_section(self, tmp_path, home, opt):
         manager = generating_manager(tmp_path)
         paths = self.with_opts(manager.work_dir / "config", "rose-suite.conf", {"hires": opt})
@@ -1598,6 +1636,16 @@ class TestChangesAnOptionalConfigurationWouldUndo:
 
         with pytest.raises(ValueError, match=rf"set root-dir, which {re.escape(str(paths['hires']))} writes ignored"):
             manager.generate(manager.plan_experiments([ConfigurationChoice(changes)]))
+
+    def test_a_setting_of_no_section_with_the_value_of_the_change(self, tmp_path, home):
+        """An optional configuration that writes the setting in use, with the value of the change, does not undo it."""
+        manager = generating_manager(tmp_path)
+        self.with_opts(manager.work_dir / "config", "rose-suite.conf", {"hires": "root-dir=*=/scratch/tm70\n"})
+        changes = {"rose-suite.conf": {"": {"root-dir": "*=/scratch/tm70"}}}
+
+        manager.generate(manager.plan_experiments([ConfigurationChoice(changes)]))
+
+        assert "\nroot-dir=*=/scratch/tm70\n" in (manager.experiments["exp-0001"].path / "rose-suite.conf").read_text()
 
     def test_the_walltime_and_the_layout_of_a_scaling_study(self, tmp_path, home):
         """Its walltime and its layout are changes too, made after the plan's."""

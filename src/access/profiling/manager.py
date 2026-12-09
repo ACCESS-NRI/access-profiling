@@ -202,9 +202,9 @@ def _frame(rows: list[dict], columns: list[str], integers: Collection[str] = ())
     A column of numbers or of booleans therefore takes the nullable type of pandas, `Int64`, `Float64` or `boolean`,
     whose missing value `<NA>` sorts last and is left out of comparisons and sums. Any other column, of text such as a
     layout, holds an empty string where a row has no value, and selecting rows by a value works in both. A column of
-    numbers that neither nullable type holds exactly, such as a label with an integer of more than 64 bits, or of more
-    than 53 bits beside a float, which `Float64` would round, is one of objects, which keeps the numbers as they are.
-    It holds `<NA>` where a row has no value, so that it still sorts and compares.
+    numbers that neither nullable type holds exactly, such as a label with an integer outside `-(2**63)` to
+    `2**63 - 1`, or beyond `2**53` either way beside a float, which `Float64` would round, is one of objects, which
+    keeps the numbers as they are. It holds `<NA>` where a row has no value, so that it still sorts and compares.
 
     Args:
         rows (list[dict]): The rows, keyed by column.
@@ -235,8 +235,8 @@ def _column(values: list, integers: bool) -> pd.Series:
     numbers = [value for value in present if isinstance(value, int | float) and not isinstance(value, bool)]
     numeric = bool(present) and len(numbers) == len(present)
     whole = numeric and all(isinstance(value, int) for value in numbers)
-    # An integer of more than 64 bits does not fit in `Int64`, and `Float64` rounds one of more than 53 bits, so a
-    # column with an integer that its type would not hold exactly is left one of objects, which keeps it as it is.
+    # An integer outside -(2**63) to 2**63 - 1 does not fit in `Int64`, and `Float64` rounds one beyond 2**53 either
+    # way, so a column with an integer its type would not hold exactly is left one of objects, which keeps it as it is.
     if (integers or whole) and all(isinstance(value, float) or -(2**63) <= value < 2**63 for value in numbers):
         return pd.Series(values, dtype="Int64")
     if numeric and all(isinstance(value, float) or abs(value) <= 2**53 for value in numbers):
