@@ -1076,6 +1076,14 @@ class TestGather:
 
         assert [type(value) for value in gathered["blocks"].values.tolist()] == [bool, int, int, int]
 
+    def test_numbers_alone_are_an_array_of_numbers(self, block_study):
+        """Only values of both kinds are kept as objects: a coordinate of numbers is one xarray computes with."""
+
+        gathered = block_study.gather(BLOCK_STUDY_GROUP, ["blocks", "ncpus"])
+
+        assert np.issubdtype(gathered["blocks"].dtype, np.integer)
+        assert np.issubdtype(gathered["ncpus"].dtype, np.integer)
+
     def test_one_coordinate_is_given_as_it_is(self, block_study):
         """As table() and select_best_experiments() take one: a string is not a sequence of keys of labels."""
 

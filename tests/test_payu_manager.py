@@ -242,6 +242,23 @@ class TestRequestedNcpus:
         assert PayuManager._requested_ncpus({"queue": "normalbw", "ncpus": 56}) == 56
         assert PayuManager._requested_ncpus({"queue": "expresssr", "ncpureq": 300}) == 312
 
+    @pytest.mark.parametrize(
+        ("queue", "node_size"),
+        [
+            ("normal", 48),
+            ("express", 48),
+            ("normalsr", 104),
+            ("expresssr", 104),
+            ("normalbw", 28),
+            ("expressbw", 28),
+            ("normalsl", 32),
+        ],
+    )
+    def test_each_queue_has_the_nodes_of_gadi(self, queue, node_size):
+        """One core more than a node holds is two whole nodes of the queue, which only nodes of that size come to:
+        a larger node would hold them all, and a smaller one would round them up to another multiple of its size."""
+        assert PayuManager._requested_ncpus({"queue": queue, "ncpus": node_size + 1}) == 2 * node_size
+
     def test_a_queue_of_unknown_node_size_is_refused(self):
         with pytest.raises(ValueError, match="The size of a node of the queue 'hugemem' is not known"):
             PayuManager._requested_ncpus({"queue": "hugemem", "ncpus": 100})
@@ -450,7 +467,8 @@ class TestMoreRunsToCome:
 
     @mock.patch("access.profiling.payu_manager.subprocess.run")
     def test_a_run_followed_by_another_is_running_while_its_job_is(self, mock_run, manager, tmp_path):
-        write_job_file(tmp_path, 0, self.SUCCEEDED | {"payu_current_run": 0, "payu_n_runs": 3})
+        """Two runs to go when it started, this one and the next: the fewest that follow it with another."""
+        write_job_file(tmp_path, 0, self.SUCCEEDED | {"payu_current_run": 0, "payu_n_runs": 2})
         mock_run.return_value = TestKilledJobs().job_in_state("R")
 
         assert manager.parse_status(tmp_path) == ProfilingExperimentStatus.RUNNING
@@ -2247,6 +2265,19 @@ class TestDeletingWhereTheRecordsSay:
         assert not (work_dir / "release").exists()
         assert (work_dir / "analysis").is_dir()
         assert f"Keeping '{work_dir / 'analysis'}'" in caplog.text
+
+    @mock.patch("experiment_runner.experiment_runner.subprocess.run")
+    def test_without_a_control_a_generated_experiment_of_the_call_names_the_clone(self, mock_sweep, tmp_path):
+        """An added experiment deleted beside it does not make the clone unknown again."""
+        work_dir = self.generated(tmp_path)
+        (work_dir / "release" / "my-control").mkdir(parents=True)
+        manager = PayuManager(work_dir, tmp_path / "archive", MockPayuConfiguration())
+        manager.add_experiment_from_directory("release", "release/my-control")
+
+        manager.delete_experiments(experiments=["release", "exp-0001"], remove_repo_dir=True)
+
+        assert mock_sweep.call_count == 2
+        assert not (work_dir / "my-control").exists(), "the clone, which no experiment left needs"
 
     @mock.patch("access.profiling.payu_manager.ExperimentRunner")
     def test_an_experiment_inside_the_clone_keeps_it(self, mock_runner, tmp_path, caplog):

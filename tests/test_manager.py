@@ -396,6 +396,36 @@ def test_an_integer_float64_would_round_is_kept_as_it_is():
     assert table["seed"].tolist() == [2**60 + 1, 1.5, pd.NA]
 
 
+@pytest.mark.parametrize(
+    ("values", "dtype"),
+    [
+        ([-(2**63), 2**63 - 1], pd.Int64Dtype()),
+        ([-(2**63) - 1], object),
+        ([2**63], object),
+        ([2**53, 0.5], pd.Float64Dtype()),
+        ([2**53 + 1, 0.5], object),
+        ([-(2**53) - 1, 0.5], object),
+        ([True, 3], object),
+    ],
+    ids=[
+        "the bounds of Int64",
+        "below Int64",
+        "above Int64",
+        "the bound of Float64",
+        "above Float64",
+        "below Float64",
+        "a boolean beside a number",
+    ],
+)
+def test_a_column_takes_a_nullable_type_only_where_it_holds_every_value_exactly(values, dtype):
+    """`Int64` holds the integers of 64 bits, and `Float64` those of up to 53 bits beside a float, so one past either
+    bound leaves the column one of objects. A boolean beside a number does too, since `boolean` would make 3 True."""
+    table = _frame([{"seed": value} for value in values], [])
+
+    assert table["seed"].dtype == dtype
+    assert table["seed"].tolist() == values
+
+
 def test_status_says_which_layout_an_experiment_keeps_where_it_knows(tmp_path):
     """One generated without a layout keeps that of the control, and the layout of one added by hand is not known.
 
