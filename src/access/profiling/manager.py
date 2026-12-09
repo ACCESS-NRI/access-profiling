@@ -525,15 +525,19 @@ class ProfilingManager(ABC, Generic[AppT]):
         """Returns the changes made to the control: those the application needs, with the study's merged over them.
 
         Returns:
-            dict: The changes, keyed by file.
+            dict: The changes, keyed by file. They are copies of their own, so changing them in place changes
+                neither the control options of the study nor the control changes of the application.
 
         Raises:
             ValueError: If the application and the study both give a list for the same key.
         """
-        return _merge_changes(
-            self.application.control_changes,
-            self.control_options,
-            sources=("the control changes of the application", "the control options"),
+        # _merge_changes copies only the mappings it merges, so a mapping that one side alone has would be shared.
+        return copy.deepcopy(
+            _merge_changes(
+                self.application.control_changes,
+                self.control_options,
+                sources=("the control changes of the application", "the control options"),
+            )
         )
 
     def _engine_record(self) -> dict:

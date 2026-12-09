@@ -254,6 +254,20 @@ class TestControlChanges:
         assert options == {"config.yaml": {"env": {"OUTPUT": "BINARY"}, "umask": 18}}, "and changes neither"
         assert self.NEEDED["config.yaml"]["env"] == {"PROFILE": "on", "OUTPUT": "SUMMARY"}
 
+    def test_the_changes_it_returns_are_copies(self, needing, tmp_path):
+        """Changing them in place changes neither the control options nor the control changes of the application.
+
+        Each file here is changed by one side only, which merging would otherwise give as it is.
+        """
+        manager = MockProfilingManager([], work_dir=tmp_path, control_options={"input.nml": {"n": 1}})
+
+        options = manager._control_options()
+        options["config.yaml"]["env"]["PROFILE"] = "off"
+        options["input.nml"]["n"] = 2
+
+        assert manager.control_options == {"input.nml": {"n": 1}}
+        assert self.NEEDED["config.yaml"]["env"] == {"PROFILE": "on", "OUTPUT": "SUMMARY"}
+
     def test_two_lists_for_one_setting_are_refused(self, tmp_path):
         manager = MockProfilingManager([], work_dir=tmp_path, control_options={"config.yaml": {"modules": [["load"]]}})
 
@@ -2215,6 +2229,18 @@ class TestPlanExperiments:
         assert experiment.labels == {"grid": [12, 16]}
         manager.generate(manager.plan_experiments([choice]))
         assert list(manager.experiments) == ["exp-0001", "exp-0002"], "four hours is another configuration"
+
+    def test_a_plan_does_not_share_the_dictionaries_of_its_choice(self, tmp_path):
+        """Changing a plan in place, between planning and generating, leaves the choice as it was."""
+        manager = choosing(tmp_path)
+        choice = ConfigurationChoice({"config.yaml": {"walltime": "2:00:00"}}, labels={"grid": [12, 16]})
+        (plan,) = manager.plan_experiments([choice]).experiments
+
+        plan.changes["config.yaml"]["walltime"] = "4:00:00"
+        plan.labels["grid"].append(1)
+
+        assert choice.changes == {"config.yaml": {"walltime": "2:00:00"}}
+        assert choice.labels == {"grid": [12, 16]}
 
     def test_a_choice_the_study_has_is_skipped(self, tmp_path, caplog):
         manager = choosing(tmp_path)

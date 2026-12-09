@@ -314,6 +314,9 @@ class ConfigurationChoice:
 class ExperimentPlan:
     """One experiment a manager has decided to create, before any engine has touched it.
 
+    A plan holds copies of its own, as a `ConfigurationChoice` does, so changing one plan's dictionaries in place
+    changes neither the other plans of its call nor what they were made from.
+
     Args:
         name (str | None): The experiment's name. It is the key this manager holds it under, the branch or directory
             it lives in, and the name written into the experiment's own configuration. None in a `StudyPlan`, until
@@ -338,6 +341,14 @@ class ExperimentPlan:
     regenerating: bool = False
     stated_changes: dict = field(default_factory=dict)
     labels: dict = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        # Copied, as the changes of a configuration choice are and for the same reason. A plan is made from a choice,
+        # and merging keeps a dictionary of the choice that the layout's changes do not have, so without the copies a
+        # plan would share it with its choice, and the plans of a scaling plan, made from one choice, with each other.
+        object.__setattr__(self, "changes", copy.deepcopy(self.changes))
+        object.__setattr__(self, "stated_changes", copy.deepcopy(self.stated_changes))
+        object.__setattr__(self, "labels", copy.deepcopy(self.labels))
 
 
 @dataclass(frozen=True, eq=False, repr=False)

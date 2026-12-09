@@ -3131,6 +3131,32 @@ class TestPlans:
         )
 
     @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
+    def test_each_plan_of_a_call_is_its_own(self, mock_experiment_generator, manager):
+        """Changing one plan in place, between planning and generating, changes no other plan nor its record.
+
+        Every plan of the call is made from one choice, and a file that the layout does not change, here
+        `MOM_input`, is the choice's in each of them unless the plan copies it.
+        """
+        plan = self.plan(manager, changes={"MOM_input": {"DT": 900}}, labels={"grid": [12, 16]})
+        first = plan.experiments[0]
+
+        first.changes["MOM_input"]["DT"] = 1800
+        first.stated_changes["MOM_input"]["DT"] = 1800
+        first.labels["grid"].append(1)
+        manager.generate(plan)
+
+        perturbations = mock_experiment_generator.call_args[0][0]["Perturbation_Experiment"]
+        assert [block["MOM_input"]["DT"] for block in perturbations.values()] == [1800, 900, 900, 900]
+        assert [experiment.changes for experiment in manager.experiments.values()] == [
+            {"MOM_input": {"DT": 1800}},
+            *[{"MOM_input": {"DT": 900}}] * 3,
+        ]
+        assert [experiment.labels for experiment in manager.experiments.values()] == [
+            {"grid": [12, 16, 1]},
+            *[{"grid": [12, 16]}] * 3,
+        ]
+
+    @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
     def test_changes_are_the_same_whatever_the_order_of_their_keys(self, mock_experiment_generator, manager):
         """Neither order is sorted, so that the changes held and those planned each need their keys sorted."""
         manager.generate(self.plan(manager, changes={"input.nml": {"n": 1}, "MOM_input": {"DTBT": 300, "DT": 900}}))

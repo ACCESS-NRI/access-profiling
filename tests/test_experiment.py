@@ -19,6 +19,7 @@ from access.profiling.experiment import (
     RECORD_FILENAME,
     ConfigurationChoice,
     ExperimentCoordinate,
+    ExperimentPlan,
     ProfilingExperiment,
     ProfilingExperimentStatus,
     ProfilingLog,
@@ -1443,6 +1444,36 @@ class TestConfigurationChoice:
         choice = ConfigurationChoice({"config.yaml": {"env": {"ESMF_RUNTIME_PROFILE": Quoted("on")}}})
 
         assert type(choice.changes["config.yaml"]["env"]["ESMF_RUNTIME_PROFILE"]) is Quoted
+
+
+class TestExperimentPlan:
+    """A plan holds copies of its own, as a configuration choice does."""
+
+    def test_it_holds_copies_of_its_own(self):
+        """So that changing one plan of a call in place changes neither the others nor the choice they came from."""
+        changes = {"MOM_input": {"DT": 900}}
+        labels = {"grid": [12, 16]}
+        plan = ExperimentPlan(None, None, changes, None, stated_changes=changes, labels=labels)
+
+        changes["MOM_input"]["DT"] = 1800
+        labels["grid"].append(1)
+        plan.changes["MOM_input"]["DTBT"] = 300
+
+        assert plan.changes == {"MOM_input": {"DT": 900, "DTBT": 300}}
+        assert plan.stated_changes == {"MOM_input": {"DT": 900}}, "and the two are not each other"
+        assert plan.labels == {"grid": [12, 16]}
+
+    def test_a_string_of_another_kind_is_kept_as_it_is(self):
+        """A YAML library's quoted string is a string, and the quotes are in its type: it must not be rebuilt."""
+
+        class Quoted(str):
+            pass
+
+        changes = {"config.yaml": {"env": {"ESMF_RUNTIME_PROFILE": Quoted("on")}}}
+        plan = ExperimentPlan(None, None, changes, None, stated_changes=changes)
+
+        assert type(plan.changes["config.yaml"]["env"]["ESMF_RUNTIME_PROFILE"]) is Quoted
+        assert type(plan.stated_changes["config.yaml"]["env"]["ESMF_RUNTIME_PROFILE"]) is Quoted
 
 
 class TestExperimentCoordinate:
