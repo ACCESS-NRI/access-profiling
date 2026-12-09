@@ -771,14 +771,17 @@ class TestRoseSuiteConfiguration:
 
     @pytest.mark.parametrize("other", ["", "[env]\n!IOS=6\n"], ids=["nowhere", "ignored in another section"])
     def test_an_io_server_the_suite_does_not_write_is_refused(self, tmp_path, other):
-        """As any other variable is: a configuration naming a variable the file lacks, such as one misspelt, describes
-        another suite, and a count without the I/O server would look right. A setting of its name that another section
-        ignores is no variable of the suite."""
+        """As any other variable is, by the readers of its layout too, though the layout does not hold the I/O server: a
+        configuration naming a variable the file lacks, such as one misspelt, describes another suite, and a count
+        without the I/O server would look right. A setting of its name that another section ignores is no variable of
+        the suite."""
         conf = write_suite_conf(tmp_path, {"PROCX": "4", "PROCY": "2", "OMPTHR": "2", "OCN_NPROC": "6"})
         conf.write_text(conf.read_text() + other)
 
         with pytest.raises(ValueError, match="Cannot find the variable IOS in"):
             SUITE.occupied_cpus(conf)
+        with pytest.raises(ValueError, match="Cannot find the variable IOS in"):
+            SUITE.parse_layout(tmp_path)
 
     @pytest.mark.parametrize(
         ("text", "cpus"),
