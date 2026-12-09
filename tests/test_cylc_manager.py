@@ -243,6 +243,26 @@ def test_profiling_logs_uses_run_path(tmp_path, manager):
     assert all(set(runs) == {0} for runs in logs.values())
 
 
+def test_a_task_log_no_parser_reads_stops_nothing(tmp_path, manager):
+    """A suite runs tasks whose logs no parser reads, such as one installing the inputs, and every parser is tried on
+    every task, so each task log is optional. The suite's own log and its database are not."""
+
+    run_path = tmp_path / "runs"
+    for task in ("install", "atmos"):
+        job_out = run_path / f"log/job/cycle1/{task}/NN/job.out"
+        job_out.parent.mkdir(parents=True)
+        job_out.touch()
+
+    logs = manager.profiling_logs(tmp_path / "experiment", run_path)
+
+    assert {name: runs[0].optional for name, runs in logs.items()} == {
+        "cylc_suite_log": False,
+        "cylc_tasks": False,
+        "install_cyclecycle1_fake-parser": True,
+        "atmos_cyclecycle1_fake-parser": True,
+    }
+
+
 def test_parse_ncpus(tmp_path, manager):
     """The layout's CPUs, read from the variables of the suite's rose-suite.conf."""
 
@@ -696,6 +716,20 @@ def test_run_experiments_only_runs_new_experiments(mock_subprocess, manager):
     mock_subprocess.assert_called_once_with(
         ["rose", "suite-run"], cwd=Path("/fake/new"), check=True, capture_output=True, text=True
     )
+
+
+@mock.patch("access.profiling.cylc_manager.subprocess.run")
+def test_run_experiments_asks_the_suites_first(mock_subprocess, manager, tmp_path):
+    """An experiment is NEW only as far as this manager knows: one run in an earlier session comes back NEW, and only
+    the database of its suite says that it has run."""
+
+    TestParseStatus._suite_db(tmp_path / "run", [0, 0])
+    manager.experiments["u-aa123"] = ProfilingExperiment(path=tmp_path / "u-aa123", run_path=tmp_path / "run")
+
+    table = manager.run_experiments()
+
+    mock_subprocess.assert_not_called()
+    assert table["outcome"].to_dict() == {"u-aa123": "skipped: already run"}
 
 
 @mock.patch("access.profiling.cylc_manager.subprocess.run")

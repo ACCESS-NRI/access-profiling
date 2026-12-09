@@ -885,6 +885,18 @@ def test_select_layouts(manager):
     assert manager.select_layouts(4, allocations=too_big) == []
 
 
+@pytest.mark.parametrize("max_layouts", [2, 4], ids=["fewer", "as-many"])
+def test_select_layouts_warns_only_where_it_leaves_layouts_out(manager, caplog, max_layouts):
+    """The 4 layouts there are, bounded below that number, leave some out, which the caller is told. Bounded at
+    exactly that number, they leave none out."""
+    with caplog.at_level(logging.WARNING):
+        layouts = manager.select_layouts(4, allocations=MOCK_ALLOCATIONS, max_layouts=max_layouts)
+
+    assert len(layouts) == max_layouts
+    warning = f"More than {max_layouts} layouts found for 4 cores. Only the first {max_layouts} enumerated will be used"
+    assert (warning in caplog.text) is (max_layouts < 4)
+
+
 @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
 def test_generate_scaling_experiments(mock_experiment_generator, manager):
     """Test planning and generating a scaling study with PayuManager."""

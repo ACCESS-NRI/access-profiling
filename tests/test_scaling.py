@@ -166,6 +166,27 @@ def test_plot_scaling_metrics(simple_scaling_data):
     assert speedup.figure is efficiency.figure, "the two axes, and the table beneath them, are one figure"
 
 
+def test_plot_scaling_metrics_draws_the_ideal_efficiency_at_100_percent(simple_scaling_data):
+    """A dotted line over every size, which a curve that scales perfectly sits on."""
+    _, efficiency = plot_scaling_metrics(stats=[simple_scaling_data], metric=tavg)
+
+    (ideal,) = [line for line in efficiency.get_lines() if line.get_linestyle() == ":"]
+    assert ideal.get_xydata().tolist() == [[1, 100], [2, 100], [4, 100]]
+
+
+def test_plot_scaling_metrics_tables_the_timings_with_their_units(simple_scaling_data):
+    """Beneath the plots, on axes of their own drawn without a frame, the headings of the rows and the columns in
+    bold."""
+    speedup, _ = plot_scaling_metrics(stats=[simple_scaling_data], metric=tavg)
+
+    table_axes = speedup.figure.axes[2]
+    assert table_axes.get_title() == "Timings (second)"
+    assert not table_axes.axison
+    cells = table_axes.tables[0].get_celld()
+    bold = {key for key, cell in cells.items() if cell.get_text().get_fontweight() == "bold"}
+    assert bold == {key for key in cells if 0 in key}
+
+
 def test_plot_scaling_metrics_default_xlabel(simple_scaling_data):
     """Without an explicit xlabel, the default label derived from xcoordinate is kept."""
 
@@ -316,6 +337,26 @@ class TestSeriesOfDifferentSizes:
         ideals = [line.get_xdata().tolist() for line in speedup.get_lines() if line.get_linestyle() == ":"]
         assert ideals == [[48, 96, 192], [960, 1920, 3840]]
         assert speedup.get_ylim()[1] < 5, "the axis fits the curves, whose speedup is at most 4"
+
+    def test_the_ideal_efficiency_spans_every_size_of_any_series(self):
+        """Unlike an ideal speedup, it is the same for every series, so one line runs over the sizes of all of them."""
+        first = self.dataset([1, 2], [100.0, 50.0], "first")
+        second = self.dataset([2, 4], [80.0, 40.0], "second")
+
+        _, efficiency = plot_scaling_metrics(stats=[first, second], metric=tavg)
+
+        (ideal,) = [line for line in efficiency.get_lines() if line.get_linestyle() == ":"]
+        assert ideal.get_xydata().tolist() == [[1, 100], [2, 100], [4, 100]]
+
+    @pytest.mark.parametrize("longer_first", [False, True], ids=["shorter-first", "longer-first"])
+    def test_series_with_one_start_share_an_ideal_over_the_longer(self, longer_first):
+        """Whichever of them comes first."""
+        stats = [self.dataset([1, 2], [100.0, 50.0], "short"), self.dataset([1, 2, 4], [80.0, 40.0, 20.0], "long")]
+
+        speedup, _ = plot_scaling_metrics(stats=stats[::-1] if longer_first else stats, metric=tavg)
+
+        ideals = [line.get_xdata().tolist() for line in speedup.get_lines() if line.get_linestyle() == ":"]
+        assert ideals == [[1, 2, 4]]
 
     def test_the_table_has_every_size_and_leaves_the_others_empty(self):
         first = self.dataset([1, 2], [100.0, 50.0], "first")

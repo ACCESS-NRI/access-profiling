@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import copy
+import dataclasses
 import logging
 import math
 import re
@@ -628,6 +629,15 @@ class TestRunsAreRefusedUntilReduced:
     def test_unreduced_data_is_refused_with_the_experiments_and_the_way_out(self, run_data, read):
         with pytest.raises(ValueError, match="experiments \\['exp1'\\] still has a 'run' dimension.*select_best_run"):
             read(run_data)
+
+    def test_one_log_with_runs_is_enough(self):
+        """A log that one run alone wrote has none, but the other logs of the experiment still have the runs."""
+        once = make_component_dataset([1.0, 2.0])["component"]
+        data = {"other": once, "component": runs_of([[400.0, 1.0], [200.0, 9.0]])}
+        results = ParsedStudy([Path("exp1")], ncpus=[4], datasets=[data]).results()
+
+        with pytest.raises(ValueError, match="experiments \\['exp1'\\] still has a 'run' dimension"):
+            results.gather(Region("other", "Region 1"))
 
 
 def test_bar_chart_of_a_metric_with_more_than_one_value_for_each_region(block_study):
@@ -1901,6 +1911,41 @@ class TestResults:
         assert experiment.labels == {"blocks": [4, 8]}
         assert list(experiment.data) == ["component"]
 
+    def test_what_was_not_parsed_is_kept_as_it_was_given(self, block_study):
+        """As the experiments are: neither the caller, going on editing the dictionary it passed, nor a reader changes
+        it."""
+        made = block_study.results()
+        skipped = {"exp-0005": "Its status is RUNNING."}
+        results = ProfilingResults(made.application, made.experiments, skipped)
+
+        skipped["exp-0006"] = "Its status is NEW."
+
+        assert dict(results.skipped) == {"exp-0005": "Its status is RUNNING."}
+        with pytest.raises(TypeError, match="does not support item assignment"):
+            results.skipped["exp-0006"] = "Its status is NEW."
+
+    def test_no_field_of_theirs_can_be_set(self, block_study):
+        """So that results, and the experiments in them, stay as they were made, whoever holds them."""
+        results = block_study.results()
+
+        with pytest.raises(dataclasses.FrozenInstanceError, match="cannot assign to field 'skipped'"):
+            results.skipped = {}
+        with pytest.raises(dataclasses.FrozenInstanceError, match="cannot assign to field 'ncpus'"):
+            results.experiments["exp-0001"].ncpus = 4
+
+    def test_two_are_equal_only_where_they_are_one(self, block_study):
+        """Comparing experiments field by field would compare their datasets, and two datasets with the same variables
+        compare equal whatever their values. Being compared by identity, results and experiments can also be held in
+        a set."""
+        one = ParsedExperiment(make_component_dataset([50.0, 9.0]), ncpus=240)
+        other = ParsedExperiment(make_component_dataset([100.0, 10.0]), ncpus=240)
+        first = ProfilingResults(block_study.application, {"exp-0001": one})
+        second = ProfilingResults(block_study.application, {"exp-0001": one})
+
+        assert one == one and one != other, "the same fields but for the values of the data"
+        assert first == first and first != second, "the same fields"
+        assert len({first, second}) == 2 and len({one, other}) == 2
+
     def test_the_repr_names_each_experiment_with_its_logs_and_labels(self, block_study):
         results = ProfilingResults(
             block_study.application,
@@ -2006,6 +2051,14 @@ class TestRegion:
 
     def test_no_component_by_default(self):
         assert Region("MOM6", "Ocean").component is None
+
+    def test_it_is_a_value(self):
+        """Equal to another with the same log, name, label and component, hashable, and never changed."""
+        region = Region("MOM6", "Ocean")
+
+        assert region == Region("MOM6", "Ocean") and len({region, Region("MOM6", "Ocean")}) == 1
+        with pytest.raises(dataclasses.FrozenInstanceError, match="cannot assign to field 'label'"):
+            region.label = "Sea"
 
     @pytest.mark.parametrize(("log", "name"), [("", "Ocean"), ("MOM6", "")])
     def test_a_log_and_a_name_are_needed(self, log, name):
