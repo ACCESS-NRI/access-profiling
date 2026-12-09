@@ -1928,9 +1928,9 @@ class TestResults:
         """So that results, and the experiments in them, stay as they were made, whoever holds them."""
         results = block_study.results()
 
-        with pytest.raises(dataclasses.FrozenInstanceError):
+        with pytest.raises(dataclasses.FrozenInstanceError, match="cannot assign to field 'skipped'"):
             results.skipped = {}
-        with pytest.raises(dataclasses.FrozenInstanceError):
+        with pytest.raises(dataclasses.FrozenInstanceError, match="cannot assign to field 'ncpus'"):
             results.experiments["exp-0001"].ncpus = 4
 
     def test_two_are_equal_only_where_they_are_one(self, block_study):
@@ -2053,11 +2053,11 @@ class TestRegion:
         assert Region("MOM6", "Ocean").component is None
 
     def test_it_is_a_value(self):
-        """Equal to another naming the same region of the same log, hashable, and never changed."""
+        """Equal to another with the same log, name, label and component, hashable, and never changed."""
         region = Region("MOM6", "Ocean")
 
         assert region == Region("MOM6", "Ocean") and len({region, Region("MOM6", "Ocean")}) == 1
-        with pytest.raises(dataclasses.FrozenInstanceError):
+        with pytest.raises(dataclasses.FrozenInstanceError, match="cannot assign to field 'label'"):
             region.label = "Sea"
 
     @pytest.mark.parametrize(("log", "name"), [("", "Ocean"), ("MOM6", "")])
