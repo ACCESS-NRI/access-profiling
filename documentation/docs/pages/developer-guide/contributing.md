@@ -94,6 +94,24 @@ python documentation/scripts/generate_figures.py
 Read the Docs builds a preview of the site for every pull request, and a link to it is added to the pull request's
 description. The `Check links` workflow checks the links of the preview.
 
+## Branches
+
+From version 1.0, the repository follows
+[OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow), a git workflow with one
+long-lived branch, `main`. Every other branch lasts only as long as the work it holds, and is then merged back and
+deleted. There are three kinds of them:
+
+- A feature branch holds one change, such as a new feature, a bug fix or an improvement to the documentation. It
+  starts from `main`, and is merged back into `main` through a pull request.
+- A release branch prepares a release, and is named after its version, such as `release/1.0`. It starts from the
+  commit of `main` that the release is made from.
+- A hotfix branch fixes a release that is already published, and is named after the version it makes, such as
+  `hotfix/1.0.1`. It starts from the tag of the release it fixes.
+
+New features keep being merged into `main` while a release is prepared. A pull request with a fix that the release
+needs is therefore opened against its release branch, rather than against `main`. The fix reaches `main` when the
+release branch is merged back.
+
 ## Pull requests
 
 The history of the main branch is semi-linear. This means that each pull request is merged with a merge commit of its
@@ -111,14 +129,51 @@ git push --force-with-lease --force-if-includes
 
 `main` takes only signed commits, and a rebase makes new ones: `-S` signs them, unless `commit.gpgsign` already does.
 `--force-if-includes`, from git 2.30, refuses the push when the branch on GitHub holds a commit that yours never
-included, such as a suggestion committed during the review, rather than overwriting it.
+included, such as a suggestion committed during the review, rather than overwriting it. A pull request into a release
+branch is brought up to date in the same way, with the release branch in place of `main`.
 
 Don't use the "Update branch" button of the pull request to merge `main` into the branch. By default it adds a merge
 commit, which the workflow refuses.
 
 ## Releases
 
-To make a release, tag a commit of the main branch with a tag that starts with `v`, such as `v0.3`, and push the
-tag. The `CD` workflow then publishes the package on [PyPI](https://pypi.org/project/access-profiling/) and on the
+A release is published by pushing a tag that starts with `v`, such as `v1.0`. The `CD` workflow then publishes the
+package on [PyPI](https://pypi.org/project/access-profiling/) and on the
 [accessnri conda channel](https://anaconda.org/accessnri/access-profiling), and Read the Docs builds the
-documentation of the new version.
+documentation of the new version. The version of the package is read from the tag by setuptools-scm, so no commit
+sets it.
+
+From version 1.0, every release is prepared on a release branch. The releases up to 0.3 were tagged on `main`
+directly. To start a release, create its branch from `main`, or from an earlier commit of `main`, and push it:
+
+```bash
+git fetch origin
+git switch -c release/1.0 origin/main
+git push -u origin release/1.0
+```
+
+The fixes that the release needs are then merged into the release branch, as [Branches](#branches) describes. Once
+the release is ready, tag the tip of the release branch with its version, and push the tag to publish the release:
+
+```bash
+git switch release/1.0
+git pull
+git tag v1.0
+git push origin v1.0
+```
+
+Then merge the release branch into `main` through a pull request, and delete the release branch. The pull request is
+merged with a merge commit, and the release branch is never rebased. This keeps the tagged commit in the history of
+`main`. Otherwise, setuptools-scm would work out the version of the later commits of `main` from an earlier tag.
+
+A published release is fixed on a hotfix branch, which starts from the tag of the release:
+
+```bash
+git fetch origin --tags
+git switch -c hotfix/1.0.1 v1.0
+```
+
+The fix is committed to the hotfix branch, whose tip is then tagged with the new version, `v1.0.1`, and pushed as
+for a release. The hotfix branch is then merged into `main` and deleted, in the same way as a release branch. Where
+a release branch is being prepared at that time, the hotfix branch is merged into it instead, so that the coming
+release includes the fix too.

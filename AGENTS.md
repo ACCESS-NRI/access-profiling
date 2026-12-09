@@ -686,6 +686,18 @@ branch to be up to date with `main`, and `semi_linear_history.yml` fails one who
 rebase it rather than merging `main` into it. Releases are tag-driven (`v*`, to PyPI and the
 accessnri conda channel); there is nothing to run locally for one.
 
+From release 1.0, the next one, the repository follows
+[OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow), which
+[Contributing](documentation/docs/pages/developer-guide/contributing.md#branches) lays out with its commands. `main` is
+the one long-lived branch, and a change is a branch from it, rebased and merged back with a merge commit, as above. A
+release is prepared on `release/<version>`, cut from `main`, which takes only the fixes that release needs. Its tip is
+tagged `v<version>` (setuptools-scm reads the version from the tag, so no commit sets it), and it is then merged into
+`main` with a merge commit and deleted. A published release is fixed on `hotfix/<version>`, cut from its tag, tagged
+and merged back the same way, but into the release branch where one is being prepared, so that release has the fix
+too. A fix for a release being prepared is therefore a pull request into its release branch, not into `main`. A
+release or hotfix branch is never rebased, which would leave its tag out of the history of `main`. The releases up to
+0.3 were tagged on `main`.
+
 `claude.yml` answers an `@claude` mention in an issue, a pull request or a review by someone with write access, for
 example a request to review a pull request against this file. `.github/scripts/claude_reply.py` sends this file, the
 package source and tests, the thread and a pull request's changes to the Claude Messages API in one request, and posts

@@ -148,6 +148,11 @@ bugs, or improve the documentation.
 
 For significant contributions, we recommend discussing proposed changes in an issue before opening a pull request.
 
+From version 1.0, the repository follows the
+[OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow) git workflow, which the
+[contributing guide](https://access-profiling.readthedocs.io/latest/developer-guide/contributing/#branches) describes.
+A pull request is opened against `main`, unless it fixes a release that is being prepared on a release branch.
+
 ## License
 
 This project is licensed under the Apache 2.0 License.

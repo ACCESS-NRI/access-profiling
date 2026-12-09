@@ -31,7 +31,8 @@ too; read its log when they fail.
 `ci.yml` and `semi_linear_history.yml` run for pull requests into `main`, and for a pull request in a GitHub stack,
 whatever its base: `gh api repos/{owner}/{repo}/pulls/{n}` gives such a pull request a `stack` field whose base is
 `main`. A pull request based on another's branch with no `stack` field shows `check-links` alone until it is
-retargeted. `cd.yml` runs only on `v*` tags.
+retargeted. A pull request into a release branch (OneFlow, in AGENTS.md) runs neither, and so gets no Codecov status:
+run their checks locally, as Before pushing says. `cd.yml` runs only on `v*` tags.
 
 `claude.yml` answers a mention of Claude by someone with write access, which includes the login this session posts
 under. It makes a paid Messages API request and posts the answer as `github-actions[bot]`, in the review thread where
@@ -59,9 +60,10 @@ pull request's:
 
 The ruleset of `main` requires the branch to be up to date with it, signed commits, and three checks: `codecov/patch`,
 `codecov/project` and `check-semi-linear`. `semi_linear_history.yml` fails a pull request into `main` whose branch holds
-a merge commit. On a branch this session pushed and owns, rebase it onto `main` whenever `main` has new commits, not
-only when GitHub reports it out of date, and never merge `main` into it. On anyone else's branch, never rewrite history:
-ask the author.
+a merge commit. On a branch this session pushed and owns, rebase it onto its base whenever the base has new commits,
+not only when GitHub reports it out of date, and never merge the base into it. The base is `main`, or the release
+branch whose release the pull request fixes. A release or hotfix branch is never rebased, since its tag would no longer
+be in the history of `main`. On anyone else's branch, never rewrite history: ask the author.
 
 In these cloud sessions git is set with `commit.gpgsign=true` and `gpg.format=ssh`, so a commit and a rebase sign by
 themselves. Before pushing a rewritten commit, check that it is still signed: `git cat-file -p <sha> | grep -q ^gpgsig`.
