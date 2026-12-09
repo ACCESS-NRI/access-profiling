@@ -334,16 +334,16 @@ has its job, the experiment is RUNNING. Otherwise it is DONE or FAILED.
 There is one special case. If PBS kills a run, for example because it ran out of walltime or lost a node, the run
 never gets the chance to record that it failed. When a job file has no result, the manager therefore asks PBS
 about the job, with `qstat -x`. If PBS says that the job has finished, or does not know the job any more, the job
-was killed, and the experiment is FAILED. Note that if `qstat` is not available or does not answer, the experiment
-stays RUNNING.
+was killed, and the experiment is FAILED. Note that if PBS cannot be asked, for example because `qstat` is not
+available or does not answer, or if its answer cannot be read, the experiment stays RUNNING.
 
 An experiment run with `nruns` greater than 1 is a second special case. Payu submits one run at a time: the job of
 each run records its result, and then submits the next run. The next job file only appears at that point. When a
 run has succeeded and more runs are to follow, the manager therefore asks PBS about its job too. While PBS still has
 the job, the experiment is RUNNING. By the time the job is over, the job file of the next run is written, and the
 manager reads that one instead. If there is still no next job file, Payu stopped early, for example because of a
-`stop_run` file in the control directory, and the experiment is DONE. Here too, if `qstat` is not available or does
-not answer, the experiment stays RUNNING.
+`stop_run` file in the control directory, and the experiment is DONE. Here too, if PBS cannot be asked, or if its
+answer cannot be read, the experiment stays RUNNING.
 
 In a later session, the manager finds your experiments again from their records, as described in
 [Managing experiments](../user-guide/managing-experiments.md#picking-a-study-up-in-a-later-session). You can also

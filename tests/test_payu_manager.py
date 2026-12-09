@@ -422,14 +422,25 @@ class TestKilledJobs:
         assert manager.parse_status(tmp_path) == ProfilingExperimentStatus.FAILED
 
     @pytest.mark.parametrize(
-        "error", [FileNotFoundError("qstat"), subprocess.TimeoutExpired(["qstat"], 60)], ids=["no qstat", "timeout"]
+        "error",
+        [
+            FileNotFoundError("qstat"),
+            subprocess.TimeoutExpired(["qstat"], 60),
+            ValueError("embedded null byte"),
+            UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
+        ],
+        ids=["no qstat", "timeout", "a job ID holding a NUL", "a reply that cannot be decoded"],
     )
     @mock.patch("access.profiling.payu_manager.subprocess.run")
-    def test_without_an_answer_the_run_is_taken_to_be_going(self, mock_run, manager, tmp_path, error):
+    def test_without_an_answer_the_run_is_taken_to_be_going(self, mock_run, manager, tmp_path, caplog, error):
+        """parse_status never raises. subprocess.run raises ValueError for a job ID holding a NUL, which a job file
+        can, and UnicodeDecodeError, with text=True, for a reply it cannot decode."""
         write_job_file(tmp_path, 0, self.WITHOUT_VERDICT)
         mock_run.side_effect = error
 
-        assert manager.parse_status(tmp_path) == ProfilingExperimentStatus.RUNNING
+        with caplog.at_level(logging.DEBUG, logger="access.profiling.payu_manager"):
+            assert manager.parse_status(tmp_path) == ProfilingExperimentStatus.RUNNING
+        assert f"Could not ask PBS about job {self.JOB}: {error}." in caplog.text
 
     @mock.patch("access.profiling.payu_manager.subprocess.run")
     def test_another_pbs_error_says_nothing_new(self, mock_run, manager, tmp_path):

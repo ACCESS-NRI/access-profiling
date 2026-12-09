@@ -1250,9 +1250,9 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         is still running it. A job in any other state - queued, held, running, exiting - is not over.
 
         A job that cannot be asked about is taken not to be over either, so that its run reads as running, as
-        the job file alone says: a job file that names no PBS job, or names it with anything but a string, a machine
-        without qstat, a qstat that does not answer within a minute, or a reply that cannot be read. Those are logged
-        at DEBUG.
+        the job file alone says: a job file that names no PBS job, or names it with anything but a string, a job ID
+        that cannot be passed to qstat, such as one holding a NUL, a machine without qstat, a qstat that does not
+        answer within a minute, or a reply that cannot be read, as text or as JSON. Those are logged at DEBUG.
 
         Args:
             job_info (dict): The parsed job file of a run.
@@ -1272,7 +1272,9 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
             reply = subprocess.run(
                 ["qstat", "-x", "-f", "-F", "json", job_id], capture_output=True, text=True, timeout=60
             )
-        except (OSError, subprocess.TimeoutExpired) as error:
+        except (OSError, subprocess.TimeoutExpired, ValueError) as error:
+            # A ValueError: subprocess.run refuses an argument holding a NUL, and text=True raises UnicodeDecodeError,
+            # which is one, on a reply it cannot decode.
             logger.debug(f"Could not ask PBS about job {job_id}: {error}.")
             return False
 
