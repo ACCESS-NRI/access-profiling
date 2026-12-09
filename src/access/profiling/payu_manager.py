@@ -637,7 +637,10 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         The runner counts the runs an experiment has done by the entries of its archive whose names start with
         `output` and three digits, and submits only those still to do. Such an entry that is not an output directory
         of Payu, such as a copy named `output000-old`, would be counted as a run done, so that fewer runs than asked,
-        or none, would be submitted, and the experiment would be reported submitted all the same.
+        or none, would be submitted, and the experiment would be reported submitted all the same. A failed experiment
+        that archived output is swept before it is submitted again (`_sweep_for_resubmission`), which deletes its whole
+        archive, so there the entry, likely a copy the user made, would be deleted instead. Either way, it is refused
+        before anything is swept or submitted.
 
         Args:
             branches (list[str]): The experiments to submit.
@@ -655,9 +658,10 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
         if counted:
             raise ValueError(
                 f"The archives of experiments hold entries that experiment-runner counts as runs done, but that are "
-                f"not output directories of Payu: {counted}. It would submit fewer runs than asked, or none. Nothing "
-                "was submitted. Move these entries out of the archives, or rename them so that their names do not "
-                "start with 'output' and three digits."
+                f"not output directories of Payu: {counted}. It would submit fewer runs than asked, or none. A failed "
+                "experiment that archived output is swept with 'payu sweep --hard' before it is submitted again, which "
+                "would delete these entries with the rest of its archive. Nothing was swept or submitted. Move these "
+                "entries out of the archives."
             )
 
     @staticmethod

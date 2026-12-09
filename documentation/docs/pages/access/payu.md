@@ -252,8 +252,10 @@ in the archive of the experiment, under `archive/outputNNN`, and the records of 
 
 experiment-runner counts the runs that an experiment has done by the entries of its archive whose names start with
 `output` and three digits, and it submits only the runs still to do. This means that a copy you make in the archive,
-such as `output000-old`, would be counted as a run. The manager therefore refuses an experiment whose archive holds
-such an entry, with a `ValueError`, and submits nothing. Move the entry out of the archive first.
+such as `output000-old`, would be counted as a run. If the experiment failed after archiving some output, the copy
+would be deleted instead, since its archive is cleaned before it is submitted again, as described in
+[Running failed experiments again](#running-failed-experiments-again). The manager therefore refuses an experiment
+whose archive holds such an entry, with a `ValueError`, and submits nothing. Move the entry out of the archive first.
 
 A manager created without a control reads `<directory>` from the records of the experiments it submits, since a study
 can clone its control under any name. experiment-runner takes one name for the whole call, so the manager takes it

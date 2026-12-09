@@ -1766,21 +1766,56 @@ class TestRetryFailed:
     def test_an_archive_with_entries_the_runner_counts_as_runs_is_refused(
         self, mock_experiment_runner, mock_run, manager, tmp_path
     ):
-        """experiment-runner counts every entry named `output` and three digits as a run done. It would submit no run
-        for a copy named output000-old, and the experiment would be reported submitted all the same. Nothing is swept
-        or submitted, not even another experiment."""
+        """experiment-runner counts every entry named `output` and three digits as a run done. A failed experiment
+        that archived output is swept first, which would delete such entries, such as a copy named output000-old, with
+        the rest of its archive. Nothing is swept or submitted, not even another experiment."""
         failed = self._archived(tmp_path, "branch1", outputs=1)
         (failed.path / "archive" / "output000-old").mkdir()
         (failed.path / "archive" / "output001.tar").touch()
         (failed.path / "archive" / "output_old").mkdir()  # which the runner does not count
         new = _experiment(tmp_path / "branch2", ProfilingExperimentStatus.NEW)
         with mock.patch.dict(manager.experiments, {"branch1": failed, "branch2": new}):
-            with pytest.raises(ValueError, match=re.escape("{'branch1': ['output000-old', 'output001.tar']}")):
+            with pytest.raises(
+                ValueError, match=re.escape("{'branch1': ['output000-old', 'output001.tar']}. It would submit fewer")
+            ) as refusal:
                 manager.run_experiments(retry_failed=True)
             assert (failed.status, new.status) == (ProfilingExperimentStatus.FAILED, ProfilingExperimentStatus.NEW)
 
+        assert "which would delete these entries with the rest of its archive" in str(refusal.value)
         mock_run.assert_not_called()
         mock_experiment_runner.assert_not_called()
+
+    @mock.patch("access.profiling.payu_manager.subprocess.run")
+    @mock.patch("access.profiling.payu_manager.ExperimentRunner")
+    def test_a_new_experiment_with_an_entry_the_runner_counts_as_a_run_is_refused(
+        self, mock_experiment_runner, mock_run, manager, tmp_path
+    ):
+        """Where the runner's count matters: nothing sweeps a new experiment first, so the runner would count the copy
+        as its one run and submit nothing."""
+        new = _experiment(tmp_path / "branch1", ProfilingExperimentStatus.NEW)
+        (new.path / "archive" / "output000-old").mkdir(parents=True)
+        with mock.patch.dict(manager.experiments, {"branch1": new}):
+            with pytest.raises(ValueError, match=re.escape("{'branch1': ['output000-old']}")):
+                manager.run_experiments()
+            assert new.status == ProfilingExperimentStatus.NEW
+
+        mock_run.assert_not_called()
+        mock_experiment_runner.assert_not_called()
+
+    @mock.patch("access.profiling.payu_manager.subprocess.run")
+    @mock.patch("access.profiling.payu_manager.ExperimentRunner")
+    def test_the_output_directory_of_run_1000_is_payus(self, mock_experiment_runner, mock_run, manager, tmp_path):
+        """Payu numbers an output directory in three digits or more, so it names that of run 1000 output1000, which the
+        runner counts as the run it is. The experiment is swept and submitted, not refused."""
+        failed = self._archived(tmp_path, "branch1")
+        for run in (999, 1000):
+            (failed.path / "archive" / f"output{run}").mkdir(parents=True)
+        with mock.patch.dict(manager.experiments, {"branch1": failed}):
+            manager.run_experiments(retry_failed=True)
+            assert failed.status == ProfilingExperimentStatus.RUNNING
+
+        mock_run.assert_called_once()
+        assert mock_experiment_runner.call_args[0][0]["running_branches"] == ["branch1"]
 
     @mock.patch("access.profiling.payu_manager.subprocess.run")
     @mock.patch("access.profiling.payu_manager.ExperimentRunner")
