@@ -5,5 +5,4 @@ channels:
 dependencies:
   - anaconda-client
   - conda-build
-  - conda-verify
   - setuptools_scm
