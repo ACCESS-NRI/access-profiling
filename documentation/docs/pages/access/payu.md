@@ -174,8 +174,8 @@ is on another branch, a fork or a commit, you can read it from the files of the 
 [`OM2Configuration.from_control`][access.profiling.models.om2.OM2Configuration.from_control] and
 [`OM3Configuration.from_control`][access.profiling.models.om3.OM3Configuration.from_control]. Each one reads the
 files in which its model states the layout. For the models with submodels, these are `config.yaml` and the CICE
-namelist. For ACCESS-OM3, they are `nuopc.runconfig`, `ice_in` and `MOM_input`. The configuration is named after
-the `jobname` of `config.yaml`, unless you give it a name. A control of another model is refused.
+namelist. For ACCESS-OM3, they are `nuopc.runconfig` and `ice_in`. The configuration is named after the `jobname` of
+`config.yaml`, unless you give it a name. A control of another model is refused.
 
 For the models with submodels, a control whose submodels are not those of the releases, in their order and under
 their names, is refused too. These are `atmosphere`, `ocean` and `ice`, of those the control runs. ACCESS-ESM1.5 and
