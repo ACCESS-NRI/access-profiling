@@ -2104,6 +2104,83 @@ class TestDeletingThroughALink:
         assert run_path.is_symlink()
 
 
+class TestDeletingWhatRosePutElsewhere:
+    """Where the suite states a root-dir for the share, share/cycle or work directory of its runs, Rose puts each at
+    `<root-dir>/cylc-run/<suite name>/<directory>` and links to it from the run directory. Deleting the run deletes
+    them too, as they hold its output."""
+
+    @staticmethod
+    def run_with_links(tmp_path, home):
+        """A generated experiment whose run directory links to its share, share/cycle and work on scratch disks."""
+        manager = generating_manager(tmp_path)
+        manager.generate(manager.plan_experiments([ConfigurationChoice({})]))
+        run_path = manager.experiments["exp-0001"].run_path
+        (run_path / "log").mkdir(parents=True)
+        targets = {}
+        for directory, disk in (("share", "scratch"), ("work", "scratch"), ("share/cycle", "gdata")):
+            targets[directory] = tmp_path / disk / "cylc-run" / run_path.name / directory
+            (targets[directory] / "output").mkdir(parents=True)
+            (run_path / directory).symlink_to(targets[directory])
+        return manager, run_path, targets
+
+    def test_they_are_deleted_with_the_run(self, tmp_path, home, caplog):
+        manager, run_path, targets = self.run_with_links(tmp_path, home)
+
+        with caplog.at_level(logging.INFO):
+            manager.delete_experiments(experiments=["exp-0001"])
+
+        assert not any(target.exists() for target in targets.values())
+        assert not run_path.exists()
+        for directory, target in targets.items():
+            assert f"Deleting '{target}', which '{run_path / directory}' links to, and then the link." in caplog.text
+
+    def test_a_dry_run_names_them(self, tmp_path, home, caplog):
+        manager, run_path, targets = self.run_with_links(tmp_path, home)
+
+        with caplog.at_level(logging.INFO):
+            manager.delete_experiments(experiments=["exp-0001"], dry_run=True)
+
+        for directory, target in targets.items():
+            link = run_path / directory
+            assert f"Dry run: would delete '{target}', which '{link}' links to, and then the link." in caplog.text
+        assert all(target.is_dir() for target in targets.values())
+
+    def test_a_link_rose_did_not_make_is_deleted_alone(self, tmp_path, home, caplog):
+        """Such as one to inputs that the user shares between runs: what it leads to is not the run's."""
+        manager = generating_manager(tmp_path)
+        manager.generate(manager.plan_experiments([ConfigurationChoice({})]))
+        run_path = manager.experiments["exp-0001"].run_path
+        inputs = tmp_path / "inputs" / "work"
+        inputs.mkdir(parents=True)
+        run_path.mkdir(parents=True)
+        (run_path / "work").symlink_to(inputs)
+
+        with caplog.at_level(logging.INFO):
+            manager.delete_experiments(experiments=["exp-0001"], dry_run=True)
+            assert f"would delete the link '{run_path / 'work'}', but not '{inputs}', which it leads to." in caplog.text
+            manager.delete_experiments(experiments=["exp-0001"])
+
+        assert inputs.is_dir() and not run_path.exists()
+        assert f"Leaving '{inputs}', which '{run_path / 'work'}' links to" in caplog.text
+
+    def test_a_suite_whose_directory_is_a_link_is_refused(self, tmp_path, home):
+        """Deleting it would delete the suite it leads to, which is the user's own. Nothing is deleted, not even the
+        experiments named before it, which would otherwise lose their directories and keep their records."""
+        manager = generating_manager(tmp_path)
+        manager.generate(manager.plan_experiments([ConfigurationChoice({})]))
+        suite = tmp_path / "roses" / "u-aa123"
+        write_suite_conf(suite, {"um_layout": "2,3"})
+        (manager.work_dir / "u-aa123").symlink_to(suite)
+        manager.add_rose_experiment("u-aa123")
+
+        with pytest.raises(ValueError, match=r"experiments \['u-aa123'\] in the working directory are links"):
+            manager.delete_experiments(experiments=["exp-0001", "u-aa123"])
+
+        assert (manager.work_dir / "exp-0001" / RECORD_FILENAME).is_file()
+        assert (suite / "rose-suite.conf").is_file()
+        assert set(manager.experiments) == {"exp-0001", "u-aa123"}
+
+
 def test_a_generated_suite_is_archived_and_found_again(tmp_path, home):
     """With the layout it was given, and the CPUs its rose-suite.conf states."""
     manager = generating_manager(tmp_path)

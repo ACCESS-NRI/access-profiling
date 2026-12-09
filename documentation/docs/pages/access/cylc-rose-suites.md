@@ -572,6 +572,14 @@ directory of the suite, or outside its run directory, is left out.
 [`delete_experiments`][access.profiling.manager.ProfilingManager.delete_experiments] deletes the copy of each suite
 and its run directory, together with its record. Where the run directory is a link, as Rose makes it for a
 `root-dir`, the directory that it leads to is deleted, and then the link. The control suite is never deleted.
+
+The same goes for the `share`, `share/cycle` and `work` directories of a run. Where the suite states a `root-dir` for
+one of them, such as `root-dir{share}`, Rose puts it at `<root-dir>/cylc-run/<suite name>/share` and links to it
+from the run directory. These directories hold the output of the run, so they are deleted with it. A link of theirs
+that leads anywhere else is deleted without what it leads to, with a warning.
+
+A suite whose directory in the working directory is a link, such as one that you registered by hand, is refused,
+since deleting it would delete the suite that it leads to. Nothing is deleted then. Remove the link by hand instead.
 [Managing experiments](../user-guide/managing-experiments.md#deleting-experiments) describes the rest.
 
 ## Suites prepared by hand

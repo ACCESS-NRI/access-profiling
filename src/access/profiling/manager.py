@@ -1675,8 +1675,9 @@ class ProfilingManager(ABC, Generic[AppT]):
             **kwargs (Any): Runner-specific options forwarded to _delete_experiments.
 
         Raises:
-            ValueError: If both experiments and all_experiments are specified, or neither is, or if any of the
-                experiments is archived. Nothing is deleted when it is raised.
+            ValueError: If both experiments and all_experiments are specified, or neither is, if any of the
+                experiments is archived, or if the workflow engine refuses to delete one of them as it stands. Nothing
+                is deleted when it is raised.
             KeyError: If any experiment name is not managed by this instance.
         """
         if all_experiments and experiments is not None:

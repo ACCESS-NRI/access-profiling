@@ -164,14 +164,14 @@ This cell keeps one experiment of each size, so a study of another kind changes 
 Each plot is then a cell of its own. The scaling plot draws the speedup and the efficiency of the whole model:
 
 ```python
-best.plot_scaling_data(whole, xlabel="Cores occupied by the job");
+best.plot_scaling_data(whole, xlabel="Cores occupied by the job")
 ```
 
 The component plot draws each region against the cores of its own component:
 
 ```python
 ax = best.plot_component_scaling_data([whole, ocean, sea_ice])
-ax.set(xlabel="Cores of the component", ylabel="Maximum time (s)");
+ax.set(xlabel="Cores of the component", ylabel="Maximum time (s)")
 ```
 
 A plot returns the axes it drew on, and shows nothing itself. The notebook shows the figure at the end of the cell,
