@@ -60,11 +60,12 @@ pull request's:
 ## History
 
 The ruleset of `main` requires the branch to be up to date with it, signed commits, and three checks: `codecov/patch`,
-`codecov/project` and `check-semi-linear`. `semi_linear_history.yml` fails a pull request into `main` whose branch holds
-a merge commit. On a branch this session pushed and owns, rebase it onto its base whenever the base has new commits,
-not only when GitHub reports it out of date, and never merge the base into it. The base is `main`, or the release
-branch whose release the pull request fixes. A release or hotfix branch is never rebased, since its tag would no longer
-be in the history of `main`. On anyone else's branch, never rewrite history: ask the author.
+`codecov/project` and `check-semi-linear`. `semi_linear_history.yml` fails a pull request into `main`, or into a release
+or hotfix branch, whose branch holds a merge commit. On a branch this session pushed and owns, rebase it onto its base
+whenever the base has new commits, not only when GitHub reports it out of date, and never merge the base into it. The
+base is `main`, or the release branch whose release the pull request fixes. A release or hotfix branch is never rebased,
+since its tag would no longer be in the history of `main`: once its tag is pushed, `main` is merged into it instead
+(Releases, in the contributing guide). On anyone else's branch, never rewrite history: ask the author.
 
 In these cloud sessions git is set with `commit.gpgsign=true` and `gpg.format=ssh`, so a commit and a rebase sign by
 themselves. Before pushing a rewritten commit, check that it is still signed: `git cat-file -p <sha> | grep -q ^gpgsig`.
