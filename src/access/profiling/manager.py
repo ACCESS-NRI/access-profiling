@@ -1415,7 +1415,7 @@ class ProfilingManager(ABC, Generic[AppT]):
 
         # What the study stated goes into each record, since it is what tells the experiment from the others. The
         # experiment takes copies of its own: it is compared with later calls and written into its archive's record
-        # long after the choice it came from, whose dictionaries a study may still change in place.
+        # long after the plan it came from, which the engine was handed and may keep.
         planned = {plan.name: plan for plan in plans}
         for name, experiment in created.items():
             experiment.changes = copy.deepcopy(planned[name].stated_changes)

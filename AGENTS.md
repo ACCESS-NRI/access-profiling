@@ -435,9 +435,9 @@ guide with the change.
   not `changes`), so a scaling experiment is its layout with the changes of its plan, `{}` by default, and both planning
   methods recognise each other's experiments. `ConfigurationChoice` refuses changes and labels that a record would not
   give back as they were. Labels identify nothing: a held experiment keeps its own. A choice, a plan and an experiment
-  hold copies of their own, and `_control_options` returns a copy, since `_merge_changes` copies only the mappings it
-  merges and its result shares the others with what it was given. The copies are made with `copy.deepcopy`: a JSON
-  round trip would lose the type of a YAML library's quoted string.
+  hold copies of their own. `_control_options` returns a copy too, and a plan copies its `changes`, since
+  `_merge_changes` copies only the mappings it merges and its result shares the others with what it was given. The
+  copies are made with `copy.deepcopy`: a JSON round trip would lose the type of a YAML library's quoted string.
 - **Regenerating leaves a FAILED experiment FAILED**: the failure is the run's record, and
   `run_experiments(retry_failed=True)` is what clears it.
 - **A call that acts on the study returns what it did**: `generate`, `run_experiments` and `archive_experiments` return

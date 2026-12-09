@@ -2242,6 +2242,20 @@ class TestPlanExperiments:
         assert choice.changes == {"config.yaml": {"walltime": "2:00:00"}}
         assert choice.labels == {"grid": [12, 16]}
 
+    def test_an_experiment_does_not_share_the_dictionaries_of_the_plan_it_was_created_from(self, tmp_path):
+        """The engine is handed the numbered plans and may keep them, so the experiment takes copies of its own."""
+        manager = choosing(tmp_path)
+        choice = ConfigurationChoice({"config.yaml": {"walltime": "2:00:00"}}, labels={"grid": [12, 16]})
+        manager.generate(manager.plan_experiments([choice]))
+
+        ((created,),) = manager._created_plans
+        created.stated_changes["config.yaml"]["walltime"] = "4:00:00"
+        created.labels["grid"].append(1)
+
+        experiment = manager.experiments["exp-0001"]
+        assert experiment.changes == {"config.yaml": {"walltime": "2:00:00"}}
+        assert experiment.labels == {"grid": [12, 16]}
+
     def test_a_choice_the_study_has_is_skipped(self, tmp_path, caplog):
         manager = choosing(tmp_path)
         manager.generate(manager.plan_experiments([ConfigurationChoice(CARTESIAN)]))

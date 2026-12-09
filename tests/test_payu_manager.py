@@ -3157,6 +3157,24 @@ class TestPlans:
         ]
 
     @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
+    def test_a_regenerating_plan_can_be_generated_again(self, mock_experiment_generator, manager):
+        """The engine is handed the plan's own regenerating plan, so Payu's entries are added to a copy of its changes.
+
+        Regenerating leaves the experiment FAILED, so the plan regenerates it again, and the changes of a plan that
+        named an experiment or a walltime in config.yaml would be refused.
+        """
+        manager.generate(self.plan(manager))
+        manager.experiments["exp-0002"].status = ProfilingExperimentStatus.FAILED
+        plan = self.plan(manager, regenerate_failed=True)
+
+        manager.generate(plan)
+        manager.generate(plan)
+
+        (regenerating,) = plan.experiments
+        assert regenerating.changes["config.yaml"].keys() == {"submodels"}
+        assert mock_experiment_generator.call_count == 3
+
+    @mock.patch("access.profiling.payu_manager.ExperimentGenerator")
     def test_changes_are_the_same_whatever_the_order_of_their_keys(self, mock_experiment_generator, manager):
         """Neither order is sorted, so that the changes held and those planned each need their keys sorted."""
         manager.generate(self.plan(manager, changes={"input.nml": {"n": 1}, "MOM_input": {"DTBT": 300, "DT": 900}}))
