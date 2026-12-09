@@ -9,11 +9,17 @@ but not for Claude Code's. This means that Claude sees only what the script send
 and its tests on the default branch, the thread of the issue or pull request and, for a pull request, its diff and the
 new version of every file it changes. It cannot run code or push a change, so it proposes changes as diffs.
 
-Only a mention by someone with write access is answered, since every request is paid for.
+Only a mention by someone with write access is answered, since every request is paid for. A pull request whose diff
+GitHub refuses as too large is still answered, without the diff, since the new versions of its files are still sent.
+Since an answer is paid for, it is printed whole to the workflow run's log before it is posted, which keeps it for as
+long as GitHub keeps the run's logs, 90 days by default. An answer longer than GitHub takes in a comment is posted cut
+short, with a note that links to the run.
 """
 
 import json
 import os
+import re
+import secrets
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -25,7 +31,9 @@ import anthropic
 MODEL = "claude-opus-5-5"
 WRITE_PERMISSIONS = {"admin", "write"}
 MAX_FILE_BYTES = 200_000
+MAX_COMMENT_CHARACTERS = 65_536  # GitHub refuses a longer comment
 GITHUB_API = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+FENCE = re.compile(r"( {0,3})(`{3,}(?!.*`)|~{3,})")  # the fence of a code block, as CommonMark reads one
 
 INSTRUCTIONS = """\
 You answer `@claude` mentions on the GitHub issues and pull requests of access-profiling, a Python library from \
@@ -140,15 +148,21 @@ def changed_file(repo: str, path: str, sha: str) -> str:
 def changes(repo: str, number: int) -> str:
     """The diff of a pull request and the new version of every file it changes."""
     sha = json.loads(github(f"repos/{repo}/pulls/{number}"))["head"]["sha"]
-    diff = github(f"repos/{repo}/pulls/{number}", accept="application/vnd.github.diff").decode()
-    files = [
-        changed_file(repo, file["filename"], sha)
-        for file in github_list(f"repos/{repo}/pulls/{number}/files")
-        if file["status"] != "removed"
-    ]
-    return f"# Diff\n\n```diff\n{diff}\n```\n\n# The changed files, as the pull request leaves them\n\n" + "\n\n".join(
-        files
-    )
+    listed = github_list(f"repos/{repo}/pulls/{number}/files")
+    try:
+        diff = f"```diff\n{github(f'repos/{repo}/pulls/{number}', accept='application/vnd.github.diff').decode()}\n```"
+    except urllib.error.HTTPError as error:
+        if error.code != 406:  # how GitHub refuses the diff of a pull request it finds too large
+            raise
+        # The files it removes, and the names a renamed file had, are then shown nowhere else.
+        statuses = "\n".join(
+            f"- {file['status']}: `{file['filename']}`"
+            + (f", from `{file['previous_filename']}`" if "previous_filename" in file else "")
+            for file in listed
+        )
+        diff = f"(left out: {json.loads(error.read())['message']})\n\nThe files it changes:\n\n{statuses}"
+    files = [changed_file(repo, file["filename"], sha) for file in listed if file["status"] != "removed"]
+    return f"# Diff\n\n{diff}\n\n# The changed files, as the pull request leaves them\n\n" + "\n\n".join(files)
 
 
 def ask_claude(context: str, request: str) -> anthropic.types.beta.BetaMessage:
@@ -177,6 +191,36 @@ def answer(message: anthropic.types.beta.BetaMessage) -> str:
     if message.stop_reason == "max_tokens":
         return f"{text}\n\n*This answer was cut off at its length limit.*"
     return text
+
+
+def closing_fence(text: str) -> str:
+    """The line that closes the fenced code block `text` ends in, or "" where it ends in none."""
+    indent = fence = ""
+    for line in text.split("\n"):
+        match = FENCE.match(line)
+        if match is None:
+            continue
+        if not fence:
+            indent, fence = match.groups()
+        elif match[2][0] == fence[0] and len(match[2]) >= len(fence) and not line[match.end() :].strip():
+            fence = ""
+    return f"\n{indent}{fence}" if fence else ""
+
+
+def comment_body(reply: str, footer: str, run: str) -> str:
+    """The comment that posts `reply`, cut short where GitHub would refuse it whole."""
+    body = f"{reply}\n\n---\n{footer}"
+    if len(body) <= MAX_COMMENT_CHARACTERS:
+        return body
+    note = (
+        f"\n\n*This answer was cut short at GitHub's limit of {MAX_COMMENT_CHARACTERS} characters for a comment. "
+        f"The log of the [workflow run]({run}) has the whole of it.*\n\n---\n{footer}"
+    )
+    room = MAX_COMMENT_CHARACTERS - len(note)
+    cut = reply[:room]
+    while len(cut) + len(closer := closing_fence(cut)) > room:  # a cut inside a code block closes it before the note
+        cut = cut[: room - len(closer)]
+    return cut + closer + note
 
 
 def post(repo: str, event_name: str, event: dict[str, Any], number: int, body: str) -> None:
@@ -211,8 +255,12 @@ def main() -> None:
     except anthropic.APIError as error:
         post(repo, event_name, event, number, f"Claude could not answer: {error}\n\n[Workflow run]({run})")
         raise
+    reply = answer(message)
+    # Actions reads a line of the output starting with `::` as a workflow command, so they are stopped for the answer.
+    token = secrets.token_hex(16)
+    print(f"::stop-commands::{token}\n{reply}\n::{token}::")
     footer = f"<sub>Answered by `{message.model}` for @{login} · [workflow run]({run})</sub>"
-    post(repo, event_name, event, number, f"{answer(message)}\n\n---\n{footer}")
+    post(repo, event_name, event, number, comment_body(reply, footer, run))
 
 
 if __name__ == "__main__":
