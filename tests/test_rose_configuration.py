@@ -763,11 +763,12 @@ class TestRoseSuiteConfiguration:
 
     @pytest.mark.parametrize("ignored", ["!IOS", "!!IOS"], ids=["by the user", "by a program"])
     def test_an_io_server_the_suite_ignores_runs_on_no_cores(self, tmp_path, ignored):
-        """Rose gives the suite no such variable, so it runs no I/O server. Refusing it would leave a suite whose layout
-        is read with no count of its CPUs, and counting an ignored one would count 48 ranks that never run."""
+        """Rose gives the suite no such variable, so it runs no I/O server. Refusing it would refuse the layout of the
+        suite too, and counting an ignored one would count 48 ranks that never run."""
         conf = write_suite_conf(tmp_path, {"PROCX": "4", "PROCY": "2", "OMPTHR": "2", ignored: "48", "OCN_NPROC": "6"})
 
         assert SUITE.occupied_cpus(conf) == 8 * 2 + 6
+        assert layout_of(SUITE.parse_layout(tmp_path)).n_cores == 8 * 2 + 6, "its layout is read too"
 
     @pytest.mark.parametrize("other", ["", "[env]\n!IOS=6\n"], ids=["nowhere", "ignored in another section"])
     def test_an_io_server_the_suite_does_not_write_is_refused(self, tmp_path, other):
