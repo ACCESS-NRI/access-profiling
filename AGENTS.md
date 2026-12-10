@@ -687,12 +687,13 @@ foot of each page comes from git, so a page that has not been committed yet make
 
 CI (`.github/workflows/ci.yml`) runs pre-commit, a PyPA build, a conda build, pytest on 3.11 to 3.15 with the
 coverage uploaded to Codecov, and the strict documentation build, for every push to `main` or to a release or hotfix
-branch (below) and every pull request into one. For a push, GitHub reads the triggers from the pushed commit, so a
-branch cut from a commit older than them, such as `v0.3`, is tested only through its pull requests. The ruleset of
-`main` requires a pull request's branch to be up to date with `main`, and `semi_linear_history.yml` fails one whose
-branch contains a merge commit: rebase a feature branch rather than merging `main` into it. Releases are tag-driven
-(`v*`, to PyPI and the accessnri conda channel): pushing the tag, or publishing a GitHub release with a new tag,
-publishes one, and nothing is built or uploaded locally.
+branch (below) and every pull request into one. The Conda Build job lints the recipe with conda-forge's linter,
+`conda-smithy recipe-lint conda`, before it builds the package, and a lint fails the job. For a push, GitHub reads the
+triggers from the pushed commit, so a branch cut from a commit older than them, such as `v0.3`, is tested only through
+its pull requests. The ruleset of `main` requires a pull request's branch to be up to date with `main`, and
+`semi_linear_history.yml` fails one whose branch contains a merge commit: rebase a feature branch rather than merging
+`main` into it. Releases are tag-driven (`v*`, to PyPI and the accessnri conda channel): pushing the tag, or publishing
+a GitHub release with a new tag, publishes one, and nothing is built or uploaded locally.
 
 From release 1.0 on, the project follows
 [OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow), which

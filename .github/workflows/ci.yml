@@ -59,6 +59,13 @@ jobs:
           show-channel-urls: true
           conda-remove-defaults: true
 
+      # Here only, not in cd.yml, whose conda job runs beside the PyPI upload: a failed lint there would leave a
+      # release on PyPI without its conda package. A new conda-smithy release can add a lint, which fails this step
+      # on a pull request that does not touch the recipe.
+      - name: Lint conda recipe
+        shell: bash -el {0}
+        run: conda-smithy recipe-lint conda
+
       - name: Build conda package
         uses: ACCESS-NRI/action-build-and-upload-conda-packages@v3.1.0
         with:

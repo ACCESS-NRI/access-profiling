@@ -1,11 +1,14 @@
 {% set data = load_setup_py_data(setup_file='../setup.py', from_recipe_dir=True) %}
 {% set version = data.get('version') %}
 {% set pyproj = load_file_data('../pyproject.toml', from_recipe_dir=True) %}
-{% set project = pyproj.get('project') %}
+{% set project = pyproj.get('project', {}) %}
 
 package:
     name: access-profiling
     version: "{{ version }}"
+
+source:
+    path: ../
 
 build:
     noarch: python
@@ -15,9 +18,6 @@ build:
         {% for name, script in project.get('scripts', {}).items() %}
         - {{ name }} = {{ script }}
         {% endfor %}
-
-source:
-    path: ../
 
 requirements:
     host:
@@ -43,3 +43,7 @@ about:
     license_family: APACHE
     license_file: LICENSE
     summary: "Tools and utilities to profile the ACCESS climate models."
+
+extra:
+    recipe-maintainers:
+        - micaeljtoliveira
