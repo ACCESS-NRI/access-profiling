@@ -138,8 +138,9 @@ dependencies, such as the testing tools, are installed as well.
 pytest
 ```
 
-The [contributing guide](https://access-profiling.readthedocs.io/latest/developer-guide/contributing/) describes
-the code style, the docstring conventions and how to build the documentation.
+The [contributing guide](https://access-profiling.readthedocs.io/latest/developer-guide/contributing/) describes the
+code style, the docstring conventions, how to build the documentation, and the git workflow by which changes and
+releases are made.
 
 ## Contributing
 
@@ -147,6 +148,11 @@ Contributions are welcome! Please open an issue or submit a pull request if you 
 bugs, or improve the documentation.
 
 For significant contributions, we recommend discussing proposed changes in an issue before opening a pull request.
+
+From release 1.0 on, the project follows the
+[OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow) git workflow, which the
+[contributing guide](https://access-profiling.readthedocs.io/latest/developer-guide/contributing/#branches) describes. A
+pull request is opened against `main`, unless it fixes a release that is being prepared on a release branch.
 
 ## License
 

@@ -4,10 +4,12 @@
 name: CI
 
 on:
+  # The release and hotfix branches of OneFlow (Branches, in the contributing guide) are tested as main is: a release
+  # is tagged at a commit that has passed, and Codecov compares a pull request into one with a report of its base
   push:
-    branches: [ "main" ]
+    branches: [ "main", "release/**", "hotfix/**" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "release/**", "hotfix/**" ]
 
 permissions:
   contents: read
