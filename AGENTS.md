@@ -11,11 +11,11 @@ package is generic in both the application and the engine, and ships implementat
 models: ACCESS-ESM1.5, ACCESS-ESM1.6, ACCESS-OM2 and ACCESS-OM3 run with Payu, and the UM suites of ACCESS-AM3,
 ACCESS-rAM3 and ACCESS-CM3 run with Cylc and Rose.
 
-Python >= 3.11.4, which the `filter="data"` tarball extraction in `experiment.py` needs; CI covers 3.11–3.15. The
-layout search (`ParallelComponent`, `iter_layouts`, the allocation strategies and the constraints) and the parsers of
-configuration files (`YAMLParser`, `NUOPCParser`, ...) come from
-[access-config-utils](https://github.com/ACCESS-NRI/access-config-utils). The Payu manager creates experiments with
-experiment-generator and runs them with experiment-runner.
+Python >= 3.11.4, which the `filter="data"` tarball extraction in `experiment.py` needs; CI covers 3.11 to 3.15, and the
+classifiers of `pyproject.toml` list the same versions. The layout search (`ParallelComponent`, `iter_layouts`, the
+allocation strategies and the constraints) and the parsers of configuration files (`YAMLParser`, `NUOPCParser`, ...)
+come from [access-config-utils](https://github.com/ACCESS-NRI/access-config-utils). The Payu manager creates experiments
+with experiment-generator and runs them with experiment-runner.
 
 The package is built on two axes. A **manager** (`ProfilingManager`) drives one workflow engine: it generates,
 runs, archives and parses experiments, and reads what the engine and the scheduler wrote. Parsing returns a
