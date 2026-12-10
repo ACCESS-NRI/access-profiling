@@ -1385,6 +1385,80 @@ class TestGeneratingSuites:
         assert (suite / "rose-suite.conf").read_text() == CONTROL_SUITE_CONF
 
 
+class TestGeneratedRunsShareNoDirectory:
+    """A generated experiment would share no directory of its run with the run of an experiment the study holds, as
+    an added suite would not, since deleting either would leave its run directory."""
+
+    @staticmethod
+    def study(tmp_path):
+        """Returns a manager whose study holds u-bb456, which runs elsewhere, with the suite u-aa123 to add."""
+        manager = generating_manager(tmp_path)
+        for name in ("u-aa123", "u-bb456"):
+            (manager.work_dir / name).mkdir()
+            (manager.work_dir / name / "suite.rc").touch()
+        manager.add_rose_experiment("u-bb456", run_path=tmp_path / "elsewhere" / "u-bb456")
+        return manager
+
+    @staticmethod
+    def plan(manager):
+        """Returns the scaling plan of three experiments, exp-0001 to exp-0003."""
+        return manager.plan_scaling_experiments([1.0], cores_per_node=4, walltime=2.0, allocations=WHOLE_BUDGET)
+
+    @pytest.mark.parametrize(
+        ("run_path", "refused"),
+        [
+            (lambda manager, home: home / "cylc-run", ["exp-0001", "exp-0002", "exp-0003"]),
+            (lambda manager, home: home / "cylc-run" / suite_of(manager, "exp-0001"), ["exp-0001"]),
+            (lambda manager, home: home / "cylc-run" / suite_of(manager, "exp-0002") / "share", ["exp-0002"]),
+            (lambda manager, home: home.parent / "scratch", ["exp-0001", "exp-0002", "exp-0003"]),
+            (lambda manager, home: home.parent / "runs", ["exp-0001", "exp-0002", "exp-0003"]),
+        ],
+        ids=["holding them", "one of them", "in one", "holding where ~/cylc-run leads", "a link to ~/cylc-run"],
+    )
+    def test_a_run_directory_of_a_suite_held_is_refused(self, tmp_path, home, run_path, refused):
+        """Nothing is generated, and no number is taken. `~/cylc-run` is a link to `/scratch`, as it often is."""
+        (home.parent / "scratch" / "cylc-run").mkdir(parents=True)
+        home.mkdir()
+        (home / "cylc-run").symlink_to(home.parent / "scratch" / "cylc-run")
+        (home.parent / "runs").symlink_to(home / "cylc-run")
+        manager = self.study(tmp_path)
+        manager.add_rose_experiment("u-aa123", run_path=run_path(manager, home))
+
+        with pytest.raises(
+            ValueError,
+            match=rf"^The runs of the experiments {re.escape(str(refused))}, in '{re.escape(str(home))}/cylc-run/"
+            r"<suite name>', would share a directory with the runs of the experiments \['u-aa123'\], which the study "
+            r"holds: .* Nothing was generated\. Forget the experiments \['u-aa123'\] with forget_experiment",
+        ):
+            manager.generate(self.plan(manager))
+
+        assert list(manager.experiments) == ["u-bb456", "u-aa123"]
+        assert not (manager.work_dir / "exp-0001").exists()
+        assert json.loads((manager.work_dir / STUDY_FILENAME).read_text())["last_number"] == 0
+
+    def test_the_suite_added_again_with_its_own_run_directory_lets_the_study_be_generated(self, tmp_path, home):
+        """As the message says, and the experiments take the numbers the refused call did not."""
+        manager = self.study(tmp_path)
+        manager.add_rose_experiment("u-aa123", run_path=home / "cylc-run")
+        with pytest.raises(ValueError, match=r"would share a directory"):
+            manager.generate(self.plan(manager))
+
+        manager.forget_experiment("u-aa123")
+        manager.add_rose_experiment("u-aa123", run_path=home / "cylc-run" / "u-aa123")
+        manager.generate(self.plan(manager))
+
+        assert list(manager.experiments) == ["u-bb456", "u-aa123", "exp-0001", "exp-0002", "exp-0003"]
+
+    def test_a_suite_held_without_a_run_directory_is_not_compared(self, tmp_path, home):
+        """It has no run to share a directory with."""
+        manager = self.study(tmp_path)
+        manager.add_rose_experiment("u-aa123")
+
+        manager.generate(self.plan(manager))
+
+        assert list(manager.experiments) == ["u-bb456", "u-aa123", "exp-0001", "exp-0002", "exp-0003"]
+
+
 class TestChangingAFileNamedByALink:
     """A file named by a symbolic link is read through it, and the copy has the changed file in place of the link."""
 

@@ -931,16 +931,55 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         Everything `_create_experiments` would write is worked out, and nothing is written, so that a call refused
         here takes no number. What is worked out is kept for `_create_experiments`, called next with the same plans.
 
+        A new experiment whose run would share a directory with the run of an experiment the study holds is refused
+        too, as `add_rose_experiment` refuses such a suite: a directory of one run would be, hold or be in a directory
+        of the other, once every link is followed. Deleting either experiment would then leave its run directory, as
+        `_delete_experiments` says. An experiment being regenerated keeps the run directory it has, and is not
+        compared.
+
         Args:
             plans (list[ExperimentPlan]): The experiments about to be created.
 
         Raises:
             FileNotFoundError: For the reason `_create_experiments` gives.
-            ValueError: For the reasons `_create_experiments` gives.
+            ValueError: For the reasons `_create_experiments` gives, or if the run of a new experiment would share a
+                directory with the run of an experiment the study holds.
         """
         control_dir = self._control_directory()
         options = self._control_options()
+        held = {
+            name: _run_directories(exp.run_path) for name, exp in self.experiments.items() if exp.run_path is not None
+        }
+        sharing = {}
+        for plan in plans:
+            if plan.regenerating:
+                continue
+            ours = _run_directories(self._generated_run_path(plan.name))
+            names = [name for name, theirs in held.items() if _overlap(ours, theirs)]
+            if names:
+                sharing[plan.name] = names
+        if sharing:
+            shared = [name for name in held if any(name in names for names in sharing.values())]
+            raise ValueError(
+                f"The runs of the experiments {list(sharing)}, in '{Path.home() / 'cylc-run'}/<suite name>', would "
+                f"share a directory with the runs of the experiments {shared}, which the study holds: a directory of "
+                "one would be, hold or be in a directory of another, once every link is followed. Deleting either "
+                f"would then leave its run directory. Nothing was generated. Forget the experiments {shared} with "
+                "forget_experiment, and add them again with the run directory of each suite itself, such as "
+                "'~/cylc-run/<suite>'."
+            )
         self._checked = (plans, options, control_dir, self._edits(control_dir, plans, options))
+
+    def _generated_run_path(self, name: str) -> Path:
+        """Returns the run directory of a generated experiment, where `rose suite-run` run in its copy installs it.
+
+        Args:
+            name (str): The name of the experiment.
+
+        Returns:
+            Path: `~/cylc-run/<suite name>`, as `_suite_name` names the suite.
+        """
+        return Path.home() / "cylc-run" / _suite_name(self.application.name, self.work_dir, name)
 
     def _create_experiments(self, plans: list[ExperimentPlan]) -> dict[str, ProfilingExperiment]:
         """Creates the planned experiments as copies of the control suite, with their changes written into their files.
@@ -1009,7 +1048,7 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
             else:
                 suite_dir = self.work_dir / plan.name / _suite_name(self.application.name, self.work_dir, plan.name)
                 shutil.copytree(control_dir, suite_dir, symlinks=True, ignore=shutil.ignore_patterns(".git", ".svn"))
-                run_path = Path.home() / "cylc-run" / suite_dir.name
+                run_path = self._generated_run_path(plan.name)
                 created[plan.name] = ProfilingExperiment(path=suite_dir, run_path=run_path, layout=plan.layout)
                 logger.info(f"Created experiment {plan.name} as the suite '{suite_dir}', to run in '{run_path}'.")
             for file, text in edits[plan.name].items():
