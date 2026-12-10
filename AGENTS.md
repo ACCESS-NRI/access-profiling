@@ -685,9 +685,10 @@ READTHEDOCS_CANONICAL_URL=https://access-profiling.readthedocs.io/latest/ \
 The variable stands in for the one Read the Docs sets, without which the build refuses to run. The date at the
 foot of each page comes from git, so a page that has not been committed yet makes the strict build warn.
 
-CI (`.github/workflows/ci.yml`) runs pre-commit, a PyPA build, conda-forge's linter on the conda recipe and a conda
-build, pytest on 3.11 to 3.15 with the coverage uploaded to Codecov, and the strict documentation build, for every push
-to `main` or to a release or hotfix branch (below) and every pull request into one. For a push, GitHub reads the
+CI (`.github/workflows/ci.yml`) runs pre-commit, a PyPA build, a conda build, pytest on 3.11 to 3.15 with the
+coverage uploaded to Codecov, and the strict documentation build, for every push to `main` or to a release or hotfix
+branch (below) and every pull request into one. The Conda Build job lints the recipe with conda-forge's linter,
+`conda-smithy recipe-lint conda`, before it builds the package, and a lint fails the job. For a push, GitHub reads the
 triggers from the pushed commit, so a branch cut from a commit older than them, such as `v0.3`, is tested only through
 its pull requests. The ruleset of `main` requires a pull request's branch to be up to date with `main`, and
 `semi_linear_history.yml` fails one whose branch contains a merge commit: rebase a feature branch rather than merging

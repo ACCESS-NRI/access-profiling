@@ -17,7 +17,7 @@ The first five are jobs of `ci.yml`:
 |---|---|---|
 | `formatting` | ruff, through pre-commit | `pre-commit run --all-files` |
 | `PyPA build` | `pyproject.toml`, the package data | `python -m build` |
-| `Conda Build` | `conda/meta.yaml`, which conda-forge's linter checks first, or the channels (below) | `conda-smithy recipe-lint conda`, for the lint |
+| `Conda Build` | `conda/meta.yaml`, which conda-forge's linter checks first, or the channels (below) | `conda-smithy recipe-lint conda` in an environment made from `conda/environment.yml`, for the lint (conda-smithy on PyPI is an empty shim); read the log for the build |
 | `build (3.11\|3.12\|3.13\|3.14\|3.15)` | a test, or a difference between versions | `python -m pytest`, on that Python |
 | `Documentation` | an unreadable docstring, a broken reference, a page not in `nav` | the strict build of AGENTS.md |
 | `check-links / check-links` | a broken link, or a false positive (below) | none |
@@ -48,7 +48,7 @@ and report a false positive in a comment.
 ### `Conda Build`
 
 It solves against the channels `conda/environment.yml` lists, conda-forge and accessnri, and no other: the workflows set
-`conda-remove-defaults`, which drops the `defaults` channel the Miniconda installation adds. Two failures are not the
+`conda-remove-defaults`, which drops the `defaults` channel the Miniconda installation adds. Three failures are not the
 pull request's:
 
 - `access-config-utils >=<version> * does not exist (perhaps a typo or a missing channel)`: the version that the
@@ -56,6 +56,8 @@ pull request's:
   in a comment; do not lower the requirement.
 - A network error reaching the channels, such as `CondaHTTPError: HTTP 000 CONNECTION FAILED` after read timeouts.
   Re-run the failed job once, never more, and comment if it fails the same way again.
+- A lint that a new conda-smithy release adds, in the `Lint conda recipe` step, on a pull request that does not
+  touch `conda/meta.yaml`: `conda/environment.yml` does not pin conda-smithy. Say so in a comment, quoting the lint.
 
 ## History
 
