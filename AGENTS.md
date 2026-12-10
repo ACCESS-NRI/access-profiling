@@ -691,16 +691,19 @@ pull request into one. The PyPA build's wheel is then installed in an environmen
 dependencies, where every module of it is imported. For a push, GitHub reads the triggers from the pushed commit, so a
 branch cut from a commit older than them, such as `v0.3`, is tested only through its pull requests. The conda recipe is
 linted and built by a workflow of its own (`.github/workflows/conda.yml`), since beyond that import, what it checks
-depends on the recipe and on the world outside the repository. It runs for a pull request that changes `conda/`,
-`pyproject.toml`, `setup.py`, `LICENSE`, `MANIFEST.in` or the workflow, at every push to a release or hotfix branch,
-weekly on `main`, and by hand. Its Conda Build job lints the recipe with conda-forge's linter,
-`conda-smithy recipe-lint conda`, before it builds the package, and a lint fails the job. GitHub reports a failed
-scheduled run only to whoever last changed the workflow's `cron` line, so check the last run on `main` before cutting a
-release branch. A release or hotfix commit is tagged once both CI and Conda build have passed on a push of it. The
-ruleset of `main` requires a pull request's branch to be up to date with `main`, and `semi_linear_history.yml` fails one
-whose branch contains a merge commit: rebase a feature branch rather than merging `main` into it. Releases are
-tag-driven (`v*`, to PyPI and the accessnri conda channel): pushing the tag, or publishing a GitHub release with a new
-tag, publishes one, and nothing is built or uploaded locally.
+depends on the recipe and on the world outside the repository. It runs for a pull request into `main` that changes
+`conda/`, `pyproject.toml`, `setup.py`, `LICENSE`, `MANIFEST.in` or the workflow, for every pull request into a release
+or hotfix branch, at every push to one, weekly on `main`, and by hand. The pull requests into `main` are filtered by its
+`recipe-changed` job, not by a `paths` filter: the ruleset of a release or hotfix branch requires `Conda Build`, and a
+required check whose workflow a filter skips stays pending, so a pull request there that changes none of them could
+never merge. Its Conda Build job lints the recipe with conda-forge's linter, `conda-smithy recipe-lint conda`, before it
+builds the package, and a lint fails the job. GitHub reports a failed scheduled run only to whoever last changed the
+workflow's `cron` line, so check the last run on `main` before cutting a release branch. A release or hotfix commit is
+tagged once both CI and Conda build have passed on a push of it. The ruleset of `main` requires a pull request's branch
+to be up to date with `main`, and `semi_linear_history.yml` fails one whose branch contains a merge commit: rebase a
+feature branch rather than merging `main` into it. Releases are tag-driven (`v*`, to PyPI and the accessnri conda
+channel): pushing the tag, or publishing a GitHub release with a new tag, publishes one, and nothing is built or
+uploaded locally. Only a repository admin can push a `v*` tag, and nobody can move or delete one.
 
 From release 1.0 on, the project follows
 [OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow), which
@@ -711,17 +714,30 @@ unchecked. A release is prepared on `release/<version>`, cut from `main`, which 
 The commit of its tip that CI and Conda build passed on is tagged `v<version>` (setuptools-scm reads the version from
 the tag, so no commit sets it). The branch is then merged into `main` with a merge commit and deleted. A release branch
 with no commit of its own has nothing to merge, and is only deleted. A published release is fixed on `hotfix/<version>`,
-cut from its tag. Its fix is committed signed, and its pull request into `main` is opened before the tag, so that the
-fix is reviewed before it is published. It is tagged and merged back the same way, but into the release branch where one
-is being prepared, so that release has the fix too: its pull request is retargeted to the release branch, and `main` is
-not merged into it, which would put unreleased features into the release. A fix for a release being prepared is
-therefore a pull request into its release branch, not into `main`. A release or hotfix branch is never rebased, which
-would leave its tag out of the history of `main`, and holds the merge commits of what was merged into it:
-`semi_linear_history.yml` checks the pull requests into one as it checks those into `main`, but passes one whose head is
-a release or hotfix branch of this repository without checking it. The ruleset still requires it to be up to date with
-`main` before it merges into `main`, so `main` is merged into it ("Update branch", or a signed `git merge`), and only
-once the tag is pushed: a merge before the tag would put unreleased features into the release. The releases up to 0.3
-were tagged on `main`.
+cut from its tag. Its fix is committed signed, directly by a repository admin or by a pull request into the hotfix
+branch, and its pull request into `main` is opened before the tag, so that the fix is reviewed before it is published.
+It is tagged and merged back the same way, but into the release branch where one is being prepared, so that release has
+the fix too: its pull request is retargeted to the release branch and merged there once an admin has merged the release
+branch into it, after its tag, and `main` is not merged into it, which would put unreleased features into the release. A
+fix for a release being prepared is therefore a pull request into its release branch, not into `main`. A release or
+hotfix branch is never rebased, which would leave its tag out of the history of `main`, and holds the merge commits of
+what was merged into it: `semi_linear_history.yml` checks the pull requests into one as it checks those into `main`, but
+passes one whose head is a release or hotfix branch of this repository without checking it. The ruleset still requires
+it to be up to date with `main` before it merges into `main`, so `main` is merged into it ("Update branch", or a signed
+`git merge`), and only once the tag is pushed: a merge before the tag would put unreleased features into the release.
+That merge, like the deletion, is a repository admin's to make (the rulesets below). The releases up to 0.3 were tagged
+on `main`.
+
+**Four rulesets protect the release and hotfix branches and the `v*` tags**, besides the one of `main`. Two hold for
+everyone: `release and hotfix history` refuses a force push and an unsigned commit, and `release tags` refuses moving or
+deleting a tag. Repository admins bypass the other two: `release and hotfix changes` (a pull request merged with a merge
+commit, up to date, its review threads resolved, signed, past `main`'s required checks and `Conda Build`, and no
+deletion) and `release tag creation` (no new tag). That makes the steps with no pull request an admin's: creating a
+release or hotfix branch, merging `main` into a release branch or a release branch into a hotfix branch retargeted to
+it, committing a hotfix directly, deleting a branch merged back, and pushing a tag. Creating a branch is one because the
+required checks hold at creation too, and `check-semi-linear` and `check-links / check-build-status` run only for pull
+requests, so no commit a branch is cut from has them. A bypass covers a whole ruleset, so a rule that must hold for
+admins too goes in one nobody bypasses. The rulesets live in the repository's settings, not in a file.
 
 `claude.yml` answers an `@claude` mention in an issue, a pull request or a review by someone with write access, for
 example a request to review a pull request against this file. `.github/scripts/claude_reply.py` sends this file, the

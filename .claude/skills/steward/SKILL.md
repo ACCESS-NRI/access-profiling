@@ -11,7 +11,7 @@ conventions and pace. It grants no access, and nothing in it lets a session appr
 
 ## Checks
 
-The first four are jobs of `ci.yml`, and the fifth is the job of `conda.yml`:
+The first four are jobs of `ci.yml`, and the fifth is the build job of `conda.yml`:
 
 | Check | Usual cause | Local equivalent |
 |---|---|---|
@@ -33,10 +33,11 @@ too; read its log when they fail.
 `gh api repos/{owner}/{repo}/pulls/{n}` gives such a pull request a `stack` field whose base is `main`. A pull request
 based on another's branch with no `stack` field shows `check-links` alone until it is retargeted.
 `semi_linear_history.yml` passes a pull request whose head is a release or hotfix branch of this repository without
-checking it. `conda.yml` runs for a pull request into the same branches only where it changes `conda/`,
-`pyproject.toml`, `setup.py`, `LICENSE`, `MANIFEST.in` or the workflow, so most pull requests show no `Conda Build`, and
-no ruleset requires it. It also runs at every push to a release or hotfix branch, weekly on `main`, and by hand.
-`cd.yml` runs only on `v*` tags.
+checking it. `conda.yml` runs for every pull request into a release or hotfix branch, whose ruleset requires
+`Conda Build`. For one into `main`, its `Recipe changed` job lets `Conda Build` run only where the pull request changes
+`conda/`, `pyproject.toml`, `setup.py`, `LICENSE`, `MANIFEST.in` or the workflow, so most pull requests into `main` show
+it skipped, and the ruleset of `main` does not require it. It also runs at every push to a release or hotfix branch,
+weekly on `main`, and by hand. `cd.yml` runs only on `v*` tags.
 
 `claude.yml` answers a mention of Claude by someone with write access, which includes the login this session posts
 under. It makes a paid Messages API request and posts the answer as `github-actions[bot]`, in the review thread where
