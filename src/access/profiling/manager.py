@@ -525,15 +525,19 @@ class ProfilingManager(ABC, Generic[AppT]):
         """Returns the changes made to the control: those the application needs, with the study's merged over them.
 
         Returns:
-            dict: The changes, keyed by file.
+            dict: The changes, keyed by file. They are copies of their own, so changing them in place changes
+                neither the control options of the study nor the control changes of the application.
 
         Raises:
             ValueError: If the application and the study both give a list for the same key.
         """
-        return _merge_changes(
-            self.application.control_changes,
-            self.control_options,
-            sources=("the control changes of the application", "the control options"),
+        # _merge_changes copies only the mappings it merges, so a mapping that one side alone has would be shared.
+        return copy.deepcopy(
+            _merge_changes(
+                self.application.control_changes,
+                self.control_options,
+                sources=("the control changes of the application", "the control options"),
+            )
         )
 
     def _engine_record(self) -> dict:
@@ -1411,7 +1415,7 @@ class ProfilingManager(ABC, Generic[AppT]):
 
         # What the study stated goes into each record, since it is what tells the experiment from the others. The
         # experiment takes copies of its own: it is compared with later calls and written into its archive's record
-        # long after the choice it came from, whose dictionaries a study may still change in place.
+        # long after the plan it came from, which the engine was handed and may keep.
         planned = {plan.name: plan for plan in plans}
         for name, experiment in created.items():
             experiment.changes = copy.deepcopy(planned[name].stated_changes)

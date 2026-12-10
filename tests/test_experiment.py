@@ -19,6 +19,7 @@ from access.profiling.experiment import (
     RECORD_FILENAME,
     ConfigurationChoice,
     ExperimentCoordinate,
+    ExperimentPlan,
     ProfilingExperiment,
     ProfilingExperimentStatus,
     ProfilingLog,
@@ -1443,6 +1444,40 @@ class TestConfigurationChoice:
         choice = ConfigurationChoice({"config.yaml": {"env": {"ESMF_RUNTIME_PROFILE": Quoted("on")}}})
 
         assert type(choice.changes["config.yaml"]["env"]["ESMF_RUNTIME_PROFILE"]) is Quoted
+
+
+class TestExperimentPlan:
+    """A plan holds copies of its own, as a configuration choice does."""
+
+    def test_it_holds_copies_of_its_own(self):
+        """So that changing one plan of a call in place changes neither the others nor the choice they came from.
+
+        The changes nest a section in a file, as those of `nuopc.runconfig` and of a Rose configuration do, so that
+        a copy that stops short of the values is seen.
+        """
+        changes = {"nuopc.runconfig": {"CLOCK_attributes": {"stop_n": 1}}}
+        labels = {"grid": [[12, 16]]}
+        plan = ExperimentPlan(None, None, changes, None, stated_changes=changes, labels=labels)
+
+        changes["nuopc.runconfig"]["CLOCK_attributes"]["stop_n"] = 2
+        labels["grid"][0].append(1)
+        plan.changes["nuopc.runconfig"]["CLOCK_attributes"]["stop_option"] = "nmonths"
+
+        assert plan.changes == {"nuopc.runconfig": {"CLOCK_attributes": {"stop_n": 1, "stop_option": "nmonths"}}}
+        assert plan.stated_changes == {"nuopc.runconfig": {"CLOCK_attributes": {"stop_n": 1}}}, "nor each other"
+        assert plan.labels == {"grid": [[12, 16]]}
+
+    def test_a_string_of_another_kind_is_kept_as_it_is(self):
+        """A YAML library's quoted string is a string, and the quotes are in its type: it must not be rebuilt."""
+
+        class Quoted(str):
+            pass
+
+        changes = {"config.yaml": {"env": {"ESMF_RUNTIME_PROFILE": Quoted("on")}}}
+        plan = ExperimentPlan(None, None, changes, None, stated_changes=changes)
+
+        assert type(plan.changes["config.yaml"]["env"]["ESMF_RUNTIME_PROFILE"]) is Quoted
+        assert type(plan.stated_changes["config.yaml"]["env"]["ESMF_RUNTIME_PROFILE"]) is Quoted
 
 
 class TestExperimentCoordinate:

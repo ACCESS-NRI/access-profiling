@@ -426,8 +426,8 @@ class PayuManager(ProfilingManager[PayuConfiguration]):
             dict: The perturbation block, ready to hand to the experiment generator.
         """
         # Everything this experiment changes in the control configuration, keyed by the file each change
-        # applies to. Copied, so that adding Payu's own entries cannot reach back into a configuration that
-        # returned something it holds.
+        # applies to. Copied, so that adding Payu's own entries cannot reach back into the plan: a regenerating
+        # plan is handed over as it is, and is generated again while its experiment stays FAILED.
         changes_by_file = dict(plan.changes)
         # Not every model has something of its own to change in there.
         changes_by_file["config.yaml"] = dict(changes_by_file.get("config.yaml", {}))
