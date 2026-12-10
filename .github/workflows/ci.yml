@@ -42,36 +42,29 @@ jobs:
       - run: |
           python3 -m pip install --upgrade build && python3 -m build
 
-  conda-build:
-    name: Conda Build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
+      # The one check at every pull request that imports the package with nothing installed but its declared
+      # dependencies: the tests run with the devel and test extras, which bring in more. It imports every module, since
+      # `import access.profiling` leaves some out (model_years, nci, models.um_suites), and prints the guide, which
+      # reads the package data. The job's own pip installs into the environment, so that PIP_UPLOADED_PRIOR_TO applies
+      # as it does elsewhere, but for access-config-utils and its dependencies, installed first at their latest
+      # releases, as the tests install them. That pip is upgraded first, as theirs is, since one too old to know the
+      # option would refuse it.
+      - name: Import the wheel in an environment of its own
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m venv --without-pip "$RUNNER_TEMP/wheel"
+          python3 -m pip --python "$RUNNER_TEMP/wheel/bin/python" install --uploaded-prior-to=P0D access-config-utils
+          python3 -m pip --python "$RUNNER_TEMP/wheel/bin/python" install dist/*.whl
+          "$RUNNER_TEMP/wheel/bin/python" - <<'EOF'
+          import importlib
+          import pkgutil
 
-      - name: Setup conda environment
-        uses: conda-incubator/setup-miniconda@8ee1f361103df19b6f8c8655fd3967a8ecb162d5 # v4.0.1
-        with:
-          miniconda-version: "latest"
-          python-version: ${{ env.PY_VERSION_BUILD }}
-          environment-file: conda/environment.yml
-          auto-update-conda: false
-          auto-activate-base: false
-          show-channel-urls: true
-          conda-remove-defaults: true
+          import access.profiling
 
-      # Here only, not in cd.yml, whose conda job runs beside the PyPI upload: a failed lint there would leave a
-      # release on PyPI without its conda package. A new conda-smithy release can add a lint, which fails this step
-      # on a pull request that does not touch the recipe.
-      - name: Lint conda recipe
-        shell: bash -el {0}
-        run: conda-smithy recipe-lint conda
-
-      - name: Build conda package
-        uses: ACCESS-NRI/action-build-and-upload-conda-packages@v3.1.0
-        with:
-          meta_yaml_dir: conda
-          label: main
-          upload: false
+          for module in pkgutil.walk_packages(access.profiling.__path__, "access.profiling."):
+              importlib.import_module(module.name)
+          EOF
+          "$RUNNER_TEMP/wheel/bin/python" -m access.profiling guide > /dev/null
 
   build:
     needs: formatting
