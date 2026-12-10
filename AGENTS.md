@@ -689,7 +689,7 @@ branch contains a merge commit: rebase a feature branch rather than merging `mai
 (`v*`, to PyPI and the accessnri conda channel): pushing the tag, or publishing a GitHub release with a new tag,
 publishes one, and nothing is built or uploaded locally.
 
-From release 1.0, the repository follows
+From release 1.0 on, the project follows
 [OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow), which
 [Contributing](documentation/docs/pages/developer-guide/contributing.md#branches) lays out with its commands. `main` is
 the one long-lived branch, and a change is a feature branch from it, rebased and merged back with a merge commit, as
