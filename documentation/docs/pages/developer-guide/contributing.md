@@ -104,7 +104,7 @@ are three kinds of them:
 - A feature branch holds one change, such as a new feature, a bug fix or an improvement to the documentation. It
   starts from `main`, and is merged back into `main` through a pull request. Its name is free, except that the prefixes
   `release/` and `hotfix/` are reserved for the other two kinds.
-- A release branch prepares a release, and is named after its version, such as `release/1.0`. It starts from the
+- A release branch prepares a release, and is named after its version, such as `release/1.0.0`. It starts from the
   commit of `main` that the release is made from.
 - A hotfix branch fixes a release that is already published, and is named after the version it makes, such as
   `hotfix/1.0.1`. It starts from the tag of the release it fixes.
@@ -138,7 +138,7 @@ merge commit, which the workflow refuses.
 
 ## Releases
 
-A release is published by pushing a tag that starts with `v`, such as `v1.0`. The `CD` workflow then publishes the
+A release is published by pushing a tag that starts with `v`, such as `v1.0.0`. The `CD` workflow then publishes the
 package on [PyPI](https://pypi.org/project/access-profiling/) and on the [accessnri conda
 channel](https://anaconda.org/accessnri/access-profiling), and Read the Docs builds the documentation of the new
 version. The version of the package is read from the tag by [setuptools-scm](https://setuptools-scm.readthedocs.io/), so
@@ -152,8 +152,8 @@ or from an earlier commit of `main`, and push it:
 
 ```bash
 git fetch origin
-git switch -c release/1.0 origin/main
-git push -u origin release/1.0
+git switch -c release/1.0.0 origin/main
+git push -u origin release/1.0.0
 ```
 
 The fixes that the release needs are then merged into the release branch, as [Branches](#branches) describes. The `CI`
@@ -170,8 +170,8 @@ with the hash of that commit:
 
 ```bash
 git fetch origin
-git tag v1.0 <commit>
-git push origin v1.0
+git tag v1.0.0 <commit>
+git push origin v1.0.0
 ```
 
 Publishing a release on GitHub, with a new tag whose target is that commit, does the same.
@@ -196,7 +196,7 @@ To fix a published release, create a hotfix branch from its tag, and push it:
 
 ```bash
 git fetch origin --tags
-git switch -c hotfix/1.0.1 v1.0
+git switch -c hotfix/1.0.1 v1.0.0
 git push -u origin hotfix/1.0.1
 ```
 
