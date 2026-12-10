@@ -39,6 +39,7 @@ about:
     home: https://github.com/ACCESS-NRI/access-profiling/
     doc_url: https://access-profiling.readthedocs.io/
     dev_url: https://github.com/ACCESS-NRI/access-profiling/
-    license: Apache Software
+    license: Apache-2.0
     license_family: APACHE
+    license_file: LICENSE
     summary: "Tools and utilities to profile the ACCESS climate models."
