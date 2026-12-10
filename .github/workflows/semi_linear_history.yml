@@ -24,6 +24,7 @@ jobs:
       # repository is passed, so that a fork cannot skip the check by naming its branch so.
       - name: Verify there are no merge commits
         env:
+          BASE_REF: ${{ github.base_ref }}
           HEAD_REF: ${{ github.head_ref }}
           SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
@@ -32,7 +33,7 @@ jobs:
             exit 0
           fi
 
-          BASE_SHA="$(git rev-parse "origin/${{ github.base_ref }}")"
+          BASE_SHA="$(git rev-parse "origin/$BASE_REF")"
           HEAD_SHA="${{ github.event.pull_request.head.sha }}"
 
           MERGE_COUNT=$(git rev-list --merges --count "$BASE_SHA..$HEAD_SHA")
