@@ -65,7 +65,9 @@ or hotfix branch, whose branch holds a merge commit. On a branch this session pu
 whenever the base has new commits, not only when GitHub reports it out of date, and never merge the base into it. The
 base is `main`, or the release branch whose release the pull request fixes. A release or hotfix branch is never rebased,
 since its tag would no longer be in the history of `main`: once its tag is pushed, `main` is merged into it instead
-(Releases, in the contributing guide). On anyone else's branch, never rewrite history: ask the author.
+(Releases, in the contributing guide). The exception is a hotfix branch merged into a release branch being prepared,
+whose pull request is retargeted there: `main` is never merged into it, which would put unreleased features into the
+release. On anyone else's branch, never rewrite history: ask the author.
 
 In these cloud sessions git is set with `commit.gpgsign=true` and `gpg.format=ssh`, so a commit and a rebase sign by
 themselves. Before pushing a rewritten commit, check that it is still signed: `git cat-file -p <sha> | grep -q ^gpgsig`.

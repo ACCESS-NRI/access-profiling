@@ -102,7 +102,8 @@ long-lived branch, `main`. Every other branch lasts only as long as the work it 
 deleted. There are three kinds of them:
 
 - A feature branch holds one change, such as a new feature, a bug fix or an improvement to the documentation. It
-  starts from `main`, and is merged back into `main` through a pull request.
+  starts from `main`, and is merged back into `main` through a pull request. Its name is free, except that the prefixes
+  `release/` and `hotfix/` are reserved for the other two kinds.
 - A release branch prepares a release, and is named after its version, such as `release/1.0`. It starts from the
   commit of `main` that the release is made from.
 - A hotfix branch fixes a release that is already published, and is named after the version it makes, such as
@@ -168,17 +169,23 @@ git tag v1.0 <commit>
 git push origin v1.0
 ```
 
+Publishing a release on GitHub, with a new tag whose target is that commit, does the same.
+
 Then merge the release branch into `main` through a pull request, and delete the release branch. The pull request is
 merged with a merge commit, and the release branch is never rebased. This keeps the tagged commit in the history of
-`main`. Otherwise, setuptools-scm would work out the version of the later commits of `main` from an earlier tag. The
-release branch holds the merge commits of the fixes merged into it, so the `Enforce Semi-Linear History` workflow
-passes the pull request of a release or hotfix branch of the repository without checking it.
+`main`. Otherwise, setuptools-scm would work out the version of the later commits of `main` from an earlier tag. A
+release branch that holds no commit of its own has nothing to merge back, since its tag is already on a commit of
+`main`: delete it. The release branch holds the merge commits of the fixes merged into it, so the
+`Enforce Semi-Linear History` workflow passes the pull request of a release or hotfix branch of the repository without
+checking it.
 
 GitHub merges the pull request only once the release branch is up to date with `main`, which it stops being as soon
 as a feature is merged into `main`. Since the release branch is never rebased, bring it up to date by merging `main`
 into it. You can use the "Update branch" button of the pull request, with its default of a merge commit, or a signed
 merge, `git merge -S origin/main`, on the release branch. Do this only once the tag is pushed. Before the tag, the
 merge would put unreleased features into the release.
+
+### Hotfixes
 
 To fix a published release, create a hotfix branch from its tag, and push it:
 
@@ -189,7 +196,11 @@ git push -u origin hotfix/1.0.1
 ```
 
 Commit the fix to the hotfix branch, signed with `git commit -S` unless `commit.gpgsign` already signs it. `main` takes
-only signed commits, and a tagged commit cannot be rewritten. Once the `CI` workflow passes on the tip of the hotfix
-branch, tag that commit with the new version, `v1.0.1`, and push the tag, as for a release. The hotfix branch is then
-merged into `main` and deleted, in the same way as a release branch. Where a release branch is being prepared at that
-time, the hotfix branch is merged into it instead, so that the coming release includes the fix too.
+only signed commits, and a tagged commit cannot be rewritten. Open a pull request from the hotfix branch into `main`, so
+that the fix is reviewed before it is published. Once the `CI` workflow passes on the tip of the hotfix branch, tag that
+commit with the new version, `v1.0.1`, and push the tag, as for a release. The hotfix branch is then merged into `main`
+and deleted, in the same way as a release branch.
+
+Where a release branch is being prepared at that time, the hotfix branch is merged into it instead, so that the coming
+release includes the fix too. Don't merge `main` into the hotfix branch then, since that would put unreleased features
+into the release. Change the base of its pull request to the release branch, and merge it there.

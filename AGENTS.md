@@ -686,24 +686,29 @@ branch (below) and every pull request into one. For a push, GitHub reads the tri
 branch cut from a commit older than them, such as `v0.3`, is tested only through its pull requests. The ruleset of
 `main` requires a pull request's branch to be up to date with `main`, and `semi_linear_history.yml` fails one whose
 branch contains a merge commit: rebase a feature branch rather than merging `main` into it. Releases are tag-driven
-(`v*`, to PyPI and the accessnri conda channel): pushing the tag publishes one, and nothing is built or uploaded
-locally.
+(`v*`, to PyPI and the accessnri conda channel): pushing the tag, or publishing a GitHub release with a new tag,
+publishes one, and nothing is built or uploaded locally.
 
 From release 1.0, the repository follows
 [OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow), which
 [Contributing](documentation/docs/pages/developer-guide/contributing.md#branches) lays out with its commands. `main` is
 the one long-lived branch, and a change is a feature branch from it, rebased and merged back with a merge commit, as
-above. A release is prepared on `release/<version>`, cut from `main`, which takes only the fixes that release needs. The
-commit of its tip that CI passed on is tagged `v<version>` (setuptools-scm reads the version from the tag, so no commit
-sets it), and the branch is then merged into `main` with a merge commit and deleted. A published release is fixed on
-`hotfix/<version>`, cut from its tag, tagged and merged back the same way, but into the release branch where one is
-being prepared, so that release has the fix too. A fix for a release being prepared is therefore a pull request into its
-release branch, not into `main`. A release or hotfix branch is never rebased, which would leave its tag out of the
-history of `main`, and holds the merge commits of what was merged into it: `semi_linear_history.yml` checks the pull
-requests into one as it checks those into `main`, but passes one whose head is a release or hotfix branch of this
-repository without checking it. The ruleset still requires it to be up to date with `main` before it merges, so `main`
-is merged into it ("Update branch", or a signed `git merge`), and only once the tag is pushed: a merge before the tag
-would put unreleased features into the release. The releases up to 0.3 were tagged on `main`.
+above. Its name is free, but for the prefixes `release/` and `hotfix/`, which `semi_linear_history.yml` passes
+unchecked. A release is prepared on `release/<version>`, cut from `main`, which takes only the fixes that release needs.
+The commit of its tip that CI passed on is tagged `v<version>` (setuptools-scm reads the version from the tag, so no
+commit sets it), and the branch is then merged into `main` with a merge commit and deleted. A release branch with no
+commit of its own has nothing to merge, and is only deleted. A published release is fixed on `hotfix/<version>`, cut
+from its tag. Its fix is committed signed, and its pull request into `main` is opened before the tag, so that the fix is
+reviewed before it is published. It is tagged and merged back the same way, but into the release branch where one is
+being prepared, so that release has the fix too: its pull request is retargeted to the release branch, and `main` is not
+merged into it, which would put unreleased features into the release. A fix for a release being prepared is therefore a
+pull request into its release branch, not into `main`. A release or hotfix branch is never rebased, which would leave
+its tag out of the history of `main`, and holds the merge commits of what was merged into it: `semi_linear_history.yml`
+checks the pull requests into one as it checks those into `main`, but passes one whose head is a release or hotfix
+branch of this repository without checking it. The ruleset still requires it to be up to date with `main` before it
+merges into `main`, so `main` is merged into it ("Update branch", or a signed `git merge`), and only once the tag is
+pushed: a merge before the tag would put unreleased features into the release. The releases up to 0.3 were tagged on
+`main`.
 
 `claude.yml` answers an `@claude` mention in an issue, a pull request or a review by someone with write access, for
 example a request to review a pull request against this file. `.github/scripts/claude_reply.py` sends this file, the
