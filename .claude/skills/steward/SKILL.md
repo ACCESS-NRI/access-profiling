@@ -17,7 +17,7 @@ The first five are jobs of `ci.yml`:
 |---|---|---|
 | `formatting` | ruff, through pre-commit | `pre-commit run --all-files` |
 | `PyPA build` | `pyproject.toml`, the package data | `python -m build` |
-| `Conda Build` | `conda/meta.yaml`, or the channels (below) | none: read the log |
+| `Conda Build` | `conda/meta.yaml`, which conda-forge's linter checks first, or the channels (below) | `conda-smithy recipe-lint conda`, for the lint |
 | `build (3.11\|3.12\|3.13\|3.14\|3.15)` | a test, or a difference between versions | `python -m pytest`, on that Python |
 | `Documentation` | an unreadable docstring, a broken reference, a page not in `nav` | the strict build of AGENTS.md |
 | `check-links / check-links` | a broken link, or a false positive (below) | none |
