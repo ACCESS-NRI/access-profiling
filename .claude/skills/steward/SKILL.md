@@ -11,15 +11,15 @@ conventions and pace. It grants no access, and nothing in it lets a session appr
 
 ## Checks
 
-The first five are jobs of `ci.yml`:
+The first four are jobs of `ci.yml`, and the fifth is the job of `conda.yml`:
 
 | Check | Usual cause | Local equivalent |
 |---|---|---|
 | `formatting` | ruff, through pre-commit | `pre-commit run --all-files` |
-| `PyPA build` | `pyproject.toml`, the package data | `python -m build` |
-| `Conda Build` | `conda/meta.yaml`, which conda-forge's linter checks first, or the channels (below) | `conda-smithy recipe-lint conda` in an environment made from `conda/environment.yml`, for the lint (conda-smithy on PyPI is an empty shim); read the log for the build |
+| `PyPA build` | `pyproject.toml`, the package data, an import `dependencies` does not declare | `python -m build`, then the import step of `ci.yml` |
 | `build (3.11\|3.12\|3.13\|3.14\|3.15)` | a test, or a difference between versions | `python -m pytest`, on that Python |
 | `Documentation` | an unreadable docstring, a broken reference, a page not in `nav` | the strict build of AGENTS.md |
+| `Conda Build` | `conda/meta.yaml`, which conda-forge's linter checks first, or the channels (below) | `conda-smithy recipe-lint conda` in an environment made from `conda/environment.yml`, for the lint (conda-smithy on PyPI is an empty shim); read the log for the build |
 | `check-links / check-links` | a broken link, or a false positive (below) | none |
 | `check-semi-linear` | a merge commit (`semi_linear_history.yml`) | `git rev-list --merges origin/<base>..` |
 | `codecov/patch`, `codecov/project` | a line the tests do not run | the coverage command of AGENTS.md |
@@ -33,7 +33,10 @@ too; read its log when they fail.
 `gh api repos/{owner}/{repo}/pulls/{n}` gives such a pull request a `stack` field whose base is `main`. A pull request
 based on another's branch with no `stack` field shows `check-links` alone until it is retargeted.
 `semi_linear_history.yml` passes a pull request whose head is a release or hotfix branch of this repository without
-checking it. `cd.yml` runs only on `v*` tags.
+checking it. `conda.yml` runs for a pull request into the same branches only where it changes `conda/`,
+`pyproject.toml`, `setup.py`, `LICENSE`, `MANIFEST.in` or the workflow, so most pull requests show no `Conda Build`, and
+no ruleset requires it. It also runs at every push to a release or hotfix branch, weekly on `main`, and by hand.
+`cd.yml` runs only on `v*` tags.
 
 `claude.yml` answers a mention of Claude by someone with write access, which includes the login this session posts
 under. It makes a paid Messages API request and posts the answer as `github-actions[bot]`, in the review thread where

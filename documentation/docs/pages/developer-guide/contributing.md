@@ -153,14 +153,16 @@ git switch -c release/1.0 origin/main
 git push -u origin release/1.0
 ```
 
-The fixes that the release needs are then merged into the release branch, as [Branches](#branches) describes. The
-`CI` workflow runs at every push to a release or hotfix branch, and for every pull request into one, as it does for
-`main`. For a push, GitHub reads these triggers from the pushed commit. A branch that starts from a commit made before
-they were added, such as `v0.3`, is therefore tested only through its pull requests.
+The fixes that the release needs are then merged into the release branch, as [Branches](#branches) describes. The `CI`
+workflow runs at every push to a release or hotfix branch, and for every pull request into one, as it does for `main`.
+For a push, GitHub reads these triggers from the pushed commit. A branch that starts from a commit made before they were
+added, such as `v0.3`, is therefore tested only through its pull requests. The `Conda build` workflow, which builds the
+conda recipe, runs at every push to a release or hotfix branch too. Otherwise, it runs only for a pull request that
+changes the files the recipe reads, once a week on `main`, and when it is run by hand.
 
-Once the release is ready, and the `CI` workflow passes on the tip of the release branch, tag the commit it passed on
-with the version. Then push the tag to publish the release. In this example, replace `<commit>` with the hash of that
-commit:
+Once the release is ready, and the `CI` and `Conda build` workflows pass on the tip of the release branch, tag the
+commit they passed on with the version. Then push the tag to publish the release. In this example, replace `<commit>`
+with the hash of that commit:
 
 ```bash
 git fetch origin
@@ -196,9 +198,9 @@ git push -u origin hotfix/1.0.1
 
 Commit the fix to the hotfix branch, signed with `git commit -S` unless `commit.gpgsign` already signs it: `main` takes
 only signed commits, and a tagged commit cannot be rewritten. Open a pull request from the hotfix branch into `main`, so
-that the fix is reviewed before it is published. Once the `CI` workflow passes on the tip of the hotfix branch, tag that
-commit with the new version, `v1.0.1`, and push the tag, as for a release. The hotfix branch is then merged into `main`
-and deleted, in the same way as a release branch.
+that the fix is reviewed before it is published. Once the `CI` and `Conda build` workflows pass on the tip of the hotfix
+branch, tag that commit with the new version, `v1.0.1`, and push the tag, as for a release. The hotfix branch is then
+merged into `main` and deleted, in the same way as a release branch.
 
 Where a release branch is being prepared at that time, the hotfix branch is merged into it instead, so that the coming
 release includes the fix too. Don't merge `main` into the hotfix branch then, since that would put unreleased features

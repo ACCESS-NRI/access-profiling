@@ -1,0 +1,61 @@
+name: Conda build
+
+# Beyond the import of the package with only its declared dependencies, which the PyPA build of CI checks at every pull
+# request, what the conda build checks is the recipe, the files it reads and the world outside the repository (the
+# channels, miniconda, the linter's rules, the build action). So it runs for a pull request that changes one of those
+# files, at every push to a release or hotfix branch, whose commit is tagged only once it has passed (Releases, in the
+# contributing guide), and weekly for what changes outside the repository.
+on:
+  pull_request:
+    branches: [ "main", "release/**", "hotfix/**" ]
+    paths:
+      - "conda/**"
+      - "pyproject.toml"
+      - "setup.py"
+      - "LICENSE"
+      - "MANIFEST.in"
+      - ".github/workflows/conda.yml"
+  push:
+    branches: [ "release/**", "hotfix/**" ]
+  schedule:
+    - cron: "17 20 * * 0"  # Sunday 20:17 UTC, Monday morning in Australia
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PY_VERSION_BUILD: 3.12
+  PIP_UPLOADED_PRIOR_TO: P7D
+
+jobs:
+  conda-build:
+    name: Conda Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup conda environment
+        uses: conda-incubator/setup-miniconda@8ee1f361103df19b6f8c8655fd3967a8ecb162d5 # v4.0.1
+        with:
+          miniconda-version: "latest"
+          python-version: ${{ env.PY_VERSION_BUILD }}
+          environment-file: conda/environment.yml
+          auto-update-conda: false
+          auto-activate-base: false
+          show-channel-urls: true
+          conda-remove-defaults: true
+
+      # Here only, not in cd.yml, whose conda job runs beside the PyPI upload: a failed lint there would leave a
+      # release on PyPI without its conda package. A new conda-smithy release can add a lint, which fails this step
+      # on a pull request that does not touch the recipe.
+      - name: Lint conda recipe
+        shell: bash -el {0}
+        run: conda-smithy recipe-lint conda
+
+      - name: Build conda package
+        uses: ACCESS-NRI/action-build-and-upload-conda-packages@v3.1.0
+        with:
+          meta_yaml_dir: conda
+          label: main
+          upload: false
