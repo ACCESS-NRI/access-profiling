@@ -1,10 +1,11 @@
 name: Conda build
 
 # Beyond the import of the package with only its declared dependencies, which the PyPA build of CI checks at every pull
-# request, what the conda build checks is the recipe, the files it reads and the world outside the repository (the
-# channels, miniconda, the linter's rules, the build action). So it runs for a pull request that changes one of those
-# files, at every push to a release or hotfix branch, whose commit is tagged only once it has passed (Releases, in the
-# contributing guide), and weekly for what changes outside the repository.
+# request, what the conda build checks is the recipe, the packaging files it reads (pyproject.toml, setup.py, LICENSE,
+# MANIFEST.in) and the world outside the repository (the channels, miniconda, the linter's rules, the build action). So
+# it runs for a pull request that changes the recipe, one of those files or this workflow, at every push to a release or
+# hotfix branch, whose commit is tagged only once it has passed (Releases, in the contributing guide), and weekly for
+# what changes outside the repository.
 on:
   pull_request:
     branches: [ "main", "release/**", "hotfix/**" ]
@@ -47,8 +48,9 @@ jobs:
           conda-remove-defaults: true
 
       # Here only, not in cd.yml, whose conda job runs beside the PyPI upload: a failed lint there would leave a
-      # release on PyPI without its conda package. A new conda-smithy release can add a lint, which fails this step
-      # on a pull request that does not touch the recipe.
+      # release on PyPI without its conda package. A new conda-smithy release can add a lint, which fails this step in
+      # the weekly run and at a push to a release or hotfix branch, holding back its tag until the recipe is fixed, and
+      # on a pull request that changes another file this workflow watches, such as pyproject.toml.
       - name: Lint conda recipe
         shell: bash -el {0}
         run: conda-smithy recipe-lint conda

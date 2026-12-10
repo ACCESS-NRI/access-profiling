@@ -43,17 +43,28 @@ jobs:
           python3 -m pip install --upgrade build && python3 -m build
 
       # The one check at every pull request that imports the package with nothing installed but its declared
-      # dependencies: the tests run with the devel and test extras, which bring in more. The job's own pip installs
-      # into the environment, so that PIP_UPLOADED_PRIOR_TO applies as it does elsewhere, but for access-config-utils,
-      # installed first at its latest release, as the tests install it. That pip is upgraded first, as theirs is, since
-      # one too old to know the option would refuse it.
+      # dependencies: the tests run with the devel and test extras, which bring in more. It imports every module, since
+      # `import access.profiling` leaves some out (model_years, nci, models.um_suites), and prints the guide, which
+      # reads the package data. The job's own pip installs into the environment, so that PIP_UPLOADED_PRIOR_TO applies
+      # as it does elsewhere, but for access-config-utils and its dependencies, installed first at their latest
+      # releases, as the tests install them. That pip is upgraded first, as theirs is, since one too old to know the
+      # option would refuse it.
       - name: Import the wheel in an environment of its own
         run: |
           python3 -m pip install --upgrade pip
           python3 -m venv --without-pip "$RUNNER_TEMP/wheel"
           python3 -m pip --python "$RUNNER_TEMP/wheel/bin/python" install --uploaded-prior-to=P0D access-config-utils
           python3 -m pip --python "$RUNNER_TEMP/wheel/bin/python" install dist/*.whl
-          "$RUNNER_TEMP/wheel/bin/python" -c "import access.profiling"
+          "$RUNNER_TEMP/wheel/bin/python" - <<'EOF'
+          import importlib
+          import pkgutil
+
+          import access.profiling
+
+          for module in pkgutil.walk_packages(access.profiling.__path__, "access.profiling."):
+              importlib.import_module(module.name)
+          EOF
+          "$RUNNER_TEMP/wheel/bin/python" -m access.profiling guide > /dev/null
 
   build:
     needs: formatting

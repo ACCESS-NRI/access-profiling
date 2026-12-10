@@ -145,7 +145,10 @@ version. The version of the package is read from the tag by [setuptools-scm](htt
 no commit sets it.
 
 From release 1.0 on, every release is prepared on a release branch. The releases up to 0.3 were tagged on `main`
-directly. To start a release, create its branch from `main`, or from an earlier commit of `main`, and push it:
+directly. Before you start a release, check that the last weekly run of the `Conda build` workflow on `main` passed.
+GitHub tells only the person who last changed the workflow's schedule when that run fails. Otherwise, a failure shows
+first at the push of the release branch, where it holds back the tag. To start a release, create its branch from `main`,
+or from an earlier commit of `main`, and push it:
 
 ```bash
 git fetch origin
@@ -156,9 +159,10 @@ git push -u origin release/1.0
 The fixes that the release needs are then merged into the release branch, as [Branches](#branches) describes. The `CI`
 workflow runs at every push to a release or hotfix branch, and for every pull request into one, as it does for `main`.
 For a push, GitHub reads these triggers from the pushed commit. A branch that starts from a commit made before they were
-added, such as `v0.3`, is therefore tested only through its pull requests. The `Conda build` workflow, which builds the
-conda recipe, runs at every push to a release or hotfix branch too. Otherwise, it runs only for a pull request that
-changes the files the recipe reads, once a week on `main`, and when it is run by hand.
+added, such as `v0.3`, is therefore tested only through its pull requests. The `Conda build` workflow, which lints and
+builds the conda recipe, runs at every push to a release or hotfix branch too. Otherwise, it runs only for a pull
+request that changes `conda/`, `pyproject.toml`, `setup.py`, `LICENSE`, `MANIFEST.in` or the workflow, once a week on
+`main`, and when it is run by hand.
 
 Once the release is ready, and the `CI` and `Conda build` workflows pass on the tip of the release branch, tag the
 commit they passed on with the version. Then push the tag to publish the release. In this example, replace `<commit>`

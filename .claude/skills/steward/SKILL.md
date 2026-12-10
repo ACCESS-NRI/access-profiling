@@ -60,7 +60,8 @@ pull request's:
 - A network error reaching the channels, such as `CondaHTTPError: HTTP 000 CONNECTION FAILED` after read timeouts.
   Re-run the failed job once, never more, and comment if it fails the same way again.
 - A lint that a new conda-smithy release adds, in the `Lint conda recipe` step, on a pull request that does not
-  touch `conda/meta.yaml`: `conda/environment.yml` does not pin conda-smithy. Say so in a comment, quoting the lint.
+  touch `conda/meta.yaml`, or at a push to a release or hotfix branch, whose tag it holds back: `conda/environment.yml`
+  does not pin conda-smithy. Say so in a comment, quoting the lint.
 
 ## History
 
