@@ -1478,6 +1478,59 @@ class TestGeneratedRunsShareNoDirectory:
         assert (root_runs / suite / "log").is_dir()
         assert f"Leaving run directory '{home / 'cylc-run' / suite}' of experiment 'exp-0001'" in caplog.text
 
+    def test_the_run_directories_are_refused_before_the_edits_are_worked_out(self, tmp_path, home):
+        """A study refused for both reasons is told of its run directories, without the files being read."""
+        manager = self.study(tmp_path)
+        manager.add_rose_experiment("u-aa123", run_path=home / "cylc-run")
+        manager.control_options = {"site/gadi.rc": {"no such text": "x"}}
+
+        with pytest.raises(ValueError, match=r"would share a directory"):
+            manager.generate(self.plan(manager))
+
+    def failed_study(self, tmp_path, home):
+        """A study whose suite u-aa123 has come to hold every generated run, as a study generated before the check
+        could, and whose exp-0001 failed."""
+        manager = self.study(tmp_path)
+        manager.add_rose_experiment("u-aa123", run_path=tmp_path / "later")
+        manager.generate(self.plan(manager))
+        TestParseStatus._suite_db(manager.experiments["exp-0001"].run_path, [0, 1])
+        (tmp_path / "later").symlink_to(home / "cylc-run")
+        return manager
+
+    def test_a_failed_experiment_whose_run_a_held_run_holds_is_regenerated(self, tmp_path, home):
+        """It keeps the run directory it has, so it is not compared."""
+        manager = self.failed_study(tmp_path, home)
+
+        outcomes = manager.generate(
+            manager.plan_scaling_experiments(
+                [1.0], cores_per_node=4, walltime=3.0, allocations=WHOLE_BUDGET, regenerate_failed=True
+            )
+        )
+
+        assert outcomes.loc["exp-0001", "outcome"] == "regenerated"
+        conf = manager.experiments["exp-0001"].path / "rose-suite.conf"
+        assert read_section(conf, "jinja2:suite.rc")["CLOCK"] == "'PT3H00M'"
+
+    def test_new_experiments_planned_after_one_regenerated_are_still_refused(self, tmp_path, home):
+        """The plan regenerates exp-0001 first, at 1 node, and plans new experiments at 2 nodes after it."""
+        manager = self.failed_study(tmp_path, home)
+        conf = manager.experiments["exp-0001"].path / "rose-suite.conf"
+        before = conf.read_text()
+
+        with pytest.raises(
+            ValueError,
+            match=r"^The runs of the experiments \['exp-0004', 'exp-0005', 'exp-0006', 'exp-0007'\], in .* would "
+            r"share a directory with the runs of the experiments \['u-aa123'\]",
+        ):
+            manager.generate(
+                manager.plan_scaling_experiments(
+                    [1.0, 2.0], cores_per_node=4, walltime=3.0, allocations=WHOLE_BUDGET, regenerate_failed=True
+                )
+            )
+
+        assert conf.read_text() == before
+        assert json.loads((manager.work_dir / STUDY_FILENAME).read_text())["last_number"] == 3
+
 
 class TestChangingAFileNamedByALink:
     """A file named by a symbolic link is read through it, and the copy has the changed file in place of the link."""
