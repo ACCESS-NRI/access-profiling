@@ -765,7 +765,8 @@ When a task ends in a pull request, its author pushes, opens it, watches it and 
 without asking. It merges only when its user says so, and only after the reviewer's OK names the head commit. The
 review is done by another agent, from a clear context. Each agent signs what it posts on GitHub with its role
 (`_Author agent_`, `_Reviewer agent_`), since the login does not tell them apart: both usually post under their user's,
-or as one bot. Neither guide assumes a tool for reaching GitHub; each ends with the `gh` commands for its steps.
+or as one bot. Neither `create-pr` nor `review-pr` assumes a tool for reaching GitHub; each ends with the `gh` commands
+for its steps.
 
 ## Documentation pages
 

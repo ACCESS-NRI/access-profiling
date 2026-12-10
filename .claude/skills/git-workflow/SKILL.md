@@ -20,7 +20,8 @@ Work on a feature branch, or on the branch your harness names. Its name is free,
 
 - `main`, for a change to the next release;
 - `release/<version>`, for a fix that a release being prepared needs;
-- `hotfix/<version>`, for a fix to a published release, once a maintainer has cut that branch from the release's tag.
+- `hotfix/<version>`, for a fix to a published release, once a repository admin has cut that branch from the
+  release's tag.
 
 ```bash
 git fetch origin
@@ -32,16 +33,20 @@ Never commit to a base itself.
 ## Commits
 
 Every base takes only signed commits. Sign each commit (`git commit -S`), unless `commit.gpgsign` already does. Before
-you push a commit you rewrote, check that it is still signed: `git cat-file -p <sha> | grep -q ^gpgsig`.
+you push a commit you rewrote, check that it is still signed: `git cat-file -p <sha> | grep -q ^gpgsig`. That shows
+only that a signature is there. The rulesets take a signature that GitHub verifies, such as one made with a key on the
+account, so check after the push that GitHub shows every commit of the pull request as verified.
 
 ## Bringing a branch up to date
 
 The rulesets of `main` and of the release and hotfix branches require a pull request's branch to be up to date with its
 base before it merges. `semi_linear_history.yml` fails a branch that contains a merge commit. Bring the branch up to
-date by rebasing it onto its base:
+date by rebasing it onto its base. First take in any commit pushed to the branch that you lack, such as a suggestion
+committed from the review, so that the rebase keeps it:
 
 ```bash
 git fetch origin
+git rebase -S origin/<branch>
 git rebase -S origin/<base>
 git push --force-with-lease --force-if-includes
 ```
@@ -49,15 +54,25 @@ git push --force-with-lease --force-if-includes
 A rebase makes new commits, so `-S` signs them unless `commit.gpgsign` already does. Never merge the base into the
 branch, and never use the "Update branch" button, which adds a merge commit by default.
 
-If a push is refused because the branch on GitHub holds a commit you lack, such as a suggestion committed from the
-review, take it in with `git pull --rebase -S` and push again. Never force over it.
+If a push is refused because the branch on GitHub holds a commit you lack, never force over it. Where the push held
+new commits only, take the commit in with `git pull --rebase -S` and push again. Where it held a rebase, don't pull:
+`git pull --rebase` would copy the base's new commits onto the branch, as commits of its own. Start again from the
+branch on GitHub instead, and rebase it as above:
+
+```bash
+git fetch origin
+git switch -C <branch> origin/<branch>
+```
+
+This drops the local commits that were never pushed, so push new commits before you bring the branch up to date.
 
 A branch whose base is another pull request's branch is rebased whenever that branch is, with
 `git rebase --onto <new head of the base> <old head of the base>`. Once its base merges, it is rebased onto the branch
 that the base merged into, leaving out any merge commit it carries.
 
-This is for a feature branch only. A release or hotfix branch is never rebased, since its tag would no longer be in the
-history of `main`, and it refuses a force push from anyone.
+This is for a feature branch you pushed. On anyone else's, never rewrite history: ask its author. A release or hotfix
+branch is never rebased, since its tag would no longer be in the history of `main`, and it refuses a force push from
+anyone.
 
 ## Merging
 
@@ -71,8 +86,8 @@ before a merge holds all the same.
 
 ## What is never an agent's
 
-These steps are a maintainer's, and the Commands section of `AGENTS.md` says when each is taken. Where one comes up,
-tell the user, and don't take it:
+These steps are a repository admin's, and the Commands section of `AGENTS.md` says when each is taken. Where one comes
+up, tell the user, and don't take it:
 
 - creating a release or hotfix branch;
 - pushing a `v*` tag, which publishes the release on PyPI and the accessnri conda channel;
