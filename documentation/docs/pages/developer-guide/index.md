@@ -253,7 +253,8 @@ fails, because the engine may have created some of the experiments. A subclass c
 to check beforehand. It overrides `_refuse_plans`, which the manager calls with the plans before it writes
 anything, and raises there. A call that is refused in this way takes no number. For example, this is where
 `PayuManager` refuses a manager that has no `lab_dir`. `CylcRoseManager` works out there the text of every file
-that it would write, so that a change that cannot be made is refused before a number is taken. By default,
+that it would write, so that a change that cannot be made is refused before a number is taken. It also refuses there
+an experiment whose run would share a directory with the run of an experiment that the study holds. By default,
 `_refuse_plans` refuses nothing.
 
 [`plan_experiments`][access.profiling.manager.ProfilingManager.plan_experiments] goes the same way, without a

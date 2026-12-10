@@ -1458,6 +1458,26 @@ class TestGeneratedRunsShareNoDirectory:
 
         assert list(manager.experiments) == ["u-bb456", "u-aa123", "exp-0001", "exp-0002", "exp-0003"]
 
+    def test_where_a_root_dir_puts_the_runs_is_not_foreseen(self, tmp_path, home, caplog):
+        """Rose makes `~/cylc-run/<suite>` a link to `<root-dir>/cylc-run/<suite>` only when the suite runs, after it
+        was generated, so `<root-dir>/cylc-run` is not seen to hold the new runs. Deleting one leaves its run then."""
+        root_runs = tmp_path / "scratch" / "ab12" / "user" / "cylc-run"
+        root_runs.mkdir(parents=True)
+        (home / "cylc-run").mkdir(parents=True)
+        manager = self.study(tmp_path)
+        manager.add_rose_experiment("u-aa123", run_path=root_runs)
+
+        manager.generate(self.plan(manager))
+        suite = suite_of(manager, "exp-0001")
+        (root_runs / suite / "log").mkdir(parents=True)
+        (home / "cylc-run" / suite).symlink_to(root_runs / suite)
+        with caplog.at_level(logging.WARNING):
+            manager.delete_experiments(experiments=["exp-0001"])
+
+        assert list(manager.experiments) == ["u-bb456", "u-aa123", "exp-0002", "exp-0003"]
+        assert (root_runs / suite / "log").is_dir()
+        assert f"Leaving run directory '{home / 'cylc-run' / suite}' of experiment 'exp-0001'" in caplog.text
+
 
 class TestChangingAFileNamedByALink:
     """A file named by a symbolic link is read through it, and the copy has the changed file in place of the link."""

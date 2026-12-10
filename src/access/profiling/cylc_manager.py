@@ -926,7 +926,7 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
                 checked.add(check)
 
     def _refuse_plans(self, plans: list[ExperimentPlan]) -> None:
-        """Refuses the planned experiments whose changes could not be written into a copy of the control suite.
+        """Refuses the planned experiments whose changes could not be written, or whose runs would share a directory.
 
         Everything `_create_experiments` would write is worked out, and nothing is written, so that a call refused
         here takes no number. What is worked out is kept for `_create_experiments`, called next with the same plans.
@@ -935,7 +935,10 @@ class CylcRoseManager(ProfilingManager[RoseSuiteConfiguration]):
         too, as `add_rose_experiment` refuses such a suite: a directory of one run would be, hold or be in a directory
         of the other, once every link is followed. Deleting either experiment would then leave its run directory, as
         `_delete_experiments` says. An experiment being regenerated keeps the run directory it has, and is not
-        compared.
+        compared. The run directory of a new experiment, `~/cylc-run/<suite name>`, is compared where it leads before
+        the suite has run. Where a `root-dir` is set, Rose makes it a link to `<root-dir>/cylc-run/<suite name>` only
+        when the suite runs, so a held run directory that holds or is in that one, such as `<root-dir>/cylc-run`, is
+        not foreseen. The `root-dir` is not read here, since it can also be set in the site or user `rose.conf`.
 
         Args:
             plans (list[ExperimentPlan]): The experiments about to be created.
