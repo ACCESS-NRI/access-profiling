@@ -379,10 +379,15 @@ guide with the change.
   nothing is ever written through a link. A link to a directory on the way is refused (`_source_file`). The suite is
   named `<application name>-<8 hex digits of the working directory>-<name>` (`_suite_name`), since `rose suite-run`
   names a suite after its directory and Cylc runs every suite of a user in `~/cylc-run/<suite name>`, which is the
-  experiment's `run_path`. `_edits` works out the text of every file a call changes and writes nothing: it is what
-  `_refuse_plans` checks and what `_create_experiments` writes, so the two cannot disagree, and `_refuse_plans` keeps it
-  (`_checked`) for `_create_experiments` to write, since a large `.conf` takes seconds to read. It keys each file by its
-  path as `PurePosixPath` writes it (`_by_file`), so that `./rose-suite.conf` is changed in layers with
+  experiment's `run_path` (`_generated_run_path`). `_refuse_plans` refuses a new experiment whose run would share a
+  directory with the run of an experiment held, compared as `add_rose_experiment` compares a suite's
+  (`_run_directories`, `_overlap`), since deleting either would leave its run directory (`_why_left`). A regenerated
+  experiment keeps its run directory and is not compared. The new run directory is compared where it leads before the
+  suite runs, so where a `root-dir` is set, whose link Rose makes only then, a held run directory such as
+  `<root-dir>/cylc-run` is not foreseen. `_edits` works out the text of every file a call changes and writes nothing: it
+  is what `_refuse_plans` checks and what `_create_experiments` writes, so the two cannot disagree, and `_refuse_plans`
+  keeps it (`_checked`) for `_create_experiments` to write, since a large `.conf` takes seconds to read. It keys each
+  file by its path as `PurePosixPath` writes it (`_by_file`), so that `./rose-suite.conf` is changed in layers with
   `rose-suite.conf` rather than from the control's text apart, and refuses one set of changes naming a file in two ways.
   A `.conf` file is edited with `RoseConfParser` (`{section: {key: value}}`, `""` for no section, an ignored setting
   enabled where it stands, and one written more than once set where it is written last, with `RoseConfig.enable`, which

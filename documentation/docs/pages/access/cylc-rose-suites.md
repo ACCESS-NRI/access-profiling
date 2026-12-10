@@ -370,6 +370,19 @@ Rose puts the run there, and makes `~/cylc-run/<suite>` a link to it. The copy l
 version control system, `.git` and `.svn`. It keeps the symbolic links of the suite as links, other than those of
 the files that the changes name, and the files keep their permissions.
 
+Generation refuses an experiment whose run would share a directory with the run of an experiment that the study holds,
+as [Deleting experiments](#deleting-experiments) describes. Deleting either experiment would otherwise leave its run
+directory. This happens, for example, where you registered a suite with `~/cylc-run` itself as its run directory,
+which [Suites prepared by hand](#suites-prepared-by-hand) advises against. Nothing is generated then, and the study
+takes no number. An experiment that `regenerate_failed` creates again, as
+[Running failed suites again](#running-failed-suites-again) describes, keeps its run directory, so it is not compared.
+
+The run directory of a new experiment is compared where it leads when the experiment is generated, before its suite
+has run. Where a `root-dir` is set, Rose makes `~/cylc-run/<suite>` a link to `<root-dir>/cylc-run/<suite>` only when
+the suite runs. Generation does not read the `root-dir`, which can also be set in the site or user `rose.conf`. This
+means that it cannot tell that a run directory such as `<root-dir>/cylc-run` holds the new runs. Deleting such an
+experiment still leaves its run directory, with a warning.
+
 ## Running the suites
 
 [`run_experiments`][access.profiling.cylc_manager.CylcRoseManager.run_experiments] runs every NEW suite with
@@ -614,9 +627,11 @@ deletes the directory. A path that ends in `..`, such as `~/cylc-run/<suite>/..`
 suite's run, so it is refused, and so are `.` and `/`. Cylc runs each suite in directories of its own, so a path whose
 run shares a directory with the run of another experiment of the study is refused as well, as
 [Deleting experiments](#deleting-experiments) describes. For example, a link to the run directory of another suite is
-refused, and so is the `share` directory of another suite, even where Rose put it on `/scratch`. The experiments that
-you generate later are not compared with it, so name the run directory of the suite itself, rather than a directory
-that holds it, such as `~/cylc-run`. The directory does not have to exist yet:
+refused, and so is the `share` directory of another suite, even where Rose put it on `/scratch`. Generating
+experiments later refuses those whose runs would share a directory with it, as
+[Where the experiments are](#where-the-experiments-are) describes. That check cannot foresee where a `root-dir` puts
+their runs. For this reason, name the run directory of the suite itself, rather than a directory that holds it, such
+as `~/cylc-run`, or `<root-dir>/cylc-run` on `/scratch`. The directory does not have to exist yet:
 
 ```python
 suite = "am3-n96e-24x24-io0"
@@ -686,6 +701,7 @@ These are the messages you may see when you generate and run the experiments of 
 | `The changes set ... to ..., which is not a string. ...` | A value of a Rose configuration is given as a number. Give it as a string, as the file is to state it. |
 | `The changes name the file ..., which is reached through the symbolic link ... to a directory. ...` | Writing the file would change a file in the directory that the link leads to. Name the file through that directory instead, if it is in the suite. |
 | `The name of the application, '...', cannot begin the name of a suite, ...` | The name has a character that the name of a directory of a suite cannot have. Give the configuration another name. |
+| `The runs of the experiments [...], in '.../<suite name>', would share a directory with the runs of the experiments [...], ...` | A suite that you registered has a run directory that is, holds or is in the run directory of an experiment to generate, once the links are followed. For example, `~/cylc-run` holds them all. Forget it with `forget_experiment`, and register it again with the run directory of the suite itself, as in [Suites prepared by hand](#suites-prepared-by-hand). |
 | `ROSE_SUITE_OPT_CONF_KEYS is set, to '...'. ...` | Rose would apply the optional configurations of these keys over every suite, and generation did not check them. Unset the variable, or add its keys to `opts=`, as in [Running the suites](#running-the-suites). |
 | `ROSE_APP_OPT_CONF_KEYS is set, to '...'. ...` | Rose would apply the optional configurations of these keys over the app of each task that the variable reaches, and generation did not check them. Unset the variable, or add its keys to the `opts=` of the app's `rose-app.conf`, as in [Running the suites](#running-the-suites). |
 | `[exp-...] [FAIL] Suite "..." appears to be running` | Cylc is still running the failed suite that you asked to run again. Stop it with `cylc stop --kill`, as in [Running failed suites again](#running-failed-suites-again). |
