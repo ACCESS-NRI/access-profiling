@@ -731,13 +731,16 @@ on `main`.
 **Four rulesets protect the release and hotfix branches and the `v*` tags**, besides the one of `main`. Two hold for
 everyone: `release and hotfix history` refuses a force push and an unsigned commit, and `release tags` refuses moving or
 deleting a tag. Repository admins bypass the other two: `release and hotfix changes` (a pull request merged with a merge
-commit, up to date, its review threads resolved, signed, past `main`'s required checks and `Conda Build`, and no
-deletion) and `release tag creation` (no new tag). That makes the steps with no pull request an admin's: creating a
-release or hotfix branch, merging `main` into a release branch or a release branch into a hotfix branch retargeted to
-it, committing a hotfix directly, deleting a branch merged back, and pushing a tag. Creating a branch is one because the
-required checks hold at creation too, and `check-semi-linear` and `check-links / check-build-status` run only for pull
-requests, so no commit a branch is cut from has them. A bypass covers a whole ruleset, so a rule that must hold for
-admins too goes in one nobody bypasses. The rulesets live in the repository's settings, not in a file.
+commit, up to date, its review threads resolved, signed, past `main`'s required checks, copied into it by hand, and
+`Conda Build`, and no deletion) and `release tag creation` (no new tag). A required check added to, renamed in or
+removed from the workflows is therefore changed in the rulesets of both `main` and the release and hotfix branches. A
+check left in a ruleset that no workflow reports holds every pull request there pending. That makes the steps with no
+pull request an admin's: creating a release or hotfix branch, merging `main` into a release branch or a release branch
+into a hotfix branch retargeted to it, committing a hotfix directly, deleting a branch merged back, and pushing a tag.
+Creating a branch is one because the required checks hold at creation too, and `check-semi-linear` and
+`check-links / check-build-status` run only for pull requests, so no commit a branch is cut from has them. A bypass
+covers a whole ruleset, so a rule that must hold for admins too goes in one nobody bypasses. The rulesets live in the
+repository's settings, not in a file.
 
 `claude.yml` answers an `@claude` mention in an issue, a pull request or a review by someone with write access, for
 example a request to review a pull request against this file. `.github/scripts/claude_reply.py` sends this file, the

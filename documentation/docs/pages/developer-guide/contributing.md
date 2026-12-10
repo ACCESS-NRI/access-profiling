@@ -219,20 +219,22 @@ hotfix is pushed. Before the tag, the merge would put the changes of the coming 
 
 ### Rulesets
 
-Besides the ruleset of `main`, four rulesets in the settings of the repository protect the release and hotfix branches
-and the tags of the releases:
+A ruleset is a set of rules that GitHub enforces on the branches or tags whose names match it. The people a ruleset
+lists can bypass it, which means that its rules don't apply to them. Besides the ruleset of `main`, four rulesets in the
+settings of the repository protect the release and hotfix branches and the tags of the releases:
 
 - **release and hotfix history**: nobody can force-push a release or hotfix branch, which would drop a tagged commit
   from its history, and the branch takes only signed commits.
 - **release and hotfix changes**: a release or hotfix branch changes only through a pull request, merged with a merge
   commit. The pull request merges only once its branch is up to date, every review thread is resolved, and it has
-  passed the checks that `main` requires and the `Conda Build` job. The branch cannot be deleted. Creating a branch is
-  held to the same checks, and two of them, `check-semi-linear` and `check-links / check-build-status`, come only from
-  pull requests. The commit that a release or hotfix branch starts from has never had them, so only an admin can create
-  such a branch.
+  passed the checks that `main` requires and the `Conda Build` job. These checks are copied by hand from the ruleset of
+  `main`, so a check added to, renamed in or removed from the workflows is changed in both rulesets. The branch cannot
+  be deleted. Creating a branch is held to the same checks, and two of them, `check-semi-linear` and
+  `check-links / check-build-status`, come only from pull requests. The commit that a release or hotfix branch starts
+  from has never had them, so only an admin can create such a branch.
 - **release tags**: nobody can move or delete a tag that starts with `v`. To remove one pushed by mistake, an admin
-  first sets the enforcement of this ruleset to Disabled. PyPI never takes the same version twice, so the version of
-  such a tag cannot be published again anyway.
+  first sets the enforcement of this ruleset to Disabled, which turns its rules off. PyPI never takes the same version
+  twice, so the version of such a tag cannot be published again anyway.
 - **release tag creation**: only a repository admin can create a tag that starts with `v`, and so publish a release.
 
 Repository admins can bypass the second and the fourth. That makes the steps above that go through no pull request

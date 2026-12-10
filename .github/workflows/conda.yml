@@ -52,8 +52,9 @@ jobs:
   conda-build:
     name: Conda Build
     needs: recipe-changed
-    # recipe-changed runs only for a pull request into main: for any other event, it is skipped and the build runs
-    if: ${{ !cancelled() && (github.base_ref != 'main' || needs.recipe-changed.outputs.changed == 'true') }}
+    # recipe-changed runs only for a pull request into main: for any other event, it is skipped and the build runs. The
+    # build is left out only where it answers false, so that a recipe change is still built where it fails to answer
+    if: ${{ !cancelled() && (github.base_ref != 'main' || needs.recipe-changed.outputs.changed != 'false') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
