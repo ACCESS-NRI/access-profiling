@@ -8,9 +8,9 @@ authors = [
   {name = "Edward Yang", email="edward.yang@anu.edu.au"},  
 ]
 readme = "README.md"
+license = "Apache-2.0"
 keywords = ["profiling", "performance", "parallel", "hpc", "scaling", "access", "climate"]
 classifiers = [
-    "License :: OSI Approved :: Apache Software License",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
