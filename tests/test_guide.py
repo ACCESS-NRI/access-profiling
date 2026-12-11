@@ -17,7 +17,7 @@ from unittest import mock
 import pytest
 
 import access.profiling
-from access.profiling.__main__ import main
+from access.profiling.__main__ import _main
 from access.profiling.cylc_manager import CylcRoseManager
 from access.profiling.experiment import StudyPlan
 from access.profiling.model_years import model_years_per_day
@@ -150,14 +150,14 @@ class TestPrintingTheGuide:
     """`python -m access.profiling guide` prints the guide that ships with the package."""
 
     def test_the_command_prints_the_guide(self, capsys):
-        assert main(["guide"]) == 0
+        assert _main(["guide"]) == 0
 
         assert capsys.readouterr().out == GUIDE
         assert GUIDE.startswith("# Writing a study notebook\n")
 
     @pytest.mark.parametrize("arguments", [[], ["help"], ["guide", "again"]])
     def test_any_other_command_prints_the_usage(self, capsys, arguments):
-        assert main(arguments) == 2
+        assert _main(arguments) == 2
 
         captured = capsys.readouterr()
         assert (captured.out, captured.err) == ("", "Usage: python -m access.profiling guide\n")

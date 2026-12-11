@@ -13,7 +13,7 @@ from importlib.resources import files
 _USAGE = "Usage: python -m access.profiling guide"
 
 
-def main(arguments: list[str]) -> int:
+def _main(arguments: list[str]) -> int:
     """Prints the guide, given the one command there is.
 
     Args:
@@ -30,4 +30,4 @@ def main(arguments: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(_main(sys.argv[1:]))
