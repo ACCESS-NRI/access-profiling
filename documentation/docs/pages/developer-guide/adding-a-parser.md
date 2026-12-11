@@ -3,7 +3,9 @@
 Does your application write its timings in a format that the package cannot read? Then you need a new parser. In
 this tutorial we write one for a simple table of timings. We then look at the other kinds of data a parser can
 return, and at how an application uses a parser. For complete examples, see the parsers in
-`src/access/profiling/*_parser.py`.
+`src/access/profiling/*_parser.py`. Our code imports what the package exports from `access.profiling`, as your own
+code does. A parser added to the package itself imports every name from the module that defines it instead, as those
+parsers do.
 
 ## The parser class
 
@@ -26,8 +28,9 @@ parser uses those four:
 import re
 from pathlib import Path
 
+from access.profiling import ProfilingParser
 from access.profiling.metrics import count, tavg, tmax, tmin
-from access.profiling.parser import ProfilingData, ProfilingParser
+from access.profiling.parser import ProfilingData
 
 LINE = re.compile(r"(?P<region>\S+)\s+(?P<calls>\d+)\s+(?P<min>[\d.]+)\s+(?P<max>[\d.]+)\s+(?P<mean>[\d.]+)")
 
@@ -71,7 +74,7 @@ To get the same dataset that the manager would store, use a
 the current directory. If you saved it somewhere else, adapt the path:
 
 ```python
-from access.profiling.experiment import ProfilingLog
+from access.profiling import ProfilingLog
 
 print(ProfilingLog(Path("timings.txt"), TimingTableParser()).parse())
 ```
@@ -105,7 +108,7 @@ What if your log has something that the predefined metrics do not cover? In that
 ```python
 from pint import Unit
 
-from access.profiling.metrics import ProfilingMetric
+from access.profiling import ProfilingMetric
 
 tavg_max_pe = ProfilingMetric("tavg_max_pe", Unit("second"), "Maximum across PEs of the mean time per call")
 ```
@@ -135,7 +138,7 @@ To use the parser, an application has to know about it. Each application lists i
 the atmosphere:
 
 ```python
-from access.profiling.application import LogSpec, log_at
+from access.profiling import LogSpec, log_at
 
 LogSpec("timings", log_at("atmosphere/timings.txt"), TimingTableParser(), component="atm")
 ```

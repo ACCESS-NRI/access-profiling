@@ -3,19 +3,15 @@ name: Conda build
 # Beyond the import of the package with only its declared dependencies, which the PyPA build of CI checks at every pull
 # request, what the conda build checks is the recipe, the packaging files it reads (pyproject.toml, setup.py, LICENSE,
 # MANIFEST.in) and the world outside the repository (the channels, miniconda, the linter's rules, the build action). So
-# it runs for a pull request that changes the recipe, one of those files or this workflow, at every push to a release or
-# hotfix branch, whose commit is tagged only once it has passed (Releases, in the contributing guide), and weekly for
-# what changes outside the repository.
+# it runs for a pull request into main that changes the recipe, one of those files or this workflow, or where
+# recipe-changed fails to answer, for every pull request into a release or hotfix branch, whose ruleset requires it, at
+# every push to one, whose commit is tagged only once it has passed (Releases, in the contributing guide), and weekly
+# for what changes outside the repository.
 on:
+  # No paths filter: a required check whose workflow it skips stays pending, so a pull request into a release branch
+  # that changes none of those files could not be merged. The recipe-changed job filters the pull requests into main.
   pull_request:
     branches: [ "main", "release/**", "hotfix/**" ]
-    paths:
-      - "conda/**"
-      - "pyproject.toml"
-      - "setup.py"
-      - "LICENSE"
-      - "MANIFEST.in"
-      - ".github/workflows/conda.yml"
   push:
     branches: [ "release/**", "hotfix/**" ]
   schedule:
@@ -30,27 +26,56 @@ env:
   PIP_UPLOADED_PRIOR_TO: P7D
 
 jobs:
+  recipe-changed:
+    name: Recipe changed
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      changed: ${{ steps.files.outputs.changed }}
+    steps:
+      - id: files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')
+          recipe='^(conda/|(pyproject\.toml|setup\.py|LICENSE|MANIFEST\.in|\.github/workflows/conda\.yml)$)'
+          if grep -qE "$recipe" <<<"$files"; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
   conda-build:
     name: Conda Build
+    needs: recipe-changed
+    # recipe-changed runs only for a pull request into main: for any other event, it is skipped and the build runs. The
+    # build is left out only where it answers false, so that a recipe change is still built where it fails to answer
+    if: ${{ !cancelled() && (github.base_ref != 'main' || needs.recipe-changed.outputs.changed != 'false') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
       - name: Setup conda environment
-        uses: conda-incubator/setup-miniconda@8ee1f361103df19b6f8c8655fd3967a8ecb162d5 # v4.0.1
+        uses: conda-incubator/setup-miniconda@be893c923ea9cf1cf7cd510fbdde27c7e18cbdcb # v4.1.0
         with:
           miniconda-version: "latest"
           python-version: ${{ env.PY_VERSION_BUILD }}
           environment-file: conda/environment.yml
           auto-update-conda: false
-          auto-activate-base: false
+          auto-activate: false
           show-channel-urls: true
           conda-remove-defaults: true
 
       # Here only, not in cd.yml, whose conda job runs beside the PyPI upload: a failed lint there would leave a
       # release on PyPI without its conda package. A new conda-smithy release can add a lint, which fails this step in
-      # the weekly run and at a push to a release or hotfix branch, holding back its tag until the recipe is fixed, and
-      # on a pull request that changes another file this workflow watches, such as pyproject.toml.
+      # the weekly run and at a push to a release or hotfix branch, holding back its tag until the recipe is fixed, on a
+      # pull request into one, and on a pull request into main that changes another file recipe-changed looks for, such
+      # as pyproject.toml.
       - name: Lint conda recipe
         shell: bash -el {0}
         run: conda-smithy recipe-lint conda

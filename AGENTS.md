@@ -94,7 +94,7 @@ src/access/profiling/
 
   ── the cost and the speed of the ACCESS models on Gadi: computed from the results, never parsed ──
   run_length.py         MODEL_YEARS (the key of ParsedExperiment.attrs), run_length_years, the model_year unit
-  model_years.py        model_years_per_day, with_model_years_per_day; job_times and known_model_years, which nci
+  model_years.py        model_years_per_day, with_model_years_per_day; _job_times and _known_model_years, which nci
                         shares
   nci.py                GADI_CHARGE_RATES (the SU per CPU-hour of each queue of Gadi's CPU nodes), the SU unit,
                         service_units, service_units_per_model_year, with_cost
@@ -200,7 +200,7 @@ guide with the change.
   its hours x the rate of the queue in `GADI_CHARGE_RATES`) and, where the model years of a run are known,
   `service_units_per_model_year`. `model_years.with_model_years_per_day(results, *, job)` adds `"throughput"`, with
   `model_years_per_day` where the model years are known; it needs no `ncpus`. They read the job's time and the model
-  years with `job_times` and `known_model_years`, in `model_years.py`. No other region is costed: `ncpus` is the CPUs
+  years with `_job_times` and `_known_model_years`, in `model_years.py`. No other region is costed: `ncpus` is the CPUs
   of the whole job, which no component uses on its own, so don't charge a region at them. The job is named by the
   study, since no log records the walltime PBS charges: Payu's `payu_total_duration_seconds`, or the UM task's region
   of a Rose suite. `SU` (`nci.py`) and `model_year` (`run_length.py`) are dimensions of their own in pint's
@@ -325,7 +325,7 @@ guide with the change.
   (`_found_later`), so that an experiment in a colleague's study can be added and forgotten. Any other error, such as
   a full disk, is raised, with the experiments held as they were before the call, so that it can be made again.
 - **Each of the two files states the version of its own format** (`RECORD_VERSION`, `STUDY_VERSION`), and
-  `read_versioned` refuses a file that states another one, or none, naming the file. The record states its own
+  `_read_versioned` refuses a file that states another one, or none, naming the file. The record states its own
   because it is written once and read from an archive long after, by whatever version of the package is installed
   then, while the study file is rewritten at every call and cannot speak for it. A change to what either file holds
   is a new version, and a reader for the old one. The exception is what a history entry's `control` and `engine`
@@ -479,8 +479,8 @@ guide with the change.
   INFO. So are a link followed to nothing, a link whose target holds it or a link followed on the way to it, which would
   be followed for ever, a link in or into a loop of links, which the filter cannot resolve once the loop is extracted
   (`_leads_into_a_loop`), and anything that is not a regular file, a directory or a link, such as a named pipe, which
-  the filter refuses (`experiment_directory_walker`). The archive holds `experiment/` and `runs/` themselves, so that it
-  extracts as an experiment even where every file is left out. `exclude_dirs` and `exclude_files` are matched against
+  the filter refuses (`_experiment_directory_walker`). The archive holds `experiment/` and `runs/` themselves, so that
+  it extracts as an experiment even where every file is left out. `exclude_dirs` and `exclude_files` are matched against
   the paths in the archive, never the absolute ones. Where the number of CPUs cannot be read when archiving, the
   archive's record leaves it null, with a warning, rather than stopping the other experiments being archived.
   `archive_experiments` refuses an `archive_dir` that is the `work_dir`, before archiving anything, since it copies
@@ -597,7 +597,7 @@ guide with the change.
   cores of another submodel or have the layout of its runs not read back.
 - **Logging** is `logging.getLogger(__name__)` in each module that logs, with no handlers and no `warnings.warn`: a
   warning to the user is a `logger.warning`. Tests assert on `caplog.text`, so rewording a message can fail one.
-  `show_versions` and `__main__.main` are the only functions that print, since printing is all they do.
+  `show_versions` and `__main__._main` are the only functions that print, since printing is all they do.
 
 ## Tests
 
@@ -691,37 +691,68 @@ pull request into one. The PyPA build's wheel is then installed in an environmen
 dependencies, where every module of it is imported. For a push, GitHub reads the triggers from the pushed commit, so a
 branch cut from a commit older than them, such as `v0.3`, is tested only through its pull requests. The conda recipe is
 linted and built by a workflow of its own (`.github/workflows/conda.yml`), since beyond that import, what it checks
-depends on the recipe and on the world outside the repository. It runs for a pull request that changes `conda/`,
-`pyproject.toml`, `setup.py`, `LICENSE`, `MANIFEST.in` or the workflow, at every push to a release or hotfix branch,
-weekly on `main`, and by hand. Its Conda Build job lints the recipe with conda-forge's linter,
-`conda-smithy recipe-lint conda`, before it builds the package, and a lint fails the job. GitHub reports a failed
-scheduled run only to whoever last changed the workflow's `cron` line, so check the last run on `main` before cutting a
-release branch. A release or hotfix commit is tagged once both CI and Conda build have passed on a push of it. The
-ruleset of `main` requires a pull request's branch to be up to date with `main`, and `semi_linear_history.yml` fails one
-whose branch contains a merge commit: rebase a feature branch rather than merging `main` into it. Releases are
+depends on the recipe and on the world outside the repository. It runs for a pull request into `main` that changes
+`conda/`, `pyproject.toml`, `setup.py`, `LICENSE`, `MANIFEST.in` or the workflow, or where `recipe-changed` fails to
+answer, for every pull request into a release or hotfix branch, at every push to one, weekly on `main`, and by hand. The
+pull requests into `main` are filtered by its `recipe-changed` job, not by a `paths` filter: the ruleset of a release or
+hotfix branch requires `Conda Build`, and a required check whose workflow a filter skips stays pending, so a pull
+request there that changes none of them could never merge. Its Conda Build job lints the recipe with conda-forge's
+linter, `conda-smithy recipe-lint conda`, before it builds the package, and a lint fails the job. GitHub reports a
+failed scheduled run only to whoever last changed the workflow's `cron` line, so check the last run on `main` before
+cutting a release branch. A release or hotfix commit is tagged once both CI and Conda build have passed on a push of it.
+The ruleset of `main` requires a pull request's branch to be up to date with `main`, and `semi_linear_history.yml` fails
+one whose branch contains a merge commit: rebase a feature branch rather than merging `main` into it. Releases are
 tag-driven (`v*`, to PyPI and the accessnri conda channel): pushing the tag, or publishing a GitHub release with a new
-tag, publishes one, and nothing is built or uploaded locally.
+tag, publishes one, and nothing is built or uploaded locally. Only a repository admin can push a `v*` tag, and nobody
+can move or delete one.
 
-From release 1.0 on, the project follows
+From release 1.0.0 on, the project follows
 [OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow), which
-[Contributing](documentation/docs/pages/developer-guide/contributing.md#branches) lays out with its commands. `main` is
+[Contributing](documentation/docs/pages/developer-guide/contributing.md#branches) lays out with its commands, and
+[`.claude/skills/git-workflow/SKILL.md`](.claude/skills/git-workflow/SKILL.md) with the steps an agent takes. `main` is
 the one long-lived branch, and a change is a feature branch from it, rebased and merged back with a merge commit, as
-above. Its name is free, but for the prefixes `release/` and `hotfix/`, which `semi_linear_history.yml` passes
-unchecked. A release is prepared on `release/<version>`, cut from `main`, which takes only the fixes that release needs.
-The commit of its tip that CI and Conda build passed on is tagged `v<version>` (setuptools-scm reads the version from
-the tag, so no commit sets it). The branch is then merged into `main` with a merge commit and deleted. A release branch
-with no commit of its own has nothing to merge, and is only deleted. A published release is fixed on `hotfix/<version>`,
-cut from its tag. Its fix is committed signed, and its pull request into `main` is opened before the tag, so that the
-fix is reviewed before it is published. It is tagged and merged back the same way, but into the release branch where one
-is being prepared, so that release has the fix too: its pull request is retargeted to the release branch, and `main` is
-not merged into it, which would put unreleased features into the release. A fix for a release being prepared is
-therefore a pull request into its release branch, not into `main`. A release or hotfix branch is never rebased, which
-would leave its tag out of the history of `main`, and holds the merge commits of what was merged into it:
-`semi_linear_history.yml` checks the pull requests into one as it checks those into `main`, but passes one whose head is
-a release or hotfix branch of this repository without checking it. The ruleset still requires it to be up to date with
-`main` before it merges into `main`, so `main` is merged into it ("Update branch", or a signed `git merge`), and only
-once the tag is pushed: a merge before the tag would put unreleased features into the release. The releases up to 0.3
-were tagged on `main`.
+above. Its name is free, but for the prefixes `release/`, `hotfix/` and `merge-back-`. A release is prepared on
+`release/<version>`, cut from `main` by anyone with write access, which takes only the fixes that release needs, each
+through a pull request. The commit of its tip that CI and Conda build passed on is tagged `v<version>` (setuptools-scm
+reads the version from the tag, so no commit sets it). It is then merged back through `merge-back-<version>`, cut from
+the release branch once its tag is pushed, whose pull request into `main` is merged with a merge commit, as
+[OneFlow's article on GitHub](https://www.endoflineblog.com/implementing-oneflow-on-github-bitbucket-and-gitlab) sets
+out. That branch, not the release branch, is brought up to date with `main` ("Update branch", or a signed `git merge`)
+and takes any conflict resolution, so that neither adds a commit to the release branch: `main` is never merged into a
+release or hotfix branch. `semi_linear_history.yml` passes a merge-back branch unchecked only where it holds the tag its
+name gives, `v<version>`, and its base does not hold it yet: no ruleset protects a merge-back branch, while only an
+admin can push a tag. The release branch is then deleted. One with no commit of its own has nothing to merge back, and
+is only deleted. A published release is fixed on `hotfix/<version>`, cut from its tag, through pull requests into it,
+and is tagged and merged back the same way. Where a release branch is being prepared, the hotfix's merge-back branch
+goes into that release branch instead, so that the release has the fix too, and is brought up to date with the release
+branch, never with `main`, which would put unreleased features into the release. A fix for a release being prepared is
+therefore a pull request into its release branch, not into `main`. A release, hotfix or merge-back branch is never
+rebased, which would leave its tag out of the history of `main`. The releases up to 0.3 were tagged on `main`.
+
+**A version is MAJOR.MINOR.MICRO, all three numbers written** (`v1.0.0`, `release/1.0.0`, never `v1.0`), and follows
+[Semantic Versioning](https://semver.org/) from 1.0.0 on: a release that breaks code using the public API raises MAJOR,
+one that adds to it raises MINOR, and one that only fixes bugs, as a hotfix does, raises MICRO. Code that subclasses a
+documented class uses the public API too, so a new abstract member, or a changed signature of one that a subclass
+implements, raises MAJOR. So does a release that stops a study made with an earlier release of the same MAJOR from
+opening, or makes generation stop recognising its experiments, such as one renaming a preset's `name`, which the study
+file records. The public API is what the API reference documents, imported from where its index says, as **Public
+names** above sets out. A name that starts with a single `_` can change in any release, even one that the contracts
+table of the developer guide lists for a new manager to implement, but for `_metrics`, which a parser sets and
+`ProfilingParser.metrics` returns. The command `python -m access.profiling guide` is public too, though the text of the
+guide it prints is not. The tags `v0.1` to `v0.3` drop a trailing 0.
+
+**Five rulesets protect the release and hotfix branches and the `v*` tags**, besides the one of `main`. Three hold for
+everyone: `release and hotfix history` refuses a force push and an unsigned commit, `release and hotfix changes` lets a
+branch change only through a pull request (merged with a merge commit, up to date, its review threads resolved, signed,
+past `main`'s required checks, copied into it by hand, and `Conda Build`), and `release tags` refuses moving or deleting
+a tag. Repository admins bypass the other two, `release and hotfix deletion` (no deletion) and `release tag creation`
+(no new tag), so pushing a tag and deleting a branch merged back are an admin's, and every other change to a release or
+hotfix branch goes through a pull request. Nothing restricts creating one: `release and hotfix changes` has no "Restrict
+creations" rule, and "Do not require status checks on creation" is ticked, since `check-semi-linear` and
+`check-links / check-build-status` run only for pull requests. Anyone with write access can therefore cut a release or
+hotfix branch. The rulesets live in the repository's settings, not in a file. Since `main`'s required checks are copied
+into `release and hotfix changes` by hand, a required check added to, renamed in or removed from the workflows is
+changed in both rulesets. A check left in a ruleset that no workflow reports holds every pull request there pending.
 
 `claude.yml` answers an `@claude` mention in an issue, a pull request or a review by someone with write access, for
 example a request to review a pull request against this file. `.github/scripts/claude_reply.py` sends this file, the
@@ -730,8 +761,25 @@ the reply. It needs the repository secret `ANTHROPIC_API_KEY`. A review on a pul
 one, a reply to a review thread included, is not answered, since GitHub runs it on the pull request's merge ref,
 without secrets and with a read-only token. A mention in a new comment at the foot of the pull request's conversation
 is answered, since GitHub runs it on the default branch, with the secrets. `CLAUDE.md` imports this file, which is
-how Claude Code reads it. `.claude/skills/steward/SKILL.md` holds what a session watching a pull request needs beyond
-this file.
+how Claude Code reads it.
+
+## Task guides
+
+`.claude/skills/` holds guides to the tasks that recur around a change, where Claude Code finds them. They are written
+for coding agents, and a person can read them as they are. Read the one a task needs before starting it:
+
+| Guide | Read it when |
+|---|---|
+| [`git-workflow`](.claude/skills/git-workflow/SKILL.md) | starting a branch, choosing a pull request's base, bringing a branch up to date, merging, or a release branch, a hotfix branch or a tag comes up |
+| [`create-pr`](.claude/skills/create-pr/SKILL.md) | a change is ready to go in as a pull request, or a pull request you opened gets a review, a comment or a CI result |
+| [`review-pr`](.claude/skills/review-pr/SKILL.md) | asked to review a pull request, or to look at one again after its author answered |
+
+When a task ends in a pull request, its author pushes, opens it, watches it and pushes the fixes its review calls for
+without asking. It merges only when its user says so, and only after the reviewer's OK names the head commit. The
+review is done by another agent, from a clear context. Each agent signs what it posts on GitHub with its role
+(`_Author agent_`, `_Reviewer agent_`), since the login does not tell them apart: both usually post under their user's,
+or as one bot. Neither `create-pr` nor `review-pr` assumes a tool for reaching GitHub; each ends with the `gh` commands
+for its steps.
 
 ## Documentation pages
 

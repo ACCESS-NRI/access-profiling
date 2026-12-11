@@ -17,7 +17,7 @@ from matplotlib.axes import Axes
 from matplotlib.transforms import Bbox
 
 from access.profiling.metrics import ProfilingMetric
-from access.profiling.plotting_utils import calculate_column_widths
+from access.profiling.plotting_utils import _calculate_column_widths
 
 
 def parallel_speedup(stats: xr.Dataset, metric: ProfilingMetric, xcoordinate: str = "ncpus") -> xr.DataArray:
@@ -167,7 +167,7 @@ def plot_scaling_metrics(
             values = stat[metric].sel(region=region).pint.dequantify()
             timings = dict(zip(xs, values.values.tolist(), strict=True))
             tbl.append([region] + [f"{timings[x]:.2f}" if x in timings else "" for x in x_values])
-    col_widths = calculate_column_widths(tbl, first_col_fraction)
+    col_widths = _calculate_column_widths(tbl, first_col_fraction)
 
     # setup plots
     fig = plt.figure(figsize=(15, 6))

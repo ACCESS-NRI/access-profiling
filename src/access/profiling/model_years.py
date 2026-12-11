@@ -14,7 +14,7 @@ but a quantity of the whole job, so it is named for what it is, with no suffix. 
 it says with `larger_is_better`: the selections and the plots that keep the best of several experiments keep the
 largest.
 
-`job_times` and `known_model_years` read the time of each job and the model years of each experiment, for this
+`_job_times` and `_known_model_years` read the time of each job and the model years of each experiment, for this
 module and for `access.profiling.nci`, which charges for the same time.
 """
 
@@ -45,7 +45,7 @@ model_years_per_day = ProfilingMetric(
 """Model years one run simulates, divided by the time of its job in days. A larger value is better."""
 
 
-def job_times(results: ProfilingResults, job: Region, coords: Sequence[str] = ()) -> xr.Dataset:
+def _job_times(results: ProfilingResults, job: Region, coords: Sequence[str] = ()) -> xr.Dataset:
     """Returns the time of the job of every experiment, which is the `tmax` of the region named for it.
 
     The region is relabelled "job", so that a log made of the dataset holds one region of that name, whatever region
@@ -81,7 +81,7 @@ def job_times(results: ProfilingResults, job: Region, coords: Sequence[str] = ()
     return times
 
 
-def known_model_years(results: ProfilingResults, without: Sequence[ProfilingMetric]) -> dict[str, float]:
+def _known_model_years(results: ProfilingResults, without: Sequence[ProfilingMetric]) -> dict[str, float]:
     """Returns the model years one run of each experiment simulates, where they are known.
 
     The others are named in warnings, which say that they go without the metrics computed from them. An experiment
@@ -155,8 +155,8 @@ def with_model_years_per_day(results: ProfilingResults, *, job: Region) -> Profi
             experiment has no `tmax` of the region, or more than one, or if an experiment has a log named
             "throughput" already.
     """
-    times = job_times(results, job)
-    years = known_model_years(results, without=[model_years_per_day])
+    times = _job_times(results, job)
+    years = _known_model_years(results, without=[model_years_per_day])
     data = {}
     for exp_name in results.experiments:
         throughput = times.sel(experiment=exp_name, drop=True)

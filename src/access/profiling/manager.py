@@ -49,9 +49,9 @@ from access.profiling.experiment import (
     ProfilingExperimentStatus,
     ProfilingLog,
     StudyPlan,
-    read_archived_record,
-    read_record,
-    read_versioned,
+    _read_archived_record,
+    _read_record,
+    _read_versioned,
 )
 from access.profiling.results import ParsedExperiment, ProfilingResults
 from access.profiling.versions import _DISTRIBUTION, _installed_version
@@ -331,7 +331,7 @@ class ProfilingManager(ABC, Generic[AppT]):
         for record_file in sorted(self.work_dir.glob(f"*/{RECORD_FILENAME}")):
             name = record_file.parent.name
             logger.info(f"Found experiment: {name}")
-            record = read_record(record_file)
+            record = _read_record(record_file)
             path = Path(record["path"])
             self.experiments[name] = ProfilingExperiment.from_record(
                 record,
@@ -347,7 +347,7 @@ class ProfilingManager(ABC, Generic[AppT]):
                 if branch_path.is_file():
                     branch_name = branch_path.name[: -len(".tar.gz")]
                     try:
-                        record = read_archived_record(branch_path)
+                        record = _read_archived_record(branch_path)
                     except (tarfile.TarError, EOFError, OSError) as error:
                         # A damaged archive, or one an earlier version of the package left when its archiving was
                         # stopped part way: archives are now written whole. Skipping it keeps the experiment of the
@@ -441,7 +441,7 @@ class ProfilingManager(ABC, Generic[AppT]):
         for directory in (self.work_dir, self.archive_dir):
             study_file = directory / STUDY_FILENAME
             if study_file.is_file():
-                return read_versioned(study_file.read_text(), study_file, "study file", STUDY_VERSION, _STUDY_KEYS)
+                return _read_versioned(study_file.read_text(), study_file, "study file", STUDY_VERSION, _STUDY_KEYS)
         return {"version": STUDY_VERSION, "last_number": 0, "history": []}
 
     def _refuse_another_study(self) -> None:
@@ -463,7 +463,7 @@ class ProfilingManager(ABC, Generic[AppT]):
         if not all(file.is_file() for file in files):
             return
         work, archive = (
-            read_versioned(file.read_text(), file, "study file", STUDY_VERSION, _STUDY_KEYS)["history"]
+            _read_versioned(file.read_text(), file, "study file", STUDY_VERSION, _STUDY_KEYS)["history"]
             for file in files
         )
         if work[: len(archive)] == archive:
@@ -700,7 +700,7 @@ class ProfilingManager(ABC, Generic[AppT]):
         if (self.work_dir / name / RECORD_FILENAME).is_file():
             return True
         try:
-            read_archived_record(self.archive_dir / f"{name}.tar.gz")
+            _read_archived_record(self.archive_dir / f"{name}.tar.gz")
         except (tarfile.TarError, EOFError, OSError, ValueError):
             # As where there is none: a manager skips an archive it cannot read when it is built, and refuses the
             # study for one whose record is in another format, so it finds the experiment in neither.

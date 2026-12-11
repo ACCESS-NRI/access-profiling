@@ -540,7 +540,7 @@ def _excluded(file: Path, name: Path, exclude_dirs: list[str], exclude_files: li
     return any(name.match(pattern) for pattern in exclude_files)
 
 
-def experiment_directory_walker(
+def _experiment_directory_walker(
     path: Path, arcname: Path, root: Path, follow_symlinks: bool = False, followed: tuple[Path, ...] = ()
 ):
     """Walks through the experiment directory, yielding files and corresponding names in the archive.
@@ -597,7 +597,7 @@ def experiment_directory_walker(
     elif path.is_dir():
         # Recursively add directory contents
         for child in path.iterdir():
-            yield from experiment_directory_walker(
+            yield from _experiment_directory_walker(
                 child, Path(arcname) / child.name, root, follow_symlinks=follow_symlinks, followed=followed
             )
     elif path.is_file():
@@ -609,7 +609,7 @@ def experiment_directory_walker(
 
 
 def _follow(link: Path, arcname: Path, root: Path, followed: tuple[Path, ...]):
-    """Walks through what a symlink outside the experiment points to, as `experiment_directory_walker` sets out.
+    """Walks through what a symlink outside the experiment points to, as `_experiment_directory_walker` sets out.
 
     Args:
         link (Path): The symlink, whose target is outside the experiment directory.
@@ -632,7 +632,7 @@ def _follow(link: Path, arcname: Path, root: Path, followed: tuple[Path, ...]):
             return
         # Recursively add target contents
         for child in target.iterdir():
-            yield from experiment_directory_walker(
+            yield from _experiment_directory_walker(
                 child, Path(arcname) / child.name, root, follow_symlinks=True, followed=(*followed, link.parent)
             )
     elif target.is_file():
@@ -643,7 +643,7 @@ def _follow(link: Path, arcname: Path, root: Path, followed: tuple[Path, ...]):
         logger.info(f"Leaving {link} out of the archive: it links to {target}, which {reason}.")
 
 
-def read_versioned(text: str | bytes, source: Path, what: str, version: int, keys: Iterable[str]) -> dict:
+def _read_versioned(text: str | bytes, source: Path, what: str, version: int, keys: Iterable[str]) -> dict:
     """Returns what a file written by this package holds, refusing one in a format this version does not read.
 
     Args:
@@ -681,7 +681,7 @@ def read_versioned(text: str | bytes, source: Path, what: str, version: int, key
     return content
 
 
-def read_record(record_file: Path) -> dict:
+def _read_record(record_file: Path) -> dict:
     """Returns the record of an experiment, from its directory under the working directory.
 
     Args:
@@ -694,10 +694,10 @@ def read_record(record_file: Path) -> dict:
         ValueError: If the record is not a JSON object, if it states no format version or another one than
             `RECORD_VERSION`, or if it lacks one of its entries.
     """
-    return read_versioned(record_file.read_text(), record_file, "record", RECORD_VERSION, _RECORD_KEYS)
+    return _read_versioned(record_file.read_text(), record_file, "record", RECORD_VERSION, _RECORD_KEYS)
 
 
-def read_archived_record(archive_file: Path) -> dict | None:
+def _read_archived_record(archive_file: Path) -> dict | None:
     """Returns the record an archive holds, read without extracting the archive.
 
     `ProfilingExperiment.archive` writes the record first, so only the start of the tarball is read.
@@ -719,7 +719,7 @@ def read_archived_record(archive_file: Path) -> dict | None:
             return None
         member = tar.extractfile(first)
         assert member is not None, "the record is added as a regular file"
-        return read_versioned(member.read(), archive_file, "record in the archive", RECORD_VERSION, _RECORD_KEYS)
+        return _read_versioned(member.read(), archive_file, "record in the archive", RECORD_VERSION, _RECORD_KEYS)
 
 
 class ProfilingExperiment:
@@ -964,7 +964,7 @@ class ProfilingExperiment:
         is extracted. Symlinks to files and directories outside the experiment directory will be followed if
         follow_symlinks is True, otherwise they are left out. Only what the archive can be extracted with is kept:
         a symlink to nothing, a symlink that would be followed for ever and anything that is not a regular file, such
-        as a named pipe, are left out too, each logged at INFO (`experiment_directory_walker`). path contents are
+        as a named pipe, are left out too, each logged at INFO (`_experiment_directory_walker`). path contents are
         stored under experiment/ in the archive, which holds that directory even where every file in it is left out.
         If run_path is set, its contents are stored under runs/ in the archive.
 
@@ -1014,7 +1014,7 @@ class ProfilingExperiment:
                     root = path.resolve()
                     # The directory itself, so that it is extracted even where every file in it is left out.
                     tar.add(root, arcname=prefix, recursive=False)
-                    for file, arcname in experiment_directory_walker(
+                    for file, arcname in _experiment_directory_walker(
                         root, prefix, root, follow_symlinks=follow_symlinks
                     ):
                         if _excluded(file, arcname.relative_to(prefix), exclude_dirs, exclude_files):
