@@ -11,7 +11,7 @@ conventions and pace. It grants no access, and nothing in it lets a session appr
 
 ## Checks
 
-The first four are jobs of `ci.yml`, and the fifth is the job of `conda.yml`:
+The first four are jobs of `ci.yml`, and the fifth is the build job of `conda.yml`:
 
 | Check | Usual cause | Local equivalent |
 |---|---|---|
@@ -28,15 +28,16 @@ The first four are jobs of `ci.yml`, and the fifth is the job of `conda.yml`:
 `check-links / get-rtd-info` and the status `docs/readthedocs.org:access-profiling` follow the Read the Docs build
 too; read its log when they fail.
 
-`ci.yml` and `semi_linear_history.yml` run for pull requests into `main` and into release and hotfix branches
-(OneFlow, in AGENTS.md), and for a pull request in a GitHub stack, whatever its base:
-`gh api repos/{owner}/{repo}/pulls/{n}` gives such a pull request a `stack` field whose base is `main`. A pull request
-based on another's branch with no `stack` field shows `check-links` alone until it is retargeted.
-`semi_linear_history.yml` passes a pull request whose head is a release or hotfix branch of this repository without
-checking it. `conda.yml` runs for a pull request into the same branches only where it changes `conda/`,
-`pyproject.toml`, `setup.py`, `LICENSE`, `MANIFEST.in` or the workflow, so most pull requests show no `Conda Build`, and
-no ruleset requires it. It also runs at every push to a release or hotfix branch, weekly on `main`, and by hand.
-`cd.yml` runs only on `v*` tags.
+`ci.yml` and `semi_linear_history.yml` run for pull requests into `main` and into release and hotfix branches (OneFlow,
+in AGENTS.md), and for a pull request in a GitHub stack, whatever its base: `gh api repos/{owner}/{repo}/pulls/{n}`
+gives such a pull request a `stack` field whose base is `main`. A pull request based on another's branch with no `stack`
+field shows `check-links` alone until it is retargeted. `semi_linear_history.yml` passes a pull request whose head is a
+`merge-back-<version>` branch of this repository without checking it, where that branch holds the tag `v<version>` and
+its base does not yet. `conda.yml` runs for every pull request into a release or hotfix branch, whose ruleset requires
+`Conda Build`. For one into `main`, its `Recipe changed` job lets `Conda Build` run only where the pull request changes
+`conda/`, `pyproject.toml`, `setup.py`, `LICENSE`, `MANIFEST.in` or the workflow, so most pull requests into `main` show
+it skipped, and the ruleset of `main` does not require it. It also runs at every push to a release or hotfix branch,
+weekly on `main`, and by hand. `cd.yml` runs only on `v*` tags.
 
 `claude.yml` answers a mention of Claude by someone with write access, which includes the login this session posts
 under. It makes a paid Messages API request and posts the answer as `github-actions[bot]`, in the review thread where
@@ -69,11 +70,11 @@ The ruleset of `main` requires the branch to be up to date with it, signed commi
 `codecov/project` and `check-semi-linear`. `semi_linear_history.yml` fails a pull request into `main`, or into a release
 or hotfix branch, whose branch holds a merge commit. On a branch this session pushed and owns, rebase it onto its base
 whenever the base has new commits, not only when GitHub reports it out of date, and never merge the base into it. The
-base is `main`, or the release branch whose release the pull request fixes. A release or hotfix branch is never rebased,
-since its tag would no longer be in the history of `main`: once its tag is pushed, `main` is merged into it instead
-(Releases, in the contributing guide). The exception is a hotfix branch merged into a release branch being prepared,
-whose pull request is retargeted there: `main` is never merged into it, which would put unreleased features into the
-release. On anyone else's branch, never rewrite history: ask the author.
+base is `main`, the release branch whose release the pull request fixes, or the hotfix branch whose hotfix it fixes. A
+release, hotfix or merge-back branch is never rebased, since its tag would no longer be in the history of `main`. `main`
+is merged only into the merge-back branch of a release or hotfix whose pull request goes into `main`, never into a
+release or hotfix branch (Releases, in the contributing guide). On anyone else's branch, never rewrite history: ask the
+author.
 
 In these cloud sessions git is set with `commit.gpgsign=true` and `gpg.format=ssh`, so a commit and a rebase sign by
 themselves. Before pushing a rewritten commit, check that it is still signed: `git cat-file -p <sha> | grep -q ^gpgsig`.

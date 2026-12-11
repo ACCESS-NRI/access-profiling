@@ -19,22 +19,29 @@ jobs:
       # checks only what depends on the head: a pull request edited without a push, once
       # main has moved, would otherwise fail.
       #
-      # OneFlow (Branches, in the contributing guide): a release or hotfix branch is merged back without being rebased,
-      # and holds the merge commits of the fixes and of the hotfix branches merged into it. Only a branch of this
-      # repository is passed, so that a fork cannot skip the check by naming its branch so.
+      # OneFlow (Releases, in the contributing guide): a release or hotfix is merged back through a merge-back branch
+      # cut from it once its tag is pushed, which is never rebased. It holds the merge commits of the fixes merged into
+      # the release or hotfix branch, and of the base merged into it to bring it up to date. It is passed only where it
+      # holds the tag its name gives, v<version> for merge-back-<version>, and the base does not hold that tag yet: no
+      # ruleset protects a merge-back branch, while only an admin can push a tag. Only a branch of this repository is
+      # passed, so that a fork cannot skip the check by naming its branch so.
       - name: Verify there are no merge commits
         env:
           BASE_REF: ${{ github.base_ref }}
           HEAD_REF: ${{ github.head_ref }}
           SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
-          if [[ "$SAME_REPO" == true && ( "$HEAD_REF" == release/* || "$HEAD_REF" == hotfix/* ) ]]; then
-            echo "$HEAD_REF is a release or hotfix branch, which is merged back without being rebased: not checked."
-            exit 0
-          fi
-
           BASE_SHA="$(git rev-parse "origin/$BASE_REF")"
           HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+
+          if [[ "$SAME_REPO" == true && "$HEAD_REF" == merge-back-* ]]; then
+            TAG="v${HEAD_REF#merge-back-}"
+            if git merge-base --is-ancestor "refs/tags/$TAG" "$HEAD_SHA" 2>/dev/null \
+                && ! git merge-base --is-ancestor "refs/tags/$TAG" "$BASE_SHA"; then
+              echo "$HEAD_REF merges $TAG back, without being rebased: not checked."
+              exit 0
+            fi
+          fi
 
           MERGE_COUNT=$(git rev-list --merges --count "$BASE_SHA..$HEAD_SHA")
           if [ "$MERGE_COUNT" -gt 0 ]; then
