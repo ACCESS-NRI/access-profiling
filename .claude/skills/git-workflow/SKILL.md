@@ -15,13 +15,12 @@ does at each step. The guides to opening and reviewing a pull request
 
 ## Branch and base
 
-Work on a feature branch, or on the branch your harness names. Its name is free, except for the prefixes `release/` and
-`hotfix/`. It starts from the tip of the branch its pull request goes into, its base:
+Work on a feature branch, or on the branch your harness names. Its name is free, except for the prefixes `release/`,
+`hotfix/` and `merge-back-`. It starts from the tip of the branch its pull request goes into, its base:
 
 - `main`, for a change to the next release;
 - `release/<version>`, for a fix that a release being prepared needs;
-- `hotfix/<version>`, for a fix to a published release, once a repository admin has cut that branch from the
-  release's tag.
+- `hotfix/<version>`, for a fix to a published release, once that branch has been cut from the release's tag.
 
 ```bash
 git fetch origin
@@ -40,9 +39,9 @@ account, so check after the push that GitHub shows every commit of the pull requ
 ## Bringing a branch up to date
 
 The rulesets of `main` and of the release and hotfix branches require a pull request's branch to be up to date with its
-base before it merges. `semi_linear_history.yml` fails a branch that contains a merge commit. Bring the branch up to
-date by rebasing it onto its base. First take in any commit pushed to the branch that you lack, such as a suggestion
-committed from the review, so that the rebase keeps it:
+base before it merges. `semi_linear_history.yml` fails a branch that contains a merge commit, unless it is a merge-back
+branch (below). Bring the branch up to date by rebasing it onto its base. First take in any commit pushed to the
+branch that you lack, such as a suggestion committed from the review, so that the rebase keeps it:
 
 ```bash
 git fetch origin
@@ -70,30 +69,40 @@ A branch whose base is another pull request's branch is rebased whenever that br
 `git rebase --onto <new head of the base> <old head of the base>`. Once its base merges, it is rebased onto the branch
 that the base merged into, leaving out any merge commit it carries.
 
-This is for a feature branch you pushed. On anyone else's, never rewrite history: ask its author. A release or hotfix
-branch is never rebased, since its tag would no longer be in the history of `main`, and it refuses a force push from
-anyone.
+This is for a feature branch you pushed. On anyone else's, never rewrite history: ask its author. A release, hotfix or
+merge-back branch is never rebased, since its tag would no longer be in the history of `main`. A release or hotfix
+branch refuses a force push from anyone.
 
 ## Merging
 
 A pull request is merged with a merge commit (the method `merge`), whatever its base, never squashed or rebased. That
-keeps the history of `main` semi-linear, and the rulesets allow no other method.
+keeps the history of `main` semi-linear, and the rulesets allow no other method. Nobody bypasses the rulesets that a
+pull request has to pass, admins included.
 
-The ruleset of `main` holds for everyone. Repository admins bypass the ruleset `release and hotfix changes`, and an
-agent often runs with an admin's token. GitHub may then merge a pull request into a release or hotfix branch that is
-behind its base, has a failing check or has a thread left open. What the guide to opening a pull request requires
-before a merge holds all the same.
+## Merging a release or hotfix back
+
+A release or hotfix is merged back once its tag is pushed, through a branch of its own, `merge-back-<version>`, cut
+from the release or hotfix branch:
+
+```bash
+git fetch origin
+git switch -c merge-back-<version> origin/<release or hotfix branch>
+git push -u origin merge-back-<version>
+```
+
+Its pull request goes into `main`. For a hotfix while a release is being prepared, it goes into that release branch
+instead. Unlike a feature branch, a merge-back branch is never rebased. It is brought up to date by merging its base
+into it, signed (`git merge -S origin/<base>`) or with the "Update branch" button, and any conflict is resolved in that
+merge. Nothing is merged into a release or hotfix branch itself but its fixes, through pull requests, and `main` is
+never merged into a merge-back branch going into a release branch.
 
 ## What is never an agent's
 
 These steps are a repository admin's, and the Commands section of `AGENTS.md` says when each is taken. Where one comes
 up, tell the user, and don't take it:
 
-- creating a release or hotfix branch;
 - pushing a `v*` tag, which publishes the release on PyPI and the accessnri conda channel;
-- merging `main` into a release branch, which waits for its tag, or a release branch into a hotfix branch;
-- committing to a hotfix branch directly;
 - deleting a release or hotfix branch once it is merged back.
 
-The pull request of a release or hotfix branch into `main` is the user's too: it merges only once the branch's tag is
-pushed.
+Starting a release or a hotfix, by creating its branch, and merging one back are the user's decisions. Anyone with write
+access can take them, so take them only when the user asks.
