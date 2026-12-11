@@ -96,7 +96,7 @@ description. The `Check links` workflow checks the links of the preview.
 
 ## Branches
 
-From release 1.0 on, the project follows
+From release 1.0.0 on, the project follows
 [OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow), a git workflow with one long-lived
 branch, `main`. Every other branch lasts only as long as the work it holds, and is then merged back and deleted. There
 are four kinds of them:
@@ -147,7 +147,23 @@ channel](https://anaconda.org/accessnri/access-profiling), and Read the Docs bui
 version. The version of the package is read from the tag by [setuptools-scm](https://setuptools-scm.readthedocs.io/), so
 no commit sets it.
 
-From release 1.0 on, every release is prepared on a release branch. The releases up to 0.3 were tagged on `main`
+The version follows [Semantic Versioning](https://semver.org/) from release 1.0.0 on. It is written with all three of
+its numbers, MAJOR.MINOR.MICRO, even where the last is 0: the tag is `v1.0.0`, never `v1.0` as `v0.3` was. A release
+that breaks code using the public API raises MAJOR. One that adds to the public API raises MINOR, and one that only
+fixes bugs, as a hotfix does, raises MICRO. Code that subclasses a documented class uses the public API too. A new
+abstract member, or a changed signature of one that a subclass implements, therefore raises MAJOR. A release that stops
+a study made with an earlier release of the same MAJOR from opening, or makes generation stop recognising its
+experiments, raises MAJOR too. Renaming a preset's `name`, which the study file records, is one.
+
+The public API is the names that the [API reference](../api/index.md) documents, imported as [What to import from
+where](../api/index.md#what-to-import-from-where) says. The names that `access.profiling` exports are imported from it.
+The presets of the ACCESS models and their control sources are imported from their model modules. Every other documented
+name is imported from the module that defines it. A name that starts with a single `_` is not part of the public API,
+and can change in any release. This holds even for the members that the [Contracts](index.md#contracts) table lists for
+a new manager to implement, such as `_create_experiments`. The `_metrics` of a parser, which [Adding a
+parser](adding-a-parser.md) has you set, is the exception: it is part of the public API.
+
+From release 1.0.0 on, every release is prepared on a release branch. The releases up to 0.3 were tagged on `main`
 directly. Before you start a release, check that the last weekly run of the `Conda build` workflow on `main` passed.
 GitHub tells only the person who last changed the workflow's schedule when that run fails. Otherwise, a failure shows
 first at the push of the release branch, where it holds back the tag. Anyone with write access to the repository can
@@ -167,7 +183,8 @@ reads these triggers from the pushed commit. A branch that starts from a commit 
 `v0.3`, is therefore tested only through its pull requests. The `Conda build` workflow, which lints and builds the conda
 recipe, runs at every push to a release or hotfix branch too, and for every pull request into one. Otherwise, it builds
 the recipe only for a pull request into `main` that changes `conda/`, `pyproject.toml`, `setup.py`, `LICENSE`,
-`MANIFEST.in` or the workflow, once a week on `main`, and when it is run by hand.
+`MANIFEST.in` or the workflow, once a week on `main`, and when it is run by hand. It also builds the recipe where the
+`Recipe changed` job, which looks for these files, fails.
 
 Once the release is ready, and the `CI` and `Conda build` workflows pass on the tip of the release branch, tag the
 commit they passed on with the version. Then push the tag to publish the release. Only a repository admin can push it,
