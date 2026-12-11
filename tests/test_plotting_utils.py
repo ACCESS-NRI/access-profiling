@@ -11,7 +11,7 @@ from matplotlib.patches import Rectangle
 
 from access.profiling.metrics import tavg
 from access.profiling.plotting_utils import (
-    calculate_column_widths,
+    _calculate_column_widths,
     plot_bar_metrics,
     plot_line_metrics,
 )
@@ -55,19 +55,19 @@ def singlecol_table_data():
 
 
 def test_calculate_column_widths_flexible(table_data):
-    """Test the calculate_column_widths function."""
+    """Test the _calculate_column_widths function."""
     # Test with empty table
-    assert calculate_column_widths([]) == []
+    assert _calculate_column_widths([]) == []
 
     # Test with multiple rows, multiple columns
-    col_widths = calculate_column_widths(table_data, 0.4)
+    col_widths = _calculate_column_widths(table_data, 0.4)
     assert abs(sum(col_widths) - 1.0) < 1e-6  # Sum to 1.0
     assert col_widths == pytest.approx([0.4, 0.2, 0.4])  # Proportional to content length with first column flexible
 
 
 def test_calculate_column_widths_fixed(table_data):
     # Test with no first_col_fraction: the first column is sized by its content too
-    col_widths = calculate_column_widths(table_data)
+    col_widths = _calculate_column_widths(table_data)
     assert abs(sum(col_widths) - 1.0) < 1e-6  # Sum to 1.0
     assert col_widths == [0.25, 0.25, 0.5]  # Proportional to content length
 
@@ -76,29 +76,29 @@ def test_calculate_column_widths_of_one_column_of_data():
     """As the table of timings of a study of one size has: the row labels, and the timings of that size."""
     table = [["ncpus", "48"], ["Region 1", "1.00"]]
 
-    assert calculate_column_widths(table) == pytest.approx([2 / 3, 1 / 3])
-    assert calculate_column_widths(table, 0.4) == pytest.approx([0.4, 0.6])
+    assert _calculate_column_widths(table) == pytest.approx([2 / 3, 1 / 3])
+    assert _calculate_column_widths(table, 0.4) == pytest.approx([0.4, 0.6])
 
 
 def test_a_first_column_fraction_of_zero_sizes_every_column_by_its_content(table_data):
     """As None does, which the docstring says."""
-    assert calculate_column_widths(table_data, 0.0) == calculate_column_widths(table_data)
+    assert _calculate_column_widths(table_data, 0.0) == _calculate_column_widths(table_data)
 
 
 def test_wrong_column_widths(table_data):
     with pytest.raises(ValueError):
-        calculate_column_widths(table_data, first_col_fraction=1.0)
+        _calculate_column_widths(table_data, first_col_fraction=1.0)
     with pytest.raises(ValueError):
-        calculate_column_widths(table_data, first_col_fraction=-1.0)
+        _calculate_column_widths(table_data, first_col_fraction=-1.0)
 
 
 def test_invalid_tables(nonrectangular_table_data, singlerow_table_data, singlecol_table_data):
     with pytest.raises(ValueError):
-        calculate_column_widths(nonrectangular_table_data)
+        _calculate_column_widths(nonrectangular_table_data)
     with pytest.raises(ValueError):
-        calculate_column_widths(singlerow_table_data)
+        _calculate_column_widths(singlerow_table_data)
     with pytest.raises(ValueError):
-        calculate_column_widths(singlecol_table_data)
+        _calculate_column_widths(singlecol_table_data)
 
 
 def test_plot_bar_metrics_returns_figure():

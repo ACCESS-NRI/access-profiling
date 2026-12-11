@@ -23,11 +23,11 @@ from access.profiling.experiment import (
     ProfilingExperiment,
     ProfilingExperimentStatus,
     ProfilingLog,
+    _experiment_directory_walker,
+    _read_archived_record,
+    _read_record,
+    _read_versioned,
     component_cores,
-    experiment_directory_walker,
-    read_archived_record,
-    read_record,
-    read_versioned,
 )
 from access.profiling.metrics import pemax, pemin, tavg, tmax, tmed, tmin
 from access.profiling.parser import ProfilingParser
@@ -442,7 +442,7 @@ def test_profiling_experiment_archive_file_exists():
 
 @mock.patch.object(Path, "replace")
 @mock.patch("access.profiling.experiment.tarfile.open")
-@mock.patch("access.profiling.experiment.experiment_directory_walker", return_value=[])
+@mock.patch("access.profiling.experiment._experiment_directory_walker", return_value=[])
 def test_profiling_experiment_archive_file_overwrite(mock_walker, mock_open, mock_replace, tmp_path):
     """Test the archive method of ProfilingExperiment when the archive file already exists and overwrite is True."""
 
@@ -457,7 +457,7 @@ def test_profiling_experiment_archive_file_overwrite(mock_walker, mock_open, moc
 
 @mock.patch.object(Path, "replace")
 @mock.patch("access.profiling.experiment.tarfile.open")
-@mock.patch("access.profiling.experiment.experiment_directory_walker", return_value=[])
+@mock.patch("access.profiling.experiment._experiment_directory_walker", return_value=[])
 def test_profiling_experiment_archive_name_with_dots(mock_walker, mock_open, mock_replace, tmp_path):
     """Archive names containing dots (e.g. version numbers) must not be truncated."""
 
@@ -721,7 +721,7 @@ class TestWholeArchives:
         experiment.status = ProfilingExperimentStatus.DONE
         return experiment
 
-    @mock.patch("access.profiling.experiment.experiment_directory_walker", side_effect=OSError("disk full"))
+    @mock.patch("access.profiling.experiment._experiment_directory_walker", side_effect=OSError("disk full"))
     def test_one_stopped_part_way_leaves_nothing(self, mock_walker, tmp_path):
         experiment = self.done(tmp_path)
 
@@ -732,7 +732,7 @@ class TestWholeArchives:
         assert experiment.status == ProfilingExperimentStatus.DONE
         assert experiment.path == tmp_path / "exp1"
 
-    @mock.patch("access.profiling.experiment.experiment_directory_walker", side_effect=OSError("disk full"))
+    @mock.patch("access.profiling.experiment._experiment_directory_walker", side_effect=OSError("disk full"))
     def test_one_stopped_part_way_leaves_the_archive_it_was_to_overwrite(self, mock_walker, tmp_path):
         experiment = self.done(tmp_path)
         (tmp_path / "archive.tar.gz").write_bytes(b"the archive made before")
@@ -778,7 +778,7 @@ class TestSymlinksInsideTheExperiment:
     def test_the_walk_keeps_them(self, tmp_path, follow_symlinks):
         exp = self.make_experiment(tmp_path)
 
-        walked = set(experiment_directory_walker(exp, Path("experiment"), exp, follow_symlinks=follow_symlinks))
+        walked = set(_experiment_directory_walker(exp, Path("experiment"), exp, follow_symlinks=follow_symlinks))
 
         assert walked == {
             (exp / "archive/output001/timings.txt", Path("experiment/archive/output001/timings.txt")),
@@ -1294,7 +1294,7 @@ class TestArchivedRecord:
         record = self.record(tmp_path, labels={"a": 1})
         experiment = self.archive(tmp_path, record)
 
-        assert read_archived_record(experiment.path) == record
+        assert _read_archived_record(experiment.path) == record
 
     def test_one_lacking_an_entry_is_refused_with_the_archive_it_is_in(self, tmp_path):
         experiment = self.archive(tmp_path, {"version": 1, "labels": {"a": 1}})
@@ -1302,7 +1302,7 @@ class TestArchivedRecord:
         with pytest.raises(
             ValueError, match=r"The record in the archive '.*expt\.tar\.gz' cannot be read, since it lacks the entries"
         ):
-            read_archived_record(experiment.path)
+            _read_archived_record(experiment.path)
 
     def test_one_in_another_format_is_refused_with_the_archive_it_is_in(self, tmp_path):
         """An archive is read years after it was made, so it may come from a later version of the package."""
@@ -1311,7 +1311,7 @@ class TestArchivedRecord:
         with pytest.raises(
             ValueError, match=r"The record in the archive '.*expt\.tar\.gz' states the format version 2"
         ):
-            read_archived_record(experiment.path)
+            _read_archived_record(experiment.path)
 
     def test_the_format_it_is_held_to_is_the_records(self, tmp_path):
         experiment = self.archive(tmp_path, self.record(tmp_path))
@@ -1320,7 +1320,7 @@ class TestArchivedRecord:
             mock.patch("access.profiling.experiment.RECORD_VERSION", 2),
             pytest.raises(ValueError, match="states the format version 1, and .* reads version 2"),
         ):
-            read_archived_record(experiment.path)
+            _read_archived_record(experiment.path)
 
     def test_the_experiment_is_still_extracted_beside_it(self, tmp_path):
         experiment = self.archive(tmp_path, self.record(tmp_path))
@@ -1333,12 +1333,12 @@ class TestArchivedRecord:
         """As the archives made before experiments had records."""
         experiment = self.archive(tmp_path, None)
 
-        assert read_archived_record(experiment.path) is None
+        assert _read_archived_record(experiment.path) is None
 
     def test_an_empty_archive_holds_none(self, tmp_path):
         tarfile.open(tmp_path / "empty.tar.gz", "w:gz").close()
 
-        assert read_archived_record(tmp_path / "empty.tar.gz") is None
+        assert _read_archived_record(tmp_path / "empty.tar.gz") is None
 
 
 class TestReadVersioned:
@@ -1347,27 +1347,27 @@ class TestReadVersioned:
     def test_a_file_in_the_format_that_is_read_is_returned_whole(self, tmp_path):
         text = json.dumps({"version": 3, "labels": {"a": 1}})
 
-        assert read_versioned(text, tmp_path / "f.json", "record", 3, ["labels"]) == {"version": 3, "labels": {"a": 1}}
+        assert _read_versioned(text, tmp_path / "f.json", "record", 3, ["labels"]) == {"version": 3, "labels": {"a": 1}}
 
     def test_the_record_an_experiment_writes_is_in_the_format_that_is_read(self, tmp_path):
         record = ProfilingExperiment(tmp_path / "expt").record(tmp_path)
         (tmp_path / RECORD_FILENAME).write_text(json.dumps(record))
 
-        assert read_record(tmp_path / RECORD_FILENAME) == record
+        assert _read_record(tmp_path / RECORD_FILENAME) == record
 
     def test_a_file_lacking_an_entry_is_refused_with_its_name(self, tmp_path):
         """Rather than with a bare KeyError from whatever reads the entry first."""
         with pytest.raises(
             ValueError, match=r"The record '.*f\.json' cannot be read, since it lacks the entries \['b'\]"
         ):
-            read_versioned(json.dumps({"version": 1, "a": 1}), tmp_path / "f.json", "record", 1, ["a", "b"])
+            _read_versioned(json.dumps({"version": 1, "a": 1}), tmp_path / "f.json", "record", 1, ["a", "b"])
 
     @pytest.mark.parametrize("content, kind", [([], "list"), ("text", "str"), (3, "int"), (None, "NoneType")])
     def test_json_that_is_not_an_object_is_refused_with_its_name(self, tmp_path, content, kind):
         with pytest.raises(
             ValueError, match=rf"The record '.*f\.json' cannot be read, since it holds a JSON {kind} and"
         ):
-            read_versioned(json.dumps(content), tmp_path / "f.json", "record", 1, [])
+            _read_versioned(json.dumps(content), tmp_path / "f.json", "record", 1, [])
 
     def test_another_version_is_refused(self, tmp_path):
         message = (
@@ -1375,18 +1375,18 @@ class TestReadVersioned:
             r"reads version 1\. Update access-profiling"
         )
         with pytest.raises(ValueError, match=message):
-            read_versioned(json.dumps({"version": 2}), tmp_path / "file.json", "record", 1, [])
+            _read_versioned(json.dumps({"version": 2}), tmp_path / "file.json", "record", 1, [])
 
     def test_a_file_stating_no_version_is_refused(self, tmp_path):
         with pytest.raises(ValueError, match=r"The study file '.*file\.json' states no format version, and"):
-            read_versioned(json.dumps({"last_number": 3}), tmp_path / "file.json", "study file", 1, ["last_number"])
+            _read_versioned(json.dumps({"last_number": 3}), tmp_path / "file.json", "study file", 1, ["last_number"])
 
     def test_a_file_that_is_not_json_is_refused_with_its_name(self, tmp_path):
         """As a file cut short when the disk filled up is, which the JSON error alone would not say which it is."""
         with pytest.raises(
             ValueError, match=r"The record '.*file\.json' cannot be read, since it is not JSON: Expecting"
         ):
-            read_versioned('{"version": 1, "path"', tmp_path / "file.json", "record", 1, [])
+            _read_versioned('{"version": 1, "path"', tmp_path / "file.json", "record", 1, [])
 
 
 class TestConfigurationChoice:

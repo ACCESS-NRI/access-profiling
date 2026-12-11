@@ -94,7 +94,7 @@ src/access/profiling/
 
   ── the cost and the speed of the ACCESS models on Gadi: computed from the results, never parsed ──
   run_length.py         MODEL_YEARS (the key of ParsedExperiment.attrs), run_length_years, the model_year unit
-  model_years.py        model_years_per_day, with_model_years_per_day; job_times and known_model_years, which nci
+  model_years.py        model_years_per_day, with_model_years_per_day; _job_times and _known_model_years, which nci
                         shares
   nci.py                GADI_CHARGE_RATES (the SU per CPU-hour of each queue of Gadi's CPU nodes), the SU unit,
                         service_units, service_units_per_model_year, with_cost
@@ -200,7 +200,7 @@ guide with the change.
   its hours x the rate of the queue in `GADI_CHARGE_RATES`) and, where the model years of a run are known,
   `service_units_per_model_year`. `model_years.with_model_years_per_day(results, *, job)` adds `"throughput"`, with
   `model_years_per_day` where the model years are known; it needs no `ncpus`. They read the job's time and the model
-  years with `job_times` and `known_model_years`, in `model_years.py`. No other region is costed: `ncpus` is the CPUs
+  years with `_job_times` and `_known_model_years`, in `model_years.py`. No other region is costed: `ncpus` is the CPUs
   of the whole job, which no component uses on its own, so don't charge a region at them. The job is named by the
   study, since no log records the walltime PBS charges: Payu's `payu_total_duration_seconds`, or the UM task's region
   of a Rose suite. `SU` (`nci.py`) and `model_year` (`run_length.py`) are dimensions of their own in pint's
@@ -325,7 +325,7 @@ guide with the change.
   (`_found_later`), so that an experiment in a colleague's study can be added and forgotten. Any other error, such as
   a full disk, is raised, with the experiments held as they were before the call, so that it can be made again.
 - **Each of the two files states the version of its own format** (`RECORD_VERSION`, `STUDY_VERSION`), and
-  `read_versioned` refuses a file that states another one, or none, naming the file. The record states its own
+  `_read_versioned` refuses a file that states another one, or none, naming the file. The record states its own
   because it is written once and read from an archive long after, by whatever version of the package is installed
   then, while the study file is rewritten at every call and cannot speak for it. A change to what either file holds
   is a new version, and a reader for the old one. The exception is what a history entry's `control` and `engine`
@@ -479,8 +479,8 @@ guide with the change.
   INFO. So are a link followed to nothing, a link whose target holds it or a link followed on the way to it, which would
   be followed for ever, a link in or into a loop of links, which the filter cannot resolve once the loop is extracted
   (`_leads_into_a_loop`), and anything that is not a regular file, a directory or a link, such as a named pipe, which
-  the filter refuses (`experiment_directory_walker`). The archive holds `experiment/` and `runs/` themselves, so that it
-  extracts as an experiment even where every file is left out. `exclude_dirs` and `exclude_files` are matched against
+  the filter refuses (`_experiment_directory_walker`). The archive holds `experiment/` and `runs/` themselves, so that
+  it extracts as an experiment even where every file is left out. `exclude_dirs` and `exclude_files` are matched against
   the paths in the archive, never the absolute ones. Where the number of CPUs cannot be read when archiving, the
   archive's record leaves it null, with a warning, rather than stopping the other experiments being archived.
   `archive_experiments` refuses an `archive_dir` that is the `work_dir`, before archiving anything, since it copies
