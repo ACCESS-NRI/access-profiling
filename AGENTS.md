@@ -731,10 +731,14 @@ rebased, which would leave its tag out of the history of `main`. The releases up
 
 **A version is MAJOR.MINOR.MICRO, all three numbers written** (`v1.0.0`, `release/1.0.0`, never `v1.0`), and follows
 [Semantic Versioning](https://semver.org/) from 1.0.0 on: a release that breaks code using the public API raises MAJOR,
-one that adds to it raises MINOR, and one that only fixes bugs, as a hotfix does, raises MICRO. The public API is what
-the API reference documents, imported from where its index says, as **Public names** above sets out. A `_`-prefixed
-name can change in any release, even one that the contracts table of the developer guide lists for a new manager or
-parser to implement. The tags `v0.1` to `v0.3` drop a trailing 0.
+one that adds to it raises MINOR, and one that only fixes bugs, as a hotfix does, raises MICRO. Code that subclasses a
+documented class uses the public API too, so a new abstract member, or a changed signature of one that a subclass
+implements, raises MAJOR. So does a release that stops a study made with an earlier release of the same MAJOR from
+opening, or makes generation stop recognising its experiments, such as one renaming a preset's `name`, which the study
+file records. The public API is what the API reference documents, imported from where its index says, as **Public
+names** above sets out. A name that starts with a single `_` can change in any release, even one that the contracts
+table of the developer guide lists for a new manager to implement, but for `_metrics`, which a parser sets and
+`ProfilingParser.metrics` returns. The tags `v0.1` to `v0.3` drop a trailing 0.
 
 **Five rulesets protect the release and hotfix branches and the `v*` tags**, besides the one of `main`. Three hold for
 everyone: `release and hotfix history` refuses a force push and an unsigned commit, `release and hotfix changes` lets a

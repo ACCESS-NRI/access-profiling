@@ -150,12 +150,18 @@ no commit sets it.
 The version follows [Semantic Versioning](https://semver.org/) from release 1.0.0 on. It is written with all three of
 its numbers, MAJOR.MINOR.MICRO, even where the last is 0: the tag is `v1.0.0`, never `v1.0` as `v0.3` was. A release
 that breaks code using the public API raises MAJOR. One that adds to the public API raises MINOR, and one that only
-fixes bugs, as a hotfix does, raises MICRO. The public API is the names that the [API reference](../api/index.md)
-documents, imported from where [What to import from where](../api/index.md#what-to-import-from-where) says. That is, the
-names that `access.profiling` exports, imported from there, the presets of the ACCESS models and their control sources,
-imported from their model modules, and every other documented name, imported from the module that defines it. A name
-that starts with `_` is not part of the public API, and can change in any release. This holds even for the members that
-the [Contracts](index.md#contracts) table lists for a new manager or parser to implement, such as `_create_experiments`.
+fixes bugs, as a hotfix does, raises MICRO. Code that subclasses a documented class uses the public API too. A new
+abstract member, or a changed signature of one that a subclass implements, therefore raises MAJOR. A release that stops
+a study made with an earlier release of the same MAJOR from opening, or makes generation stop recognising its
+experiments, raises MAJOR too. Renaming a preset's `name`, which the study file records, is one.
+
+The public API is the names that the [API reference](../api/index.md) documents, imported as [What to import from
+where](../api/index.md#what-to-import-from-where) says. The names that `access.profiling` exports are imported from it.
+The presets of the ACCESS models and their control sources are imported from their model modules. Every other documented
+name is imported from the module that defines it. A name that starts with a single `_` is not part of the public API,
+and can change in any release. This holds even for the members that the [Contracts](index.md#contracts) table lists for
+a new manager to implement, such as `_create_experiments`. The `_metrics` of a parser, which [Adding a
+parser](adding-a-parser.md) has you set, is the exception: it is part of the public API.
 
 From release 1.0.0 on, every release is prepared on a release branch. The releases up to 0.3 were tagged on `main`
 directly. Before you start a release, check that the last weekly run of the `Conda build` workflow on `main` passed.
