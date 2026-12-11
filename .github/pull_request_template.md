@@ -23,7 +23,7 @@ AI agents: follow AGENTS.md, and report only what you actually ran. A check you 
 - [ ] The strict documentation build passes, or no page or docstring changed
 - [ ] `python documentation/scripts/generate_figures.py` has redrawn the figures, or no plotting function changed
 - [ ] The branch is rebased onto its base, `main` or the release branch it fixes, with no merge commit in it, or it is
-  a release or hotfix branch, which is never rebased
+  the merge-back branch of a release or hotfix, which is never rebased
 
 ## Notes for reviewers
 
