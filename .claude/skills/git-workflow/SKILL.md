@@ -26,10 +26,13 @@ Work on a feature branch, or on the branch your harness names. Its name is free,
 
 ```bash
 git fetch origin
-git switch -c <branch> origin/<base>
+git switch --no-track -c <branch> origin/<base>
 ```
 
-Never commit to a base itself.
+`--no-track` keeps the branch from tracking its base, which `git switch` would otherwise set up, sending a bare
+`git pull` to the base and making a bare `git push` refuse. Push the branch the first time with
+`git push -u origin <branch>`, so that it tracks its own branch on GitHub, whoever started it. Never commit to a base
+itself.
 
 ## Commits
 

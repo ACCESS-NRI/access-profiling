@@ -75,7 +75,8 @@ then a body that says why, with the `Co-Authored-By:` trailer. Make each commit 
 
 ## 3. Push and open the pull request, without asking
 
-Push the branch, and open a pull request from it into its base:
+Push the branch with `git push -u origin <branch>`, so that it tracks its own branch on GitHub, as the git workflow
+says. Then open a pull request from it into its base:
 
 - The title is one sentence saying what changes, as the titles in the history do.
 - The body fills every heading of `.github/pull_request_template.md`. Tick only what you ran and saw pass, and give the
@@ -197,9 +198,11 @@ repo=ACCESS-NRI/<repository>   # access-profiling or access-config-utils
 # 3. Open the pull request
 gh api repos/$repo/pulls -f base=<base> -f head=<branch> -f title='<one sentence>' \
     -F body=@<file holding the body>
-# 5. List the review comments, reply in a thread, and comment on the pull request
+# 5. List the review comments and the bodies of the reviews, reply in a thread, and comment on the pull request
 gh api "repos/$repo/pulls/<n>/comments?per_page=100" \
     --jq '.[] | "\(.id) \(.in_reply_to_id) \(.path):\(.line)\n\(.body)\n"'
+gh api "repos/$repo/pulls/<n>/reviews?per_page=100" \
+    --jq '.[] | select(.body != "") | "\(.id) \(.user.login) \(.state) \(.commit_id[0:7])\n\(.body)\n"'
 gh api repos/$repo/pulls/<n>/comments/<comment id>/replies -F body=@<file holding the reply>
 gh api repos/$repo/issues/<n>/comments -F body=@<file>
 # 6. The checks and the statuses at the head commit, the checks the base requires, and a re-run of a failed job
