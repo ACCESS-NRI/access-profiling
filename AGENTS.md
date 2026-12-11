@@ -597,7 +597,7 @@ guide with the change.
   cores of another submodel or have the layout of its runs not read back.
 - **Logging** is `logging.getLogger(__name__)` in each module that logs, with no handlers and no `warnings.warn`: a
   warning to the user is a `logger.warning`. Tests assert on `caplog.text`, so rewording a message can fail one.
-  `show_versions` and `__main__.main` are the only functions that print, since printing is all they do.
+  `show_versions` and `__main__._main` are the only functions that print, since printing is all they do.
 
 ## Tests
 
@@ -738,7 +738,8 @@ opening, or makes generation stop recognising its experiments, such as one renam
 file records. The public API is what the API reference documents, imported from where its index says, as **Public
 names** above sets out. A name that starts with a single `_` can change in any release, even one that the contracts
 table of the developer guide lists for a new manager to implement, but for `_metrics`, which a parser sets and
-`ProfilingParser.metrics` returns. The tags `v0.1` to `v0.3` drop a trailing 0.
+`ProfilingParser.metrics` returns. The command `python -m access.profiling guide` is public too, though the text of the
+guide it prints is not. The tags `v0.1` to `v0.3` drop a trailing 0.
 
 **Five rulesets protect the release and hotfix branches and the `v*` tags**, besides the one of `main`. Three hold for
 everyone: `release and hotfix history` refuses a force push and an unsigned commit, `release and hotfix changes` lets a

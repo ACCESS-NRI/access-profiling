@@ -161,7 +161,9 @@ The presets of the ACCESS models and their control sources are imported from the
 name is imported from the module that defines it. A name that starts with a single `_` is not part of the public API,
 and can change in any release. This holds even for the members that the [Contracts](index.md#contracts) table lists for
 a new manager to implement, such as `_create_experiments`. The `_metrics` of a parser, which [Adding a
-parser](adding-a-parser.md) has you set, is the exception: it is part of the public API.
+parser](adding-a-parser.md) has you set, is the exception: it is part of the public API. The public API also includes
+one command, `python -m access.profiling guide`, which prints the guide to writing a study notebook. The text of the
+guide is not part of it, since the guide changes with the package it describes.
 
 From release 1.0.0 on, every release is prepared on a release branch. The releases up to 0.3 were tagged on `main`
 directly. Before you start a release, check that the last weekly run of the `Conda build` workflow on `main` passed.
