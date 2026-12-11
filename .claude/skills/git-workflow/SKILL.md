@@ -93,10 +93,13 @@ git push -u origin merge-back-<version>
 ```
 
 Its pull request goes into `main`. For a hotfix while a release is being prepared, it goes into that release branch
-instead. Unlike a feature branch, a merge-back branch is never rebased. It is brought up to date by merging its base
-into it, signed (`git merge -S origin/<base>`) or with the "Update branch" button, and any conflict is resolved in that
-merge. Nothing is merged into a release or hotfix branch itself but its fixes, through pull requests, and `main` is
-never merged into a merge-back branch going into a release branch.
+instead. `semi_linear_history.yml` passes it only while it holds the tag its name gives, `v<version>`, and its base does
+not hold that tag yet, so name it after the version of its tag. Unlike a feature branch, a merge-back branch is never
+rebased. It is brought up to date by merging its base into it, signed (`git merge -S origin/<base>`) or with the "Update
+branch" button, and any conflict is resolved in that merge. If a push of a merge-back branch is refused, take the commit
+in with a merge (`git pull --no-rebase -S`), never with `--rebase`, which drops the merge and copies the base's commits
+onto the branch. Nothing is merged into a release or hotfix branch itself but its fixes, through pull requests, and
+`main` is never merged into a merge-back branch going into a release branch.
 
 ## What is never an agent's
 
