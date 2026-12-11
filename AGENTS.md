@@ -94,7 +94,7 @@ src/access/profiling/
 
   ── the cost and the speed of the ACCESS models on Gadi: computed from the results, never parsed ──
   run_length.py         MODEL_YEARS (the key of ParsedExperiment.attrs), run_length_years, the model_year unit
-  model_years.py        model_years_per_day, with_model_years_per_day; job_times and known_model_years, which nci
+  model_years.py        model_years_per_day, with_model_years_per_day; _job_times and _known_model_years, which nci
                         shares
   nci.py                GADI_CHARGE_RATES (the SU per CPU-hour of each queue of Gadi's CPU nodes), the SU unit,
                         service_units, service_units_per_model_year, with_cost
@@ -200,7 +200,7 @@ guide with the change.
   its hours x the rate of the queue in `GADI_CHARGE_RATES`) and, where the model years of a run are known,
   `service_units_per_model_year`. `model_years.with_model_years_per_day(results, *, job)` adds `"throughput"`, with
   `model_years_per_day` where the model years are known; it needs no `ncpus`. They read the job's time and the model
-  years with `job_times` and `known_model_years`, in `model_years.py`. No other region is costed: `ncpus` is the CPUs
+  years with `_job_times` and `_known_model_years`, in `model_years.py`. No other region is costed: `ncpus` is the CPUs
   of the whole job, which no component uses on its own, so don't charge a region at them. The job is named by the
   study, since no log records the walltime PBS charges: Payu's `payu_total_duration_seconds`, or the UM task's region
   of a Rose suite. `SU` (`nci.py`) and `model_year` (`run_length.py`) are dimensions of their own in pint's

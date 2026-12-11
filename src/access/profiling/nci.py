@@ -28,7 +28,7 @@ from types import MappingProxyType
 from pint import Unit
 
 from access.profiling.metrics import ProfilingMetric, tmax
-from access.profiling.model_years import job_times, known_model_years
+from access.profiling.model_years import _job_times, _known_model_years
 from access.profiling.results import ProfilingResults, Region
 from access.profiling.run_length import _define_base_unit, model_year
 
@@ -129,9 +129,9 @@ def with_cost(results: ProfilingResults, queue: str, *, job: Region) -> Profilin
             f"{list(GADI_CHARGE_RATES)}."
         )
     charge = GADI_CHARGE_RATES[queue] * _SU_PER_HOUR
-    times = job_times(results, job, ["ncpus"])
+    times = _job_times(results, job, ["ncpus"])
     times[service_units] = (times[tmax] * times["ncpus"] * charge).pint.to(service_units.units)
-    years = known_model_years(results, without=[service_units_per_model_year])
+    years = _known_model_years(results, without=[service_units_per_model_year])
     data = {}
     for exp_name in results.experiments:
         cost = times.sel(experiment=exp_name, drop=True)
