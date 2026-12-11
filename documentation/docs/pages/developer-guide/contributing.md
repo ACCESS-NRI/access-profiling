@@ -177,7 +177,8 @@ reads these triggers from the pushed commit. A branch that starts from a commit 
 `v0.3`, is therefore tested only through its pull requests. The `Conda build` workflow, which lints and builds the conda
 recipe, runs at every push to a release or hotfix branch too, and for every pull request into one. Otherwise, it builds
 the recipe only for a pull request into `main` that changes `conda/`, `pyproject.toml`, `setup.py`, `LICENSE`,
-`MANIFEST.in` or the workflow, once a week on `main`, and when it is run by hand.
+`MANIFEST.in` or the workflow, once a week on `main`, and when it is run by hand. It also builds the recipe where the
+`Recipe changed` job, which looks for these files, fails.
 
 Once the release is ready, and the `CI` and `Conda build` workflows pass on the tip of the release branch, tag the
 commit they passed on with the version. Then push the tag to publish the release. Only a repository admin can push it,

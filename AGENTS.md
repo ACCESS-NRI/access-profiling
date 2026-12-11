@@ -692,18 +692,19 @@ dependencies, where every module of it is imported. For a push, GitHub reads the
 branch cut from a commit older than them, such as `v0.3`, is tested only through its pull requests. The conda recipe is
 linted and built by a workflow of its own (`.github/workflows/conda.yml`), since beyond that import, what it checks
 depends on the recipe and on the world outside the repository. It runs for a pull request into `main` that changes
-`conda/`, `pyproject.toml`, `setup.py`, `LICENSE`, `MANIFEST.in` or the workflow, for every pull request into a release
-or hotfix branch, at every push to one, weekly on `main`, and by hand. The pull requests into `main` are filtered by its
-`recipe-changed` job, not by a `paths` filter: the ruleset of a release or hotfix branch requires `Conda Build`, and a
-required check whose workflow a filter skips stays pending, so a pull request there that changes none of them could
-never merge. Its Conda Build job lints the recipe with conda-forge's linter, `conda-smithy recipe-lint conda`, before it
-builds the package, and a lint fails the job. GitHub reports a failed scheduled run only to whoever last changed the
-workflow's `cron` line, so check the last run on `main` before cutting a release branch. A release or hotfix commit is
-tagged once both CI and Conda build have passed on a push of it. The ruleset of `main` requires a pull request's branch
-to be up to date with `main`, and `semi_linear_history.yml` fails one whose branch contains a merge commit: rebase a
-feature branch rather than merging `main` into it. Releases are tag-driven (`v*`, to PyPI and the accessnri conda
-channel): pushing the tag, or publishing a GitHub release with a new tag, publishes one, and nothing is built or
-uploaded locally. Only a repository admin can push a `v*` tag, and nobody can move or delete one.
+`conda/`, `pyproject.toml`, `setup.py`, `LICENSE`, `MANIFEST.in` or the workflow, or where `recipe-changed` fails to
+answer, for every pull request into a release or hotfix branch, at every push to one, weekly on `main`, and by hand. The
+pull requests into `main` are filtered by its `recipe-changed` job, not by a `paths` filter: the ruleset of a release or
+hotfix branch requires `Conda Build`, and a required check whose workflow a filter skips stays pending, so a pull
+request there that changes none of them could never merge. Its Conda Build job lints the recipe with conda-forge's
+linter, `conda-smithy recipe-lint conda`, before it builds the package, and a lint fails the job. GitHub reports a
+failed scheduled run only to whoever last changed the workflow's `cron` line, so check the last run on `main` before
+cutting a release branch. A release or hotfix commit is tagged once both CI and Conda build have passed on a push of it.
+The ruleset of `main` requires a pull request's branch to be up to date with `main`, and `semi_linear_history.yml` fails
+one whose branch contains a merge commit: rebase a feature branch rather than merging `main` into it. Releases are
+tag-driven (`v*`, to PyPI and the accessnri conda channel): pushing the tag, or publishing a GitHub release with a new
+tag, publishes one, and nothing is built or uploaded locally. Only a repository admin can push a `v*` tag, and nobody
+can move or delete one.
 
 From release 1.0.0 on, the project follows
 [OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow), which

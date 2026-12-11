@@ -3,9 +3,10 @@ name: Conda build
 # Beyond the import of the package with only its declared dependencies, which the PyPA build of CI checks at every pull
 # request, what the conda build checks is the recipe, the packaging files it reads (pyproject.toml, setup.py, LICENSE,
 # MANIFEST.in) and the world outside the repository (the channels, miniconda, the linter's rules, the build action). So
-# it runs for a pull request into main that changes the recipe, one of those files or this workflow, for every pull
-# request into a release or hotfix branch, whose ruleset requires it, at every push to one, whose commit is tagged only
-# once it has passed (Releases, in the contributing guide), and weekly for what changes outside the repository.
+# it runs for a pull request into main that changes the recipe, one of those files or this workflow, or where
+# recipe-changed fails to answer, for every pull request into a release or hotfix branch, whose ruleset requires it, at
+# every push to one, whose commit is tagged only once it has passed (Releases, in the contributing guide), and weekly
+# for what changes outside the repository.
 on:
   # No paths filter: a required check whose workflow it skips stays pending, so a pull request into a release branch
   # that changes none of those files could not be merged. The recipe-changed job filters the pull requests into main.
