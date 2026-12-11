@@ -325,7 +325,7 @@ guide with the change.
   (`_found_later`), so that an experiment in a colleague's study can be added and forgotten. Any other error, such as
   a full disk, is raised, with the experiments held as they were before the call, so that it can be made again.
 - **Each of the two files states the version of its own format** (`RECORD_VERSION`, `STUDY_VERSION`), and
-  `read_versioned` refuses a file that states another one, or none, naming the file. The record states its own
+  `_read_versioned` refuses a file that states another one, or none, naming the file. The record states its own
   because it is written once and read from an archive long after, by whatever version of the package is installed
   then, while the study file is rewritten at every call and cannot speak for it. A change to what either file holds
   is a new version, and a reader for the old one. The exception is what a history entry's `control` and `engine`
@@ -479,8 +479,8 @@ guide with the change.
   INFO. So are a link followed to nothing, a link whose target holds it or a link followed on the way to it, which would
   be followed for ever, a link in or into a loop of links, which the filter cannot resolve once the loop is extracted
   (`_leads_into_a_loop`), and anything that is not a regular file, a directory or a link, such as a named pipe, which
-  the filter refuses (`experiment_directory_walker`). The archive holds `experiment/` and `runs/` themselves, so that it
-  extracts as an experiment even where every file is left out. `exclude_dirs` and `exclude_files` are matched against
+  the filter refuses (`_experiment_directory_walker`). The archive holds `experiment/` and `runs/` themselves, so that
+  it extracts as an experiment even where every file is left out. `exclude_dirs` and `exclude_files` are matched against
   the paths in the archive, never the absolute ones. Where the number of CPUs cannot be read when archiving, the
   archive's record leaves it null, with a warning, rather than stopping the other experiments being archived.
   `archive_experiments` refuses an `archive_dir` that is the `work_dir`, before archiving anything, since it copies
