@@ -707,7 +707,8 @@ uploaded locally. Only a repository admin can push a `v*` tag, and nobody can mo
 
 From release 1.0 on, the project follows
 [OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow), which
-[Contributing](documentation/docs/pages/developer-guide/contributing.md#branches) lays out with its commands. `main` is
+[Contributing](documentation/docs/pages/developer-guide/contributing.md#branches) lays out with its commands, and
+[`.claude/skills/git-workflow/SKILL.md`](.claude/skills/git-workflow/SKILL.md) with the steps an agent takes. `main` is
 the one long-lived branch, and a change is a feature branch from it, rebased and merged back with a merge commit, as
 above. Its name is free, but for the prefixes `release/`, `hotfix/` and `merge-back-`. A release is prepared on
 `release/<version>`, cut from `main` by anyone with write access, which takes only the fixes that release needs, each
@@ -747,8 +748,25 @@ the reply. It needs the repository secret `ANTHROPIC_API_KEY`. A review on a pul
 one, a reply to a review thread included, is not answered, since GitHub runs it on the pull request's merge ref,
 without secrets and with a read-only token. A mention in a new comment at the foot of the pull request's conversation
 is answered, since GitHub runs it on the default branch, with the secrets. `CLAUDE.md` imports this file, which is
-how Claude Code reads it. `.claude/skills/steward/SKILL.md` holds what a session watching a pull request needs beyond
-this file.
+how Claude Code reads it.
+
+## Task guides
+
+`.claude/skills/` holds guides to the tasks that recur around a change, where Claude Code finds them. They are written
+for coding agents, and a person can read them as they are. Read the one a task needs before starting it:
+
+| Guide | Read it when |
+|---|---|
+| [`git-workflow`](.claude/skills/git-workflow/SKILL.md) | starting a branch, choosing a pull request's base, bringing a branch up to date, merging, or a release branch, a hotfix branch or a tag comes up |
+| [`create-pr`](.claude/skills/create-pr/SKILL.md) | a change is ready to go in as a pull request, or a pull request you opened gets a review, a comment or a CI result |
+| [`review-pr`](.claude/skills/review-pr/SKILL.md) | asked to review a pull request, or to look at one again after its author answered |
+
+When a task ends in a pull request, its author pushes, opens it, watches it and pushes the fixes its review calls for
+without asking. It merges only when its user says so, and only after the reviewer's OK names the head commit. The
+review is done by another agent, from a clear context. Each agent signs what it posts on GitHub with its role
+(`_Author agent_`, `_Reviewer agent_`), since the login does not tell them apart: both usually post under their user's,
+or as one bot. Neither `create-pr` nor `review-pr` assumes a tool for reaching GitHub; each ends with the `gh` commands
+for its steps.
 
 ## Documentation pages
 
