@@ -709,33 +709,36 @@ From release 1.0 on, the project follows
 [OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow), which
 [Contributing](documentation/docs/pages/developer-guide/contributing.md#branches) lays out with its commands. `main` is
 the one long-lived branch, and a change is a feature branch from it, rebased and merged back with a merge commit, as
-above. Its name is free, but for the prefixes `release/`, `hotfix/` and `merge-back-`, the last of which
-`semi_linear_history.yml` passes unchecked. A release is prepared on `release/<version>`, cut from `main` by anyone with
-write access, which takes only the fixes that release needs, each through a pull request. The commit of its tip that CI
-and Conda build passed on is tagged `v<version>` (setuptools-scm reads the version from the tag, so no commit sets it).
-It is then merged back through `merge-back-<version>`, cut from the release branch at its tag, whose pull request into
-`main` is merged with a merge commit, as OneFlow's article on GitHub sets out. That branch, not the release branch, is
-brought up to date with `main` ("Update branch", or a signed `git merge`) and takes any conflict resolution, since a
-release branch takes no commit after its tag: `main` is never merged into a release or hotfix branch. The release branch
-is then deleted. One with no commit of its own has nothing to merge back, and is only deleted. A published release is
-fixed on `hotfix/<version>`, cut from its tag, through pull requests into it, and is tagged and merged back the same
-way. Where a release branch is being prepared, the hotfix's merge-back branch goes into that release branch instead, so
-that the release has the fix too, and is brought up to date with the release branch, never with `main`, which would put
-unreleased features into the release. A fix for a release being prepared is therefore a pull request into its release
-branch, not into `main`. A release, hotfix or merge-back branch is never rebased, which would leave its tag out of the
-history of `main`. The releases up to 0.3 were tagged on `main`.
+above. Its name is free, but for the prefixes `release/`, `hotfix/` and `merge-back-`. A release is prepared on
+`release/<version>`, cut from `main` by anyone with write access, which takes only the fixes that release needs, each
+through a pull request. The commit of its tip that CI and Conda build passed on is tagged `v<version>` (setuptools-scm
+reads the version from the tag, so no commit sets it). It is then merged back through `merge-back-<version>`, cut from
+the release branch once its tag is pushed, whose pull request into `main` is merged with a merge commit, as
+[OneFlow's article on GitHub](https://www.endoflineblog.com/implementing-oneflow-on-github-bitbucket-and-gitlab) sets
+out. That branch, not the release branch, is brought up to date with `main` ("Update branch", or a signed `git merge`)
+and takes any conflict resolution, so that neither adds a commit to the release branch: `main` is never merged into a
+release or hotfix branch. `semi_linear_history.yml` passes a merge-back branch unchecked only where it holds the tag its
+name gives, `v<version>`, and its base does not hold it yet: no ruleset protects a merge-back branch, while only an
+admin can push a tag. The release branch is then deleted. One with no commit of its own has nothing to merge back, and
+is only deleted. A published release is fixed on `hotfix/<version>`, cut from its tag, through pull requests into it,
+and is tagged and merged back the same way. Where a release branch is being prepared, the hotfix's merge-back branch
+goes into that release branch instead, so that the release has the fix too, and is brought up to date with the release
+branch, never with `main`, which would put unreleased features into the release. A fix for a release being prepared is
+therefore a pull request into its release branch, not into `main`. A release, hotfix or merge-back branch is never
+rebased, which would leave its tag out of the history of `main`. The releases up to 0.3 were tagged on `main`.
 
 **Five rulesets protect the release and hotfix branches and the `v*` tags**, besides the one of `main`. Three hold for
 everyone: `release and hotfix history` refuses a force push and an unsigned commit, `release and hotfix changes` lets a
 branch change only through a pull request (merged with a merge commit, up to date, its review threads resolved, signed,
 past `main`'s required checks, copied into it by hand, and `Conda Build`), and `release tags` refuses moving or deleting
 a tag. Repository admins bypass the other two, `release and hotfix deletion` (no deletion) and `release tag creation`
-(no new tag), so pushing a tag and deleting a branch merged back are an admin's, and every other step goes through a
-pull request. The required checks don't hold when a branch is created, since `check-semi-linear` and
-`check-links / check-build-status` run only for pull requests, so anyone with write access can cut a release or hotfix
-branch. The rulesets live in the repository's settings, not in a file. Since `main`'s required checks are copied into
-`release and hotfix changes` by hand, a required check added to, renamed in or removed from the workflows is changed in
-both rulesets. A check left in a ruleset that no workflow reports holds every pull request there pending.
+(no new tag), so pushing a tag and deleting a branch merged back are an admin's, and every other change to a release or
+hotfix branch goes through a pull request. Nothing restricts creating one: `release and hotfix changes` has no "Restrict
+creations" rule, and "Do not require status checks on creation" is ticked, since `check-semi-linear` and
+`check-links / check-build-status` run only for pull requests. Anyone with write access can therefore cut a release or
+hotfix branch. The rulesets live in the repository's settings, not in a file. Since `main`'s required checks are copied
+into `release and hotfix changes` by hand, a required check added to, renamed in or removed from the workflows is
+changed in both rulesets. A check left in a ruleset that no workflow reports holds every pull request there pending.
 
 `claude.yml` answers an `@claude` mention in an issue, a pull request or a review by someone with write access, for
 example a request to review a pull request against this file. `.github/scripts/claude_reply.py` sends this file, the

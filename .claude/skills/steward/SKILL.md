@@ -28,12 +28,12 @@ The first four are jobs of `ci.yml`, and the fifth is the build job of `conda.ym
 `check-links / get-rtd-info` and the status `docs/readthedocs.org:access-profiling` follow the Read the Docs build
 too; read its log when they fail.
 
-`ci.yml` and `semi_linear_history.yml` run for pull requests into `main` and into release and hotfix branches
-(OneFlow, in AGENTS.md), and for a pull request in a GitHub stack, whatever its base:
-`gh api repos/{owner}/{repo}/pulls/{n}` gives such a pull request a `stack` field whose base is `main`. A pull request
-based on another's branch with no `stack` field shows `check-links` alone until it is retargeted.
-`semi_linear_history.yml` passes a pull request whose head is a `merge-back-` branch of this repository without
-checking it. `conda.yml` runs for every pull request into a release or hotfix branch, whose ruleset requires
+`ci.yml` and `semi_linear_history.yml` run for pull requests into `main` and into release and hotfix branches (OneFlow,
+in AGENTS.md), and for a pull request in a GitHub stack, whatever its base: `gh api repos/{owner}/{repo}/pulls/{n}`
+gives such a pull request a `stack` field whose base is `main`. A pull request based on another's branch with no `stack`
+field shows `check-links` alone until it is retargeted. `semi_linear_history.yml` passes a pull request whose head is a
+`merge-back-<version>` branch of this repository without checking it, where that branch holds the tag `v<version>` and
+its base does not yet. `conda.yml` runs for every pull request into a release or hotfix branch, whose ruleset requires
 `Conda Build`. For one into `main`, its `Recipe changed` job lets `Conda Build` run only where the pull request changes
 `conda/`, `pyproject.toml`, `setup.py`, `LICENSE`, `MANIFEST.in` or the workflow, so most pull requests into `main` show
 it skipped, and the ruleset of `main` does not require it. It also runs at every push to a release or hotfix branch,
@@ -70,10 +70,11 @@ The ruleset of `main` requires the branch to be up to date with it, signed commi
 `codecov/project` and `check-semi-linear`. `semi_linear_history.yml` fails a pull request into `main`, or into a release
 or hotfix branch, whose branch holds a merge commit. On a branch this session pushed and owns, rebase it onto its base
 whenever the base has new commits, not only when GitHub reports it out of date, and never merge the base into it. The
-base is `main`, or the release branch whose release the pull request fixes. A release, hotfix or merge-back branch is
-never rebased, since its tag would no longer be in the history of `main`. `main` is merged only into the merge-back
-branch of a release or hotfix whose pull request goes into `main`, never into a release or hotfix branch (Releases, in
-the contributing guide). On anyone else's branch, never rewrite history: ask the author.
+base is `main`, the release branch whose release the pull request fixes, or the hotfix branch whose hotfix it fixes. A
+release, hotfix or merge-back branch is never rebased, since its tag would no longer be in the history of `main`. `main`
+is merged only into the merge-back branch of a release or hotfix whose pull request goes into `main`, never into a
+release or hotfix branch (Releases, in the contributing guide). On anyone else's branch, never rewrite history: ask the
+author.
 
 In these cloud sessions git is set with `commit.gpgsign=true` and `gpg.format=ssh`, so a commit and a rebase sign by
 themselves. Before pushing a rewritten commit, check that it is still signed: `git cat-file -p <sha> | grep -q ^gpgsig`.
