@@ -705,7 +705,7 @@ feature branch rather than merging `main` into it. Releases are tag-driven (`v*`
 channel): pushing the tag, or publishing a GitHub release with a new tag, publishes one, and nothing is built or
 uploaded locally. Only a repository admin can push a `v*` tag, and nobody can move or delete one.
 
-From release 1.0 on, the project follows
+From release 1.0.0 on, the project follows
 [OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow), which
 [Contributing](documentation/docs/pages/developer-guide/contributing.md#branches) lays out with its commands, and
 [`.claude/skills/git-workflow/SKILL.md`](.claude/skills/git-workflow/SKILL.md) with the steps an agent takes. `main` is
@@ -727,6 +727,13 @@ goes into that release branch instead, so that the release has the fix too, and 
 branch, never with `main`, which would put unreleased features into the release. A fix for a release being prepared is
 therefore a pull request into its release branch, not into `main`. A release, hotfix or merge-back branch is never
 rebased, which would leave its tag out of the history of `main`. The releases up to 0.3 were tagged on `main`.
+
+**A version is MAJOR.MINOR.MICRO, all three numbers written** (`v1.0.0`, `release/1.0.0`, never `v1.0`), and follows
+[Semantic Versioning](https://semver.org/) from 1.0.0 on: a release that breaks code using the public API raises MAJOR,
+one that adds to it raises MINOR, and one that only fixes bugs, as a hotfix does, raises MICRO. The public API is what
+the API reference documents, imported from where its index says, as **Public names** above sets out. A `_`-prefixed
+name can change in any release, even one that the contracts table of the developer guide lists for a new manager or
+parser to implement. The tags `v0.1` to `v0.3` drop a trailing 0.
 
 **Five rulesets protect the release and hotfix branches and the `v*` tags**, besides the one of `main`. Three hold for
 everyone: `release and hotfix history` refuses a force push and an unsigned commit, `release and hotfix changes` lets a
