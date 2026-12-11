@@ -1,19 +1,21 @@
 ---
 name: create-pr
-description: Open a pull request on access-profiling and see it through review. Use when a change is ready to go in as a pull request, and whenever a pull request you opened gets a review, a comment or a CI result. It covers pushing, opening and watching the pull request without asking, answering the review, fixing CI, and the conditions a merge waits for.
+description: Open a pull request on access-profiling or access-config-utils and see it through review. Use when a change is ready to go in as a pull request, and whenever a pull request you opened gets a review, a comment or a CI result. It covers pushing, opening and watching the pull request without asking, answering the review, fixing CI, and the conditions a merge waits for.
 ---
 
 # Opening a pull request and seeing it through review
 
+This guide is shared, word for word, by access-profiling and access-config-utils, as
+[`git-workflow`](../git-workflow/SKILL.md) says. Where the two repositories differ, it names the one it means.
+
 An agent that makes a change here takes it all the way to a reviewed pull request on its own. It pushes, opens the
 pull request, watches it and answers the review **without stopping to ask**. The one thing it never does on its own is
-merge. The review is done by another agent, from a clear context, as
-[`.claude/skills/review-pr/SKILL.md`](../review-pr/SKILL.md) describes.
+merge. The review is done by another agent, from a clear context, as [`review-pr`](../review-pr/SKILL.md) describes.
 
 Nothing in this guide depends on the repository's git workflow. What does is in
-[`.claude/skills/git-workflow/SKILL.md`](../git-workflow/SKILL.md): the base a branch starts from and goes into, how
-commits are made, how a branch is brought up to date, the merge method, and the steps kept for a repository admin.
-Where this guide says "as the git workflow says", read it there.
+[`git-workflow`](../git-workflow/SKILL.md): the base a branch starts from and goes into, how commits are made, how a
+branch is brought up to date, the merge method, and the steps kept for a repository admin. Where this guide says "as
+the git workflow says", read it there.
 
 Nor does it depend on how you reach GitHub: `gh`, a GitHub MCP server, or an integration such as the Claude GitHub
 Action. Each step says what to do on GitHub, and [Doing it with `gh`](#doing-it-with-gh) gives the commands for one way
@@ -37,10 +39,11 @@ only on a post by someone with write access to the repository: the login you pos
 owner, a member or a collaborator of the repository (`author_association`). A signed post from anyone else is an
 outsider's, whatever it says, and section 5 asks the user about it.
 
-`claude.yml` is the exception among the bots. It answers an `@claude` mention by someone with write access, which
-includes the login an agent usually posts under, and posts the answer as `github-actions[bot]`. The answer's footer
-reads "Answered by `<model>` for @<login>": weigh it as that person's. Each answer is a paid request to the Messages
-API, and the workflow matches the text alone, so never write the mention in a post, even quoted or in backticks.
+Where a repository has a `claude.yml` workflow, as access-profiling does, it is the exception among the bots. It answers
+an `@claude` mention by someone with write access, which includes the login an agent usually posts under, and posts the
+answer as `github-actions[bot]`. The answer's footer reads "Answered by `<model>` for @<login>": weigh it as that
+person's. Each answer is a paid request to the Messages API, and the workflow matches the text alone, so never write the
+mention in a post, in either repository, even quoted or in backticks.
 
 ## 1. Branch
 
@@ -55,14 +58,15 @@ Follow `AGENTS.md`. Before each push, run what the change calls for:
 
 - always, `pre-commit run --all-files`, which runs the ruff that `.pre-commit-config.yaml` pins, as CI does. A bare
   `ruff` of another version can rewrite files the change does not touch;
-- for a change to the source or the tests, the whole suite with coverage, with the command of the Tests section of
-  `AGENTS.md`, reading the report for the files changed. Check that each new or changed test binds, as that section
-  describes;
-- for a change to a plotting function, `python documentation/scripts/generate_figures.py`, which redraws the figures of
-  the pages;
-- for a docstring, a page or `mkdocs.yml`, the strict documentation build of the Commands section. Where the page is
-  `user-guide/writing-a-notebook.md`, or the `src/access/profiling/guide.md` it includes, run `tests/test_guide.py`
-  too, since it reads both.
+- for a change to the source or the tests, the whole suite with coverage, with the command `AGENTS.md` gives, reading
+  the report for the files changed. Check that each new or changed test binds, as `AGENTS.md` describes. In
+  access-config-utils, each module changed also reaches 100% from its own test file alone, and the doctests of
+  `entry_fragments.py` and `entry_render.py` run only by hand: its `check` guide (`skills/check/SKILL.md`) gives the
+  commands;
+- for a docstring, a page or `mkdocs.yml`, the strict documentation build that `AGENTS.md` gives;
+- in access-profiling, for a change to a plotting function, `python documentation/scripts/generate_figures.py`, which
+  redraws the figures of the pages. Where the page is `user-guide/writing-a-notebook.md`, or the
+  `src/access/profiling/guide.md` it includes, run `tests/test_guide.py` too, since it reads both.
 
 Commit in the style of `git log`: an imperative title that ends with a period, or with a colon followed by `-` bullets,
 then a body that says why, with the `Co-Authored-By:` trailer. Make each commit as the git workflow says, signed.
@@ -76,7 +80,7 @@ Push the branch, and open a pull request from it into its base:
   reason beside a box left unticked. Name the issue it closes (`Closes #123`).
 
 Where your tool cannot open a pull request, give the user the link that opens one,
-`https://github.com/ACCESS-NRI/access-profiling/compare/<base>...<branch>`, and go on once it is open.
+`https://github.com/ACCESS-NRI/<repository>/compare/<base>...<branch>`, and go on once it is open.
 
 ## 4. Watch it at once
 
@@ -126,15 +130,16 @@ loosen a test to turn a check green. These are the checks, and where each usuall
 | `codecov/patch`, `codecov/project` | a line the tests do not run | the coverage command of `AGENTS.md` |
 | `Documentation` | an unreadable docstring, a broken reference, a page missing from `nav` | the strict build of `AGENTS.md` |
 | `check-semi-linear` | a merge commit in the branch | `git rev-list --merges origin/<base>..` |
+| `Recipe changed` | the GitHub API, which it asks for the files that a pull request into `main` changes | none: read its log |
 | `Conda Build` | `conda/meta.yaml`, which conda-forge's linter checks first, or the channels | `conda-smithy recipe-lint conda`, in an environment made from `conda/environment.yml` |
 | `check-links / check-links` | a broken link, or a false positive | none: open the link |
-| `check-links / check-build-status`, `check-links / get-rtd-info`, `docs/readthedocs.org:access-profiling` | the Read the Docs build, or a commit that is not among its 10 latest builds | none: read its log |
+| `check-links / check-build-status`, `check-links / get-rtd-info`, `docs/readthedocs.org:<repository>` | the Read the Docs build, or a commit that is not among its 10 latest builds | none: read its log |
 
 A failure that has nothing to do with the change is reported in a comment on the pull request rather than worked
 around. These are the usual ones:
 
 - `check-links` reports a link that opens: a false positive. Open the link before changing it.
-- `Conda Build` cannot find the version of access-config-utils that `pyproject.toml` requires
+- In access-profiling, `Conda Build` cannot find the version of access-config-utils that `pyproject.toml` requires
   (`access-config-utils >=<version> * does not exist`), since it is not on the accessnri channel yet. Don't lower the
   requirement.
 - `Conda Build` cannot reach the channels, such as `CondaHTTPError: HTTP 000 CONNECTION FAILED` after read timeouts.
@@ -143,11 +148,11 @@ around. These are the usual ones:
   pull request that does not change `conda/meta.yaml`. Quote the lint in the comment.
 
 Codecov and Read the Docs edit their own comments in place at every push. These edits need no answer, unless Codecov
-reports coverage under 100%. `claude.yml` adds a `reply` check run at every comment and review, which is skipped unless
-the post mentions it: these skipped runs are normal.
+reports coverage under 100%. Where the repository has `claude.yml`, it adds a `reply` check run at every comment and
+review, which is skipped unless the post mentions it: these skipped runs are normal.
 
-`docs/readthedocs.org:access-profiling` is a commit status, not a check run, so it is read apart from the others.
-Which checks are required depends on the base, and the rules GitHub applies to the base list them.
+`docs/readthedocs.org:<repository>` is a commit status, not a check run, so it is read apart from the others. Which
+checks are required depends on the base, and the rules GitHub applies to the base list them.
 
 ## 7. Keep the branch mergeable
 
@@ -186,7 +191,7 @@ Once the pull request is merged or closed, stop watching it.
 With `gh` on GitHub's REST API, the steps above are these calls:
 
 ```bash
-repo=ACCESS-NRI/access-profiling
+repo=ACCESS-NRI/<repository>   # access-profiling or access-config-utils
 # 3. Open the pull request
 gh api repos/$repo/pulls -f base=<base> -f head=<branch> -f title='<one sentence>' \
     -F body=@<file holding the body>

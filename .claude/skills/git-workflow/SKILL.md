@@ -1,17 +1,19 @@
 ---
 name: git-workflow
-description: The git workflow of access-profiling (OneFlow, with one long-lived branch, main). Use when starting a branch, choosing the base of a pull request, signing commits, bringing a branch up to date with its base, taking in a commit someone else pushed to it, merging a pull request, or when a release branch, a hotfix branch or a tag comes up.
+description: The git workflow of access-profiling and access-config-utils (OneFlow, with one long-lived branch, main). Use when starting a branch, choosing the base of a pull request, signing commits, bringing a branch up to date with its base, taking in a commit someone else pushed to it, merging a pull request, or when a release branch, a hotfix branch or a tag comes up.
 ---
 
 # The git workflow
 
-From release 1.0 on, the project follows
+This guide is shared, word for word, by access-profiling and access-config-utils, and so are the guides to opening and
+reviewing a pull request ([`create-pr`](../create-pr/SKILL.md), [`review-pr`](../review-pr/SKILL.md)). A change to one
+of them is made in both repositories. Where the two repositories differ, a guide names the one it means.
+
+From release 1.0.0 on, both follow
 [OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow), in its variant with one long-lived
-branch, `main`. The Commands section of `AGENTS.md` holds the rules. The contributing page of the developer guide
+branch, `main`. `AGENTS.md` holds the rules. The contributing page of the developer guide
 (`documentation/docs/pages/developer-guide/contributing.md`) gives people the commands. This guide says what an agent
-does at each step. The guides to opening and reviewing a pull request
-([`.claude/skills/create-pr/SKILL.md`](../create-pr/SKILL.md),
-[`.claude/skills/review-pr/SKILL.md`](../review-pr/SKILL.md)) leave all of it to this one.
+does at each step. The guides to opening and reviewing a pull request leave all of it to this one.
 
 ## Branch and base
 
@@ -98,8 +100,8 @@ never merged into a merge-back branch going into a release branch.
 
 ## What is never an agent's
 
-These steps are a repository admin's, and the Commands section of `AGENTS.md` says when each is taken. Where one comes
-up, tell the user, and don't take it:
+These steps are a repository admin's, and `AGENTS.md` says when each is taken. Where one comes up, tell the user, and
+don't take it:
 
 - pushing a `v*` tag, which publishes the release on PyPI and the accessnri conda channel;
 - deleting a release or hotfix branch once it is merged back.

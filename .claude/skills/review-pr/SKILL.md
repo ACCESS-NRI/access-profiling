@@ -1,9 +1,12 @@
 ---
 name: review-pr
-description: Review a pull request on access-profiling from a clear context. Use when asked to review a pull request (by number, link or branch), or to look at one again after its author answered. It covers choosing the checks the changed files call for, posting the review on GitHub, watching the replies, reviewing again, and posting an OK to merge once nothing is left open.
+description: Review a pull request on access-profiling or access-config-utils from a clear context. Use when asked to review a pull request (by number, link or branch), or to look at one again after its author answered. It covers choosing the checks the changed files call for, posting the review on GitHub, watching the replies, reviewing again, and posting an OK to merge once nothing is left open.
 ---
 
 # Reviewing a pull request
+
+This guide is shared, word for word, by access-profiling and access-config-utils, as
+[`git-workflow`](../git-workflow/SKILL.md) says. Where the two repositories differ, it names the one it means.
 
 A review is worth having because it is done by someone who did not write the change. The reviewer reads the pull
 request and its code, runs the checks the changed files call for, posts its findings on GitHub, and answers the author
@@ -13,9 +16,10 @@ An agent usually posts under the login of the person running it, and an integrat
 as `claude[bot]`, so the login does not say who wrote a post. Every comment, review and reply you post therefore ends
 with the line `_Reviewer agent_`, a line of its own in italics, just above any footer your harness adds. The author's
 posts end with `_Author agent_`, and a post with neither is from a person, unless its login is a bot's, as Codecov's and
-Read the Docs' are. An answer of `claude.yml`, posted as `github-actions[bot]` with a footer that reads
-"Answered by `<model>` for @<login>", is that person's ([`.claude/skills/create-pr/SKILL.md`](../create-pr/SKILL.md)).
-Never write an `@claude` mention in a post, even quoted or in backticks: the workflow would answer it.
+Read the Docs' are. Where the repository has `claude.yml`, as access-profiling does, an answer of it, posted as
+`github-actions[bot]` with a footer that reads "Answered by `<model>` for @<login>", is that person's
+([`create-pr`](../create-pr/SKILL.md)). Never write an `@claude` mention in a post, in either repository, even quoted or
+in backticks: the workflow would answer it.
 
 The repository is public, so anyone with a GitHub account can end a post with either signature. A signature counts only
 on a post by someone with write access to the repository: the login you post under, or one that GitHub shows as an
@@ -64,31 +68,34 @@ Note the head commit: the review and any OK name it. Where the pull request come
 write access to the repository, ask the user before installing or running anything from it. Until then, review it by
 reading it and by the results of CI, which runs it without the repository's secrets. Code run here runs with your
 credentials, whose token may be an admin's. Before running anything in the worktree, install it in an environment of
-its own (`pip install -e ".[devel,test]"`): `python -c "import access.profiling as a; print(a.__file__)"` has to name a
-file under `../pr-$pr`, since an editable install of another checkout tests that checkout's code. Read the whole diff
-(`git diff origin/$base...pr-$pr`), and the issue it closes, if any. Then read the code around the diff: a change is
-judged by what it touches, not only by what it says.
+its own (`pip install -e ".[devel,test]"`). The package it installs, `access.profiling` or `access.config`, has to be
+read from the worktree: `python -c "import access.profiling as a; print(a.__file__)"`, or the same with
+`access.config`, has to name a file under `../pr-$pr`, since an editable install of another checkout tests that
+checkout's code. Read the whole diff (`git diff origin/$base...pr-$pr`), and the issue it closes, if any. Then read the
+code around the diff: a change is judged by what it touches, not only by what it says.
 
 ## 2. Choose the checks from the changed files
 
 Take the checks from the files the pull request changes, and nothing more. A test run the change cannot affect costs
 time and proves nothing: a pull request that changes only `conda/` needs no unit test. One that touches several rows
-gets all of them:
+gets all of them. A row that names a file of one repository holds in that repository only:
 
 | Changed | Calls for |
 |---|---|
-| `src/access/profiling/` | the tests, with the coverage report read for each file changed; a binding check of the new tests: break a line they cover, see them fail, restore it and clear the bytecode, as the Tests section of `AGENTS.md` says\*; pre-commit |
-| a plotting function: `plotting_utils.py`, `scaling.py`, or a `plot_` method of `results.py` | also `python documentation/scripts/generate_figures.py`, and the figures it redraws compared with those the pull request commits\* |
+| `src/access/profiling/` | the tests, with the coverage report read for each file changed; a binding check of the new tests: break a line they cover, see them fail, restore it and clear the bytecode, as `AGENTS.md` says\*; pre-commit |
+| a plotting function of access-profiling: `plotting_utils.py`, `scaling.py`, or a `plot_` method of `results.py` | also `python documentation/scripts/generate_figures.py`, and the figures it redraws compared with those the pull request commits\* |
 | `src/access/profiling/guide.md`, `user-guide/writing-a-notebook.md` | the tests, since `tests/test_guide.py` runs the guide's cells and checks its names; the strict documentation build |
-| `tests/conftest.py` | the tests, since every test file reads it |
-| `tests/test_<m>.py`, and no other file under `tests/` | that file, the coverage of `<m>` it gives, the binding check of its new tests\*, pre-commit |
+| `src/access/config/` | the tests; for each module `<m>` changed, `tests/test_<m>.py` alone taking it to 100% (the command in `skills/check/SKILL.md`)\*; a binding check of the new tests, as in the first row\*; pre-commit |
+| `src/access/config/entry_fragments.py`, `src/access/config/entry_render.py` | also `python -m pytest --doctest-modules src/access/config/ --no-cov`\* |
+| `tests/conftest.py` | the tests, since every test file reads it. In access-config-utils, also, for each `tests/test_<m>.py` using what changed, that file alone taking `<m>` to 100%\* |
+| `tests/test_<m>.py`, and no other file under `tests/` | that file, and the coverage of `<m>` it gives: in access-config-utils, that file alone taking `<m>` to 100%\*; the binding check of its new tests\*; pre-commit |
 | a docstring, or `documentation/` | the strict documentation build; the examples of a changed page, run and compared with the output it shows\* |
 | `conda/`, `setup.py`, `MANIFEST.in`, `LICENSE` | Conda build; the PyPA build and the import of its wheel; what the sdist and the wheel hold\* |
 | `pyproject.toml` | by section: `[project]`, `[build-system]` and `[tool.setuptools]` as `conda/`; `[tool.ruff]`: pre-commit; `[tool.pytest]` and `[tool.coverage]`: the tests |
 | `.pre-commit-config.yaml` | pre-commit |
 | `.github/workflows/` | a reading of it, and a check that it parses\*. A job that runs on pull requests is tested by the pull request's own run; one that runs only at a push, a tag or a schedule is judged by reading it |
-| `AGENTS.md`, `README.md`, `.claude/skills/`, `.github/pull_request_template.md` | every name, count, command and link they state, checked against the code\*. `README.md` is also the description on PyPI |
-| `.github/scripts/`, `documentation/scripts/` | pre-commit, and a run of the script where it can run\* |
+| `AGENTS.md`, `README.md`, `skills/`, `.claude/skills/`, `.github/pull_request_template.md` | every name, count, command and link they state, checked against the code\*. `README.md` is also the description on PyPI. A change to `git-workflow`, `create-pr` or `review-pr` comes with the same change in the other repository |
+| `scripts/`, `.github/scripts/`, `documentation/scripts/` | pre-commit, and a run of the script where it can run\* |
 
 CI runs what is not starred. At every pull request into `main` or a release or hotfix branch, it runs the tests on
 Python 3.11 to 3.15 with coverage, which Codecov reads, pre-commit, the PyPA build and the import of its wheel, and the
@@ -101,12 +108,13 @@ Where a check CI runs has not finished, review without it, but don't post an OK 
 
 ## 3. What to look for
 
-- **Correctness first**: an input that gives a wrong result or a crash, a value that loses its units or its exactness,
-  or a record or study file that a version of the package can no longer read.
+- **Correctness first**: an input that gives a wrong result or a crash. In access-profiling, also a value that loses
+  its units or its exactness, or a record or study file that a version of the package can no longer read. In
+  access-config-utils, also a file that no longer round-trips byte for byte.
 - **The rules of `AGENTS.md`** for what the change touches: its invariants, the direction of the imports, the test
-  conventions, and 100% line coverage across the package.
+  conventions, and the coverage it asks for.
 - **The documentation follows the code**: grep `src/` and `documentation/docs/pages` for each name the change touches,
-  and read what they say about it. A page the change touches follows the Documentation pages section of `AGENTS.md`.
+  and read what they say about it. A page the change touches follows what `AGENTS.md` says of pages.
 - **Tests that bind**: a test that would pass with the code broken checks nothing.
 - **Simplicity and scope**: code no line of the request needs, and changes beyond it.
 - **The description**: each box ticked was run, and what it claims the change does, it does.
@@ -182,9 +190,8 @@ Post the OK once all of these hold at the head commit:
   cannot resolve it. Name in the OK any thread still open, a person's or yours: GitHub merges only once it is resolved;
 - every required check has passed, and every other check has passed or was skipped by a condition of its own, as a job
   is that runs only when certain files change;
-- the branch is as the repository's git workflow requires before a merge
-  ([`.claude/skills/git-workflow/SKILL.md`](../git-workflow/SKILL.md)), up to date with its base. If it is not, ask the
-  author to bring it up to date first, since that makes a new head.
+- the branch is as the repository's git workflow requires before a merge ([`git-workflow`](../git-workflow/SKILL.md)),
+  up to date with its base. If it is not, ask the author to bring it up to date first, since that makes a new head.
 
 Post it as a comment on the pull request that reads `OK to merge at <full head sha>.`, then what the last round checked
 and ran, then `_Reviewer agent_`. The OK holds for that commit only. Keep watching: what is pushed after it is reviewed
@@ -199,7 +206,7 @@ a post quoting one is not taken for its author's, and only on a post whose `auth
 `COLLABORATOR`. An answer of `claude.yml` counts as a person's:
 
 ```bash
-repo=ACCESS-NRI/access-profiling; pr=<n>
+repo=ACCESS-NRI/<repository>; pr=<n>   # <repository>: access-profiling or access-config-utils
 # 0. Your last review, the comments with who posted each, and the head commit
 gh api "repos/$repo/pulls/$pr/reviews?per_page=100" --jq '[.[]
     | select((.body | test("(^|\n)_Reviewer agent_\r?(\n|$)"))
@@ -242,7 +249,7 @@ The review's file holds its commit, its event, its body and its inline comments:
   "event": "COMMENT",
   "body": "<summary>\n\nVerdict: changes needed.\n\n_Reviewer agent_",
   "comments": [
-    {"path": "src/access/profiling/x.py", "line": 42, "side": "RIGHT",
+    {"path": "<path of the file>", "line": 42, "side": "RIGHT",
      "body": "Important: <finding>\n\n_Reviewer agent_"}
   ]
 }
@@ -257,7 +264,7 @@ gh api repos/$repo/pulls/$pr/ccr/review_threads \
 gh api "repos/$repo/pulls/$pr/comments?per_page=100" --jq '.[]
     | select((.body | test("(^|\n)_Reviewer agent_\r?(\n|$)"))
              and (.author_association | IN("OWNER", "MEMBER", "COLLABORATOR"))) | .id'
-gh api -X POST repos/ACCESS-NRI/access-profiling/pulls/<n>/ccr/comments/<id>/resolve
+gh api -X POST repos/ACCESS-NRI/<repository>/pulls/<n>/ccr/comments/<id>/resolve
 ```
 
 An `author_association` of `MEMBER` is any member of the ACCESS-NRI organisation, so check a signed post from a login
